@@ -62,3 +62,33 @@ ONE=/opt/1cv8t/x86_64/8.5.4.1291/1cv8t
 
 В [прогоне #585](https://github.com/MRDK80/v8unpack-agent/issues/585) этот
 результат подтвержден на saby v8unpack 1.2.13 и учебной 1С 8.5.4.1291.
+
+## Создание EPF с нуля
+
+[Скрипт create_from_scratch.py](create_from_scratch.py) сам формирует
+метаданные обработки, макет одной обычной формы и BSL-модуль. Он
+генерирует новые UUID и передает файлы в `v8unpack.build`. На вход
+подается только путь для результата. Скрипт не читает готовый EPF,
+распакованное дерево или `Form.bin`.
+
+Из корня репозитория выполните:
+
+```bash
+WORK=$(mktemp -d)
+python examples/ordinary_form_hello/create_from_scratch.py "$WORK/generated"
+```
+
+Откройте `$WORK/generated/hello.epf` в обычном приложении 1С. Например,
+для учебного клиента Linux:
+
+```bash
+ONE=/opt/1cv8t/x86_64/8.5.4.1291/1cv8t
+"$ONE" CREATEINFOBASE "File=$WORK/ib;" /DisableStartupMessages /DisableStartupDialogs
+"$ONE" ENTERPRISE /F "$WORK/ib" /RunModeOrdinaryApplication /Execute "$WORK/generated/hello.epf"
+```
+
+В [прогоне #587](https://github.com/MRDK80/v8unpack-agent/issues/587) одна
+обычная форма открылась в 1С:Предприятии 8.5.4.1291. Одно нажатие кнопки
+**Hello** вывело одну строку **«Привет!»**. После повторного извлечения
+saby v8unpack 1.2.13 подтвердил одну форму, кнопку `HelloButton` и
+обработчик `SayHello`. Генератор рассчитан на этот пример формата `0-27`.

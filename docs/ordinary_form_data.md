@@ -101,3 +101,7 @@ v8unpack-agent remove-ordinary-form-menu-item capture.json edited-menu \
 [Обратная сборка EPF с одной кнопкой](../examples/ordinary_form_hello/README.md)
 показывает полный цикл на готовом тестовом шаблоне. После сборки кнопка
 вызывает обработчик, который выводит «Привет!» в 1С:Предприятии.
+
+[Создание EPF с нуля](../examples/ordinary_form_hello/README.md#создание-epf-с-нуля)
+показывает отдельный сценарий. Скрипт генерирует файлы владельца и формы
+без входного контейнера и передает их в `v8unpack.build`.
