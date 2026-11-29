@@ -37,3 +37,6 @@ env/
 
 # байткод примеров: examples/ создаёт __pycache__ при импорте
 __pycache__/
+
+# Синтетический шаблон для воспроизводимого примера #585
+!/examples/ordinary_form_hello/template.epf
