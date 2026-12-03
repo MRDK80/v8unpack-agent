@@ -1,0 +1,31 @@
+[
+  {
+    "stage": "control",
+    "sha256": "ed225ccb74fc1cfe3399e8ed8105c6288253e7dfe37d922f12c2621414c35212",
+    "observed": [
+      "Привет!"
+    ]
+  },
+  {
+    "stage": "field",
+    "sha256": "d1af982db2750d280d3914f2e17c77d5146ebcf098c102cdbe42913cdc918ca8",
+    "observed": [
+      "Contract-A17 / North Ltd"
+    ]
+  },
+  {
+    "stage": "panel",
+    "sha256": "e7f55f9560919a5e4a855eb8b6c43083ff389ce309a1d10532d9ad453451064f",
+    "observed": [
+      "Contract-A17 / North Ltd"
+    ]
+  },
+  {
+    "stage": "command",
+    "sha256": "9fe827a2cdbfb7f43980d91dd08ce80ab0e550cf04114835781efb3bb75c9885",
+    "observed": [
+      "Contract-A17 / North Ltd",
+      "Contract-B29 / South LLC"
+    ]
+  }
+]

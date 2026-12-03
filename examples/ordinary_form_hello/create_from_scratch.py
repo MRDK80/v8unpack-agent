@@ -70,7 +70,7 @@ def write(path, data):
     )
 
 
-def generate(output: Path) -> None:
+def write_source(output: Path) -> Path:
     output.mkdir(exist_ok=False)
     root = output / "source"
     form_name, name, page = "MainForm", "HelloProcessing", "MainPage"
@@ -371,6 +371,11 @@ def generate(output: Path) -> None:
         'Процедура SayHello(Кнопка)\n    Сообщить("Привет!");\nКонецПроцедуры\n',
         encoding="utf-8",
     )
+    return root
+
+
+def generate(output: Path) -> None:
+    root = write_source(output)
     build(
         str(root),
         str(output / "hello.epf"),
