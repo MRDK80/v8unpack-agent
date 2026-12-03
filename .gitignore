@@ -40,3 +40,8 @@ __pycache__/
 
 # Синтетический шаблон для воспроизводимого примера #585
 !/examples/ordinary_form_hello/template.epf
+
+# Синтетические исходные файлы практикума по редактированию CF, EPF и ERF
+!/examples/ordinary_form_edits/cf/button.cf
+!/examples/ordinary_form_edits/epf/menu.epf
+!/examples/ordinary_form_edits/erf/input.erf

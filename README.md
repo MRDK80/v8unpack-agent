@@ -115,6 +115,8 @@ v8unpack-agent restore-ordinary-form capture.json restored-form
 Команда готовит файлы обычной формы версии `0-27` для сборки через
 `v8unpack.build`. [Как получить входные данные и собрать контейнер](docs/ordinary_form_data.md).
 
+[Три примера полного цикла в 1С](examples/ordinary_form_edits/README.md) показывают, как добавить кнопку в CF, удалить пункт меню в EPF и изменить запрос СКД в ERF.
+
 ## Быстрый старт: общий поиск
 
 ```bash
