@@ -1,0 +1,108 @@
+{
+  "agreement": {
+    "reference": {
+      "element_count": 89,
+      "types": {
+        "Button": 1,
+        "CheckBox": 10,
+        "CommandPanel": 5,
+        "Field": 27,
+        "Group": 9,
+        "Label": 28,
+        "Panel": 3,
+        "SelectField": 2,
+        "Table": 4
+      },
+      "pages": 12,
+      "field_bindings": 43
+    },
+    "generated": {
+      "element_count": 19,
+      "types": {
+        "CheckBox": 1,
+        "CommandPanel": 1,
+        "Field": 7,
+        "Label": 8,
+        "Panel": 1,
+        "SelectField": 1
+      },
+      "pages": 3,
+      "field_bindings": 9
+    },
+    "tested_epf_sha256": "12eef35786c953fdd878eb56b9ca5f8c1fca3b51a2d4167593341f5f050d0e5d",
+    "messages": [
+      "UT-27 / North-Co / Acme-Trade / 2026-12-18 / Purchase",
+      "USD / advance 35% / limit 12000 / check ON",
+      "UT-27 / North-Co / Acme-Trade / 2026-12-18 / Purchase",
+      "USD / advance 60% / limit 12000 / check OFF"
+    ]
+  },
+  "counterparty": {
+    "reference": {
+      "element_count": 108,
+      "types": {
+        "Button": 2,
+        "CheckBox": 6,
+        "CommandPanel": 11,
+        "Field": 30,
+        "Group": 4,
+        "Label": 40,
+        "Panel": 4,
+        "Separator": 2,
+        "Table": 9
+      },
+      "pages": 17,
+      "field_bindings": 49
+    },
+    "generated": {
+      "element_count": 23,
+      "types": {
+        "Button": 2,
+        "CheckBox": 2,
+        "Field": 9,
+        "Label": 9,
+        "Panel": 1
+      },
+      "pages": 4,
+      "field_bindings": 11
+    },
+    "tested_epf_sha256": "90d4be293a21834139780e8422ffd6a3307f9c372ce7aa62ee066fc212a49dee",
+    "messages": [
+      "North One | 7701234567 | Компания | Покупатель | Casey Test | 5550100 | A-001 | 12340000",
+      "South Two | 7701234567 | ИП | Поставщик | Casey Test | 5550100 | A-001 | 12340000"
+    ]
+  },
+  "receipt": {
+    "reference": {
+      "element_count": 70,
+      "types": {
+        "Button": 1,
+        "CheckBox": 3,
+        "CommandPanel": 6,
+        "Field": 22,
+        "Group": 3,
+        "Label": 30,
+        "Panel": 1,
+        "Table": 4
+      },
+      "pages": 6,
+      "field_bindings": 29
+    },
+    "generated": {
+      "element_count": 9,
+      "types": {
+        "Button": 1,
+        "Field": 3,
+        "Label": 3,
+        "Table": 2
+      },
+      "pages": 1,
+      "field_bindings": 5
+    },
+    "tested_epf_sha256": "262d178fbe117db2c236c06af9034584a0563566d72589eff9a149d714d24a3e",
+    "messages": [
+      "R-202 / North Ltd / Q2 / total 250",
+      "R-202 / North Ltd / Q2 / total 350"
+    ]
+  }
+}
