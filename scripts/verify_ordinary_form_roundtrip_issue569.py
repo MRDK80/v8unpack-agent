@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from v8unpack import helper
-from v8unpack.container import Container
+from v8unpack import helper  # type: ignore[import-untyped]
+from v8unpack.container import Container  # type: ignore[import-untyped]
 
 from v8unpack_agent.ordinary_form_data import capture_ordinary_form
 from v8unpack_agent.ordinary_form_restore import restore_ordinary_form
