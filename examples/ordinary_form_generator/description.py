@@ -24,6 +24,15 @@ class Anchor:
 
 
 @dataclass(frozen=True)
+class Column:
+    name: str
+    title: str
+    type: Domain
+    read_only: bool
+    on_change: str
+
+
+@dataclass(frozen=True)
 class Control:
     name: str
     kind: str
@@ -34,6 +43,7 @@ class Control:
     pages: tuple["Page", ...] = ()
     anchors: tuple[Anchor, ...] = ()
     editor_type: Domain = ()
+    columns: tuple[Column, ...] = ()
     events: tuple[tuple[str, str], ...] = ()
 
 
@@ -175,6 +185,33 @@ def _anchors(value, path: str) -> tuple[Anchor, ...]:
     return tuple(anchors)
 
 
+def _columns(value, handlers: set[str], path: str, root: Path | None) -> tuple[Column, ...]:
+    seen: set[str] = set()
+    result = []
+    for index, col in enumerate(_array(value, path)):
+        location = f"{path}[{index}]"
+        col = _object(
+            col, {"name", "title", "type"}, location, optional=frozenset({"readOnly", "onChange"})
+        )
+        name = _name(col["name"], location + ".name", seen)
+        title = _text(col["title"], location + ".title")
+        if any(ord(symbol) < 32 for symbol in title):
+            raise ValueError(f"{location}.title: expected a single-line caption")
+        domain = parse_domain(col["type"], root, location + ".type")
+        if domain[0].kind == "valueTable":
+            raise ValueError(f"{location}.type: expected a scalar column type")
+        read_only = col.get("readOnly", False)
+        if type(read_only) is not bool:
+            raise ValueError(f"{location}.readOnly: expected true or false")
+        on_change = _name(col["onChange"], location + ".onChange") if "onChange" in col else ""
+        if on_change and (read_only or on_change.casefold() not in handlers):
+            raise ValueError(f"{location}.onChange: expected an editable column and a BSL procedure")
+        result.append(Column(name, title, domain, read_only, on_change))
+    if not result:
+        raise ValueError(f"{path}: at least one column is required")
+    return tuple(result)
+
+
 def _events(value, kind: str, handlers: set[str], path: str) -> tuple[tuple[str, str], ...]:
     events = _object(value, set(), path, optional=SUPPORTED_EVENTS[kind])
     result = []
@@ -203,7 +240,11 @@ def _control(
         optional.add("events")
     if kind == "field":
         optional.add("editorType")
-    item = _object(value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path, optional=frozenset(optional))
+    if kind == "table":
+        optional.add("columns")
+    item = _object(
+        value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path, optional=frozenset(optional)
+    )
     name = _name(item["name"], path + ".name", names)
     left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
     if left >= right or top >= bottom:
@@ -231,10 +272,15 @@ def _control(
             if editor_type[0].kind == "valueTable":
                 raise ValueError(f"{path}.editorType: expected a scalar type")
         title = _text(item["title"], path + ".title") if kind == "checkBox" else ""
+        columns = (
+            _columns(item["columns"], handlers, path + ".columns", metadata_root)
+            if "columns" in item
+            else ()
+        )
         events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
         return Control(
             name, kind, rect, attribute=attribute, title=title, anchors=anchors,
-            editor_type=editor_type, events=events,
+            editor_type=editor_type, columns=columns, events=events,
         )
     if kind in {"label", "group"}:
         title = _text(item["title"], path + ".title")
