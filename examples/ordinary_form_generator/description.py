@@ -242,6 +242,8 @@ def _control(
         optional.add("editorType")
     if kind == "table":
         optional.add("columns")
+    if kind == "label":
+        optional.add("attribute")
     item = _object(
         value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path, optional=frozenset(optional)
     )
@@ -251,7 +253,7 @@ def _control(
         raise ValueError(f"{path}.rect: right and bottom must exceed left and top")
     rect = (left, top, right, bottom)
     anchors = _anchors(item.get("anchors", {}), path + ".anchors")
-    if kind in _BOUND_KINDS:
+    if kind in _BOUND_KINDS or "attribute" in item:
         attribute = _name(item["attribute"], path + ".attribute")
         if attribute not in attributes:
             raise ValueError(f"{path}.attribute: undeclared attribute {attribute!r}")
@@ -271,7 +273,7 @@ def _control(
             editor_type = parse_domain(item["editorType"], metadata_root, path + ".editorType")
             if editor_type[0].kind == "valueTable":
                 raise ValueError(f"{path}.editorType: expected a scalar type")
-        title = _text(item["title"], path + ".title") if kind == "checkBox" else ""
+        title = _text(item["title"], path + ".title") if kind in {"checkBox", "label"} else ""
         columns = (
             _columns(item["columns"], handlers, path + ".columns", metadata_root)
             if "columns" in item

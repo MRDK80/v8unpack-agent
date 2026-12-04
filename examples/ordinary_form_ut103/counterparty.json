@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "title": "Counterparty relationships",
+  "size": [
+    630,
+    380
+  ],
+  "attributes": [
+    {
+      "name": "Head",
+      "type": {
+        "kind": "reference",
+        "name": "CatalogRef.Контрагенты"
+      }
+    },
+    {
+      "name": "Reliability",
+      "type": [
+        "string",
+        {
+          "kind": "reference",
+          "name": "EnumRef.Важность"
+        }
+      ]
+    },
+    {
+      "name": "Stage",
+      "type": [
+        "string",
+        {
+          "kind": "reference",
+          "name": "EnumRef.СтадииВзаимоотношенийСПокупателями"
+        }
+      ]
+    },
+    {
+      "name": "Category",
+      "type": [
+        "string",
+        {
+          "kind": "reference",
+          "name": "EnumRef.ABCКлассификация"
+        }
+      ]
+    },
+    {
+      "name": "Origin",
+      "type": [
+        "string",
+        {
+          "kind": "reference",
+          "name": "CatalogRef.ИсточникиИнформацииПриОбращенииПокупателей"
+        }
+      ]
+    },
+    {
+      "name": "Contacts",
+      "type": "valueTable"
+    }
+  ],
+  "pages": [
+    {
+      "name": "Card",
+      "title": "Relationships",
+      "controls": [
+        {
+          "name": "Actions",
+          "kind": "commandPanel",
+          "rect": [
+            10,
+            6,
+            620,
+            37
+          ],
+          "commands": [
+            {
+              "name": "Summary",
+              "title": "Summary",
+              "handler": "Summary"
+            }
+          ]
+        },
+        {
+          "name": "HeadCaption",
+          "title": "Head counterparty",
+          "rect": [
+            10,
+            55,
+            167,
+            77
+          ],
+          "kind": "label"
+        },
+        {
+          "name": "HeadField",
+          "kind": "field",
+          "attribute": "Head",
+          "rect": [
+            172,
+            55,
+            602,
+            77
+          ]
+        },
+        {
+          "name": "ReliabilityCaption",
+          "title": "Reliability",
+          "rect": [
+            10,
+            90,
+            168,
+            112
+          ],
+          "kind": "label"
+        },
+        {
+          "name": "ReliabilityValue",
+          "title": "Value",
+          "rect": [
+            172,
+            90,
+            602,
+            112
+          ],
+          "kind": "label",
+          "attribute": "Reliability"
+        },
+        {
+          "name": "StageCaption",
+          "title": "Relationship stage",
+          "rect": [
+            10,
+            116,
+            168,
+            138
+          ],
+          "kind": "label"
+        },
+        {
+          "name": "StageValue",
+          "title": "Value",
+          "rect": [
+            172,
+            116,
+            602,
+            138
+          ],
+          "kind": "label",
+          "attribute": "Stage"
+        },
+        {
+          "name": "CategoryCaption",
+          "title": "ABC class",
+          "rect": [
+            10,
+            142,
+            168,
+            164
+          ],
+          "kind": "label"
+        },
+        {
+          "name": "CategoryValue",
+          "title": "Value",
+          "rect": [
+            172,
+            142,
+            602,
+            164
+          ],
+          "kind": "label",
+          "attribute": "Category"
+        },
+        {
+          "name": "OriginCaption",
+          "title": "Source",
+          "rect": [
+            10,
+            168,
+            168,
+            190
+          ],
+          "kind": "label"
+        },
+        {
+          "name": "OriginValue",
+          "title": "Value",
+          "rect": [
+            172,
+            168,
+            602,
+            190
+          ],
+          "kind": "label",
+          "attribute": "Origin"
+        },
+        {
+          "name": "Events",
+          "kind": "table",
+          "attribute": "Contacts",
+          "rect": [
+            10,
+            200,
+            602,
+            350
+          ],
+          "columns": [
+            {
+              "name": "Contact",
+              "title": "Contact person",
+              "type": [
+                "string",
+                {
+                  "kind": "reference",
+                  "name": "CatalogRef.КонтактныеЛицаКонтрагентов"
+                }
+              ]
+            },
+            {
+              "name": "Note",
+              "title": "Note",
+              "type": "string"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "module": "counterparty.bsl"
+}
