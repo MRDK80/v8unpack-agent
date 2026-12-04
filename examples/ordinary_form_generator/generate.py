@@ -22,6 +22,7 @@ from examples.ordinary_form_hello.create_from_scratch import (
 )
 
 from .description import Description, Page, load_description
+from .events import set_events
 from .layout_records import (
     attach_edges,
     check_box_record,
@@ -144,6 +145,8 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                     node["child"] = make_pages(
                         f"{key}/", control.pages, right - left, bottom - top, panel[1]
                     )
+                if control.events:
+                    set_events(raw, control.kind, control.events)
                 entry["raw"] = raw
                 data[key] = entry
                 nodes.append(node)
