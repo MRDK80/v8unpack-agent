@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 
+from examples.ordinary_form_hello.create_from_scratch import quoted
+
 
 def add_contract_field(elements, form):
     """Add two editable string properties to the root page."""
@@ -25,8 +27,25 @@ def _add_string_field(elements, page, element_id, prop_id, prop_name, top):
     )
     button_name = elements["tree"][0]["name"]
     button = elements["data"][f"{page}/{button_name}"]["raw"]
+    placement = deepcopy(button[3])
+    placement[1:5] = ["24", str(top), "274", str(top + 20)]
+    for i in range(6, 12):
+        placement[i] = ["0", ["2", "-1", "6", "0"], ["2", "-1", "6", "0"]]
+    raw = field_record(button[2][1][0], placement, name, element_id, string_type)
+    elements["tree"].append({"name": name, "type": "Field", "page": page})
+    elements["data"][f"{page}/{name}"] = {
+        "id": element_id,
+        "ver": 27,
+        "page": page,
+        "prop": prop_name,
+        "raw": raw,
+    }
+
+
+def field_record(style, placement, name, element_id, pattern):
+    """Build the input-field record with the declared value pattern."""
     # Foundation of the widget's version-16 appearance record.
-    appearance = deepcopy(button[2][1][0])
+    appearance = deepcopy(style)
     appearance[16] = "0"
     appearance[11] = ["3", "1", ["-18"], "0", "0", "0"]
     picture = ["4", "0", ["0"], '""', "-1", "-1", "1", "0", '""']
@@ -86,7 +105,7 @@ def _add_string_field(elements, page, element_id, prop_id, prop_name, top):
     ]
     config = [
         "9",
-        string_type,
+        pattern,
         [style],
         text_format,
         ["0"],
@@ -96,26 +115,14 @@ def _add_string_field(elements, page, element_id, prop_id, prop_name, top):
         ["1", "0"],
         "0",
     ]
-    position = deepcopy(button[3])
-    position[1:5] = ["24", str(top), "274", str(top + 20)]
-    for i in range(6, 12):
-        position[i] = ["0", ["2", "-1", "6", "0"], ["2", "-1", "6", "0"]]
-    raw = [
+    return [
         "381ed624-9217-4e63-85db-c4c3cb87daae",
         element_id,
         config,
-        position,
-        ["14", f'"{name}"', "4294967295", "0", "0", "0"],
+        placement,
+        ["14", quoted(name), "4294967295", "0", "0", "0"],
         ["0"],
     ]
-    elements["tree"].append({"name": name, "type": "Field", "page": page})
-    elements["data"][f"{page}/{name}"] = {
-        "id": element_id,
-        "ver": 27,
-        "page": page,
-        "prop": prop_name,
-        "raw": raw,
-    }
 
 
 def add_field_labels(elements):
@@ -126,53 +133,11 @@ def add_field_labels(elements):
         ("Counterparty", "8", "Контрагент", "Counterparty", 54),
     ):
         field_raw = elements["data"][f"{page}/{field}Field"]["raw"]
-        appearance = deepcopy(field_raw[2][2][0][0])
-        appearance[11] = [
-            "3",
-            "0",
-            ["0"],
-            "0",
-            "0",
-            "0",
-            "48312c09-257f-4b29-b280-284dd89efc1e",
-        ]
-        picture = ["4", "0", ["0"], '""', "-1", "-1", "1", "0", '""']
-        decoration = ["8", "0", picture, picture, picture, "100", "2", "0", "0"]
-        localized = ["1", "2", ['"ru"', f'"{ru}"'], ['"en"', f'"{en}"']]
-        style = [
-            appearance,
-            "11",
-            localized,
-            "4",
-            "1",
-            "0",
-            "0",
-            "0",
-            ["0", "0", "0"],
-            "0",
-            ["1", "0"],
-            "1",
-            decoration,
-            "4",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ]
         name = field + "Label"
-        position = deepcopy(field_raw[3])
-        position[1:5] = ["24", str(top), "274", str(top + 20)]
-        raw = [
-            "0fc7e20d-f241-460c-bdf4-5ad88e5474a5",
-            elem_id,
-            ["3", style, ["0"]],
-            position,
-            ["14", f'"{name}"', "4294967295", "0", "0", "0"],
-            ["0"],
-        ]
+        placement = deepcopy(field_raw[3])
+        placement[1:5] = ["24", str(top), "274", str(top + 20)]
+        caption = ["1", "2", ['"ru"', quoted(ru)], ['"en"', quoted(en)]]
+        raw = label_record(field_raw[2][2][0][0], placement, name, elem_id, caption)
         elements["tree"].append({"name": name, "type": "Label", "page": page})
         elements["data"][f"{page}/{name}"] = {
             "id": elem_id,
@@ -180,3 +145,50 @@ def add_field_labels(elements):
             "page": page,
             "raw": raw,
         }
+
+
+def label_record(style, placement, name, element_id, caption):
+    """Build a static ordinary label."""
+    appearance = deepcopy(style)
+    appearance[11] = [
+        "3",
+        "0",
+        ["0"],
+        "0",
+        "0",
+        "0",
+        "48312c09-257f-4b29-b280-284dd89efc1e",
+    ]
+    picture = ["4", "0", ["0"], '""', "-1", "-1", "1", "0", '""']
+    decoration = ["8", "0", picture, picture, picture, "100", "2", "0", "0"]
+    style = [
+        appearance,
+        "11",
+        caption,
+        "4",
+        "1",
+        "0",
+        "0",
+        "0",
+        ["0", "0", "0"],
+        "0",
+        ["1", "0"],
+        "1",
+        decoration,
+        "4",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+    ]
+    return [
+        "0fc7e20d-f241-460c-bdf4-5ad88e5474a5",
+        element_id,
+        ["3", style, ["0"]],
+        placement,
+        ["14", quoted(name), "4294967295", "0", "0", "0"],
+        ["0"],
+    ]

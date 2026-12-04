@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "title": "Synthetic contract",
+  "size": [400, 270],
+  "attributes": [
+    {"name": "ContractNumber", "type": "string"},
+    {"name": "Counterparty", "type": "string"}
+  ],
+  "pages": [
+    {
+      "name": "Card",
+      "title": "Contract",
+      "controls": [
+        {
+          "name": "Actions",
+          "kind": "commandPanel",
+          "rect": [10, 8, 390, 35],
+          "commands": [
+            {"name": "ShowContract", "title": "Show contract", "handler": "ShowContract"},
+            {"name": "ClearNumber", "title": "Clear number", "handler": "ClearNumber"}
+          ]
+        },
+        {
+          "name": "ContractDetails",
+          "kind": "panel",
+          "rect": [10, 44, 390, 220],
+          "pages": [
+            {
+              "name": "Details",
+              "title": "Details",
+              "controls": [
+                {"name": "NumberLabel", "kind": "label", "title": "Number", "rect": [12, 12, 105, 34]},
+                {"name": "NumberField", "kind": "field", "attribute": "ContractNumber", "rect": [110, 12, 351, 34]},
+                {"name": "PartyLabel", "kind": "label", "title": "Counterparty", "rect": [12, 42, 105, 64]},
+                {"name": "PartyField", "kind": "field", "attribute": "Counterparty", "rect": [110, 42, 351, 64]}
+              ]
+            },
+            {
+              "name": "Notes",
+              "title": "Notes",
+              "controls": [
+                {"name": "NotesLabel", "kind": "label", "title": "Synthetic data only", "rect": [12, 12, 351, 34]}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "module": "contract.bsl"
+}
