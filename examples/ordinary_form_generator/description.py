@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .type_patterns import Domain, owner_domain, parse_domain
+
 
 @dataclass(frozen=True)
 class Command:
@@ -30,6 +32,7 @@ class Control:
     commands: tuple[Command, ...] = ()
     pages: tuple["Page", ...] = ()
     anchors: tuple[Anchor, ...] = ()
+    editor_type: Domain = ()
 
 
 @dataclass(frozen=True)
@@ -44,7 +47,7 @@ class Description:
     title: str
     width: int
     height: int
-    attributes: dict[str, str]
+    attributes: dict[str, Domain]
     page: Page
     module: str
 
@@ -94,13 +97,15 @@ def _coordinates(value, count: int, path: str) -> list[int]:
 
 
 _EDGES = {"left": "x", "right": "x", "top": "y", "bottom": "y"}
-_ATTRIBUTE_TYPES = {"field": "string", "table": "valueTable"}
+_BOUND_KINDS = {"field", "table", "checkBox", "selectField"}
 
 _CONTROL_KEYS = {
     "field": {"attribute"},
     "label": {"title"},
     "group": {"title"},
     "table": {"attribute"},
+    "checkBox": {"attribute", "title"},
+    "selectField": {"attribute"},
     "panel": {"pages"},
     "commandPanel": {"commands"},
 }
@@ -127,7 +132,12 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
 
 
 def _pages(
-    value, attributes: dict[str, str], handlers: set[str], control_names: set[str], path: str
+    value,
+    attributes: dict[str, Domain],
+    handlers: set[str],
+    control_names: set[str],
+    path: str,
+    metadata_root: Path | None,
 ) -> tuple[Page, ...]:
     seen: set[str] = set()
     pages = []
@@ -137,7 +147,9 @@ def _pages(
         name = _name(page["name"], location + ".name", seen)
         title = _text(page["title"], location + ".title")
         controls = tuple(
-            _control(item, attributes, handlers, control_names, f"{location}.controls[{i}]")
+            _control(
+                item, attributes, handlers, control_names, f"{location}.controls[{i}]", metadata_root
+            )
             for i, item in enumerate(_array(page["controls"], location + ".controls"))
         )
         pages.append(Page(name, title, controls))
@@ -162,13 +174,21 @@ def _anchors(value, path: str) -> tuple[Anchor, ...]:
 
 
 def _control(
-    value, attributes: dict[str, str], handlers: set[str], names: set[str], path: str
+    value,
+    attributes: dict[str, Domain],
+    handlers: set[str],
+    names: set[str],
+    path: str,
+    metadata_root: Path | None,
 ) -> Control:
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
         raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
     item = _object(
-        value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path, optional=frozenset({"anchors"})
+        value,
+        {"kind", "name", "rect"} | _CONTROL_KEYS[kind],
+        path,
+        optional=frozenset({"anchors", "editorType"}) if kind == "field" else frozenset({"anchors"}),
     )
     name = _name(item["name"], path + ".name", names)
     left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
@@ -176,30 +196,47 @@ def _control(
         raise ValueError(f"{path}.rect: right and bottom must exceed left and top")
     rect = (left, top, right, bottom)
     anchors = _anchors(item.get("anchors", {}), path + ".anchors")
-    if kind in _ATTRIBUTE_TYPES:
+    if kind in _BOUND_KINDS:
         attribute = _name(item["attribute"], path + ".attribute")
         if attribute not in attributes:
             raise ValueError(f"{path}.attribute: undeclared attribute {attribute!r}")
-        expected = _ATTRIBUTE_TYPES[kind]
-        if attributes[attribute] != expected:
-            raise ValueError(f"{path}.attribute: {kind} requires a {expected} attribute")
-        return Control(name, kind, rect, attribute=attribute, anchors=anchors)
+        domain = attributes[attribute]
+        primary = domain[0]
+        if (kind == "table") != (primary.kind == "valueTable"):
+            raise ValueError(f"{path}.attribute: valueTable requires a table control")
+        if kind == "checkBox" and (primary.kind != "boolean" or len(domain) != 1):
+            raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute")
+        if kind == "selectField" and (
+            len(domain) != 1 or not primary.reference.startswith("EnumRef.")
+        ):
+            raise ValueError(f"{path}.attribute: selectField requires one enum reference")
+
+        editor_type: Domain = ()
+        if "editorType" in item:
+            editor_type = parse_domain(item["editorType"], metadata_root, path + ".editorType")
+            if editor_type[0].kind == "valueTable":
+                raise ValueError(f"{path}.editorType: expected a scalar type")
+        title = _text(item["title"], path + ".title") if kind == "checkBox" else ""
+        return Control(
+            name, kind, rect, attribute=attribute, title=title, anchors=anchors, editor_type=editor_type
+        )
     if kind in {"label", "group"}:
         title = _text(item["title"], path + ".title")
         return Control(name, kind, rect, title=title, anchors=anchors)
     if kind == "panel":
-        pages = _pages(item["pages"], attributes, handlers, names, path + ".pages")
+        pages = _pages(item["pages"], attributes, handlers, names, path + ".pages", metadata_root)
         return Control(name, kind, rect, pages=pages, anchors=anchors)
     commands = _commands(item["commands"], handlers, path + ".commands")
     return Control(name, kind, rect, commands=commands, anchors=anchors)
 
 
-def load_description(source: Path) -> Description:
+def load_description(source: Path, metadata_root: Path | None = None) -> Description:
     """Read and validate the description and its local BSL module before building."""
     document = _object(
         json.loads(source.read_text(encoding="utf-8-sig")),
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
+        optional=frozenset({"owner"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -208,22 +245,28 @@ def load_description(source: Path) -> Description:
     if not width or not height:
         raise ValueError("description.size: width and height must be positive")
 
-    attributes = {}
+    attributes: dict[str, Domain] = {}
+    owner = document.get("owner")
     seen = {"обработкаобъект"}
     for index, attr in enumerate(_array(document["attributes"], "description.attributes")):
         path = f"description.attributes[{index}]"
-        attr = _object(attr, {"name", "type"}, path)
+        attr = _object(attr, {"name", "type"}, path, optional=frozenset({"source"}))
         name = _name(attr["name"], path + ".name", seen)
-        if attr["type"] not in ("string", "valueTable"):
-            raise ValueError(f"{path}.type: unsupported attribute type {attr['type']!r}")
-        attributes[name] = attr["type"]
+        domain = parse_domain(attr["type"], metadata_root, path + ".type")
+        if "source" in attr:
+            if owner is None:
+                raise ValueError(f"{path}.source: description.owner is required")
+            expected = owner_domain(owner, attr["source"], metadata_root, path + ".source")
+            if set(domain) != set(expected):
+                raise ValueError(f"{path}.type: type does not match owner attribute {attr['source']!r}")
+        attributes[name] = domain
 
     filename = _text(document["module"], "description.module")
     if "/" in filename or "\\" in filename or ":" in filename or not filename.endswith(".bsl"):
         raise ValueError("description.module: expected the name of a .bsl file alongside the JSON")
     module = source.with_name(filename).read_text(encoding="utf-8-sig")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
-    pages = _pages(document["pages"], attributes, handlers, set(), "description.pages")
+    pages = _pages(document["pages"], attributes, handlers, set(), "description.pages", metadata_root)
     if len(pages) != 1:
         raise ValueError("description.pages: expected exactly one root page")
     return Description(title, width, height, attributes, pages[0], module)
