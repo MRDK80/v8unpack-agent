@@ -60,7 +60,7 @@ def test_synthetic_form_round_trip(tmp_path):
     ("field", "value", "message"),
     [
         ("attribute", "Missing", "undeclared attribute 'Missing'"),
-        ("kind", "table", "unsupported control kind 'table'"),
+        ("kind", "grid", "unsupported control kind 'grid'"),
         ("rect", [1, 1, 1, 20], "right and bottom must exceed"),
         ("name", "numberlabel", "duplicate name 'numberlabel'"),
     ],

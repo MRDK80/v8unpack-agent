@@ -22,6 +22,14 @@ from examples.ordinary_form_hello.create_from_scratch import (
 )
 
 from .description import Description, Page, load_description
+from .layout_records import (
+    STRING_PATTERN,
+    TABLE_PATTERN,
+    attach_edges,
+    group_record,
+    set_edge_index,
+    table_record,
+)
 
 
 def _read(path: Path):
@@ -40,8 +48,8 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
     button_style = elements["data"]["MainPage/HelloButton"]["raw"][2][1][0]
     data: dict = {}
     attributes = {name: str(index) for index, name in enumerate(description.attributes, start=2)}
-    pattern = ['"Pattern"', ['"S"']]
     for name, prop_id in attributes.items():
+        pattern = TABLE_PATTERN if description.attributes[name] == "valueTable" else STRING_PATTERN
         elements["props"].append(
             {"name": name, "id": prop_id, "raw": [[prop_id], 0, 0, 1, quoted(name), pattern]}
         )
@@ -50,10 +58,15 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
     bindings: list = []
 
     def make_pages(
-        parent: str, pages: tuple[Page, ...], panel_width: int, panel_height: int
+        parent: str,
+        pages: tuple[Page, ...],
+        panel_width: int,
+        panel_height: int,
+        panel_style: list,
     ) -> list[dict]:
         data[parent + "-pages-"] = [page.name for page in pages]
         nodes = []
+        anchor_index: list[list[list]] = [[], [], [], []]
         for index, page in enumerate(pages):
             path = parent + page.name
             record = deepcopy(page_record)
@@ -71,14 +84,26 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                 element_id = str(next(identifiers))
                 placement = position(*control.rect)
                 placement[-5] = index
+                attach_edges(placement, control.anchors, element_id, anchor_index)
                 node: dict = {"name": control.name, "page": page.name}
                 entry: dict = {"id": element_id, "ver": 27, "page": path}
 
-                if control.kind == "field":
-                    node["type"] = "Field"
+                if control.attribute:
                     entry["prop"] = control.attribute
                     bindings.append([element_id, [1, [attributes[control.attribute]]]])
-                    raw = field_record(button_style, placement, control.name, element_id, pattern)
+                    if control.kind == "field":
+                        node["type"] = "Field"
+                        raw = field_record(
+                            button_style, placement, control.name, element_id, STRING_PATTERN
+                        )
+                    else:
+                        node["type"] = "Table"
+                        raw = table_record(placement, control.name, element_id)
+                elif control.kind == "group":
+                    node["type"] = "Group"
+                    raw = group_record(
+                        button_style, placement, control.name, element_id, control.title
+                    )
                 elif control.kind == "label":
                     node["type"] = "Label"
                     raw = label_record(
@@ -106,13 +131,16 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                         ["Дочерние элементы отдельно"],
                     ]
                     left, top, right, bottom = control.rect
-                    node["child"] = make_pages(f"{key}/", control.pages, right - left, bottom - top)
+                    node["child"] = make_pages(
+                        f"{key}/", control.pages, right - left, bottom - top, panel[1]
+                    )
                 entry["raw"] = raw
                 data[key] = entry
                 nodes.append(node)
+        set_edge_index(panel_style, anchor_index)
         return nodes
 
-    elements["tree"] = make_pages("", (description.page,), width, height)
+    elements["tree"] = make_pages("", (description.page,), width, height, root_panel[1][1])
     elements["data"] = data
     layout[2][1] = len(elements["props"]) + 1
     layout[2][3] = [len(bindings), *bindings]
@@ -138,8 +166,8 @@ def generate(source: Path, output: Path) -> Path:
     recovered = repeat / "Form" / "MainForm"
     if wire(_read(recovered / "Form.elem.json")) != wire(elements):
         raise ValueError("Re-extracted Form.elem.json differs from the generated form")
-    if _read(recovered / "Form.json")["form"][0][0][2][3] != wire(form["form"][0][0][2][3]):
-        raise ValueError("Re-extracted control bindings differ from the generated form")
+    if wire(_read(recovered / "Form.json")["form"]) != wire(form["form"]):
+        raise ValueError("Re-extracted layout and bindings differ from the generated form")
     if _read(recovered / "Form.id.json") != _read(folder / "Form.id.json"):
         raise ValueError("Re-extracted form identity differs from the generated form")
     if (recovered / "Form.obj.bsl").read_text(encoding="utf-8-sig") != description.module:

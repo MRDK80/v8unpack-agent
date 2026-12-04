@@ -14,6 +14,13 @@ class Command:
 
 
 @dataclass(frozen=True)
+class Anchor:
+    edge: str
+    page_edge: str
+    offset: int
+
+
+@dataclass(frozen=True)
 class Control:
     name: str
     kind: str
@@ -22,6 +29,7 @@ class Control:
     title: str = ""
     commands: tuple[Command, ...] = ()
     pages: tuple["Page", ...] = ()
+    anchors: tuple[Anchor, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -36,16 +44,18 @@ class Description:
     title: str
     width: int
     height: int
-    attributes: tuple[str, ...]
+    attributes: dict[str, str]
     page: Page
     module: str
 
 
-def _object(value, required: set[str], path: str) -> dict:
+def _object(
+    value, required: set[str], path: str, *, optional: frozenset[str] = frozenset()
+) -> dict:
     if not isinstance(value, dict):
         raise TypeError(f"{path}: expected an object")
     missing = required - value.keys()
-    unexpected = value.keys() - required
+    unexpected = value.keys() - required - optional
     if missing:
         raise ValueError(f"{path}: missing keys: {', '.join(sorted(missing))}")
     if unexpected:
@@ -83,9 +93,14 @@ def _coordinates(value, count: int, path: str) -> list[int]:
     return array
 
 
+_EDGES = {"left": "x", "right": "x", "top": "y", "bottom": "y"}
+_ATTRIBUTE_TYPES = {"field": "string", "table": "valueTable"}
+
 _CONTROL_KEYS = {
     "field": {"attribute"},
     "label": {"title"},
+    "group": {"title"},
+    "table": {"attribute"},
     "panel": {"pages"},
     "commandPanel": {"commands"},
 }
@@ -112,7 +127,7 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
 
 
 def _pages(
-    value, attributes: set[str], handlers: set[str], control_names: set[str], path: str
+    value, attributes: dict[str, str], handlers: set[str], control_names: set[str], path: str
 ) -> tuple[Page, ...]:
     seen: set[str] = set()
     pages = []
@@ -131,28 +146,52 @@ def _pages(
     return tuple(pages)
 
 
-def _control(value, attributes: set[str], handlers: set[str], names: set[str], path: str) -> Control:
+def _anchors(value, path: str) -> tuple[Anchor, ...]:
+    anchors = []
+    for edge, link in _object(value, set(), path, optional=frozenset(_EDGES)).items():
+        location = f"{path}.{edge}"
+        link = _object(link, {"edge", "offset"}, location)
+        page_edge = link["edge"]
+        offset = link["offset"]
+        if not isinstance(page_edge, str) or _EDGES.get(page_edge) != _EDGES[edge]:
+            raise ValueError(f"{location}.edge: expected a page edge on the same axis")
+        if type(offset) is not int or not -32768 <= offset <= 32767:
+            raise ValueError(f"{location}.offset: expected a signed 16-bit integer")
+        anchors.append(Anchor(edge, page_edge, offset))
+    return tuple(anchors)
+
+
+def _control(
+    value, attributes: dict[str, str], handlers: set[str], names: set[str], path: str
+) -> Control:
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
         raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
-    item = _object(value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path)
+    item = _object(
+        value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path, optional=frozenset({"anchors"})
+    )
     name = _name(item["name"], path + ".name", names)
     left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
     if left >= right or top >= bottom:
         raise ValueError(f"{path}.rect: right and bottom must exceed left and top")
     rect = (left, top, right, bottom)
-    if kind == "field":
+    anchors = _anchors(item.get("anchors", {}), path + ".anchors")
+    if kind in _ATTRIBUTE_TYPES:
         attribute = _name(item["attribute"], path + ".attribute")
         if attribute not in attributes:
             raise ValueError(f"{path}.attribute: undeclared attribute {attribute!r}")
-        return Control(name, kind, rect, attribute=attribute)
-    if kind == "label":
-        return Control(name, kind, rect, title=_text(item["title"], path + ".title"))
+        expected = _ATTRIBUTE_TYPES[kind]
+        if attributes[attribute] != expected:
+            raise ValueError(f"{path}.attribute: {kind} requires a {expected} attribute")
+        return Control(name, kind, rect, attribute=attribute, anchors=anchors)
+    if kind in {"label", "group"}:
+        title = _text(item["title"], path + ".title")
+        return Control(name, kind, rect, title=title, anchors=anchors)
     if kind == "panel":
         pages = _pages(item["pages"], attributes, handlers, names, path + ".pages")
-        return Control(name, kind, rect, pages=pages)
+        return Control(name, kind, rect, pages=pages, anchors=anchors)
     commands = _commands(item["commands"], handlers, path + ".commands")
-    return Control(name, kind, rect, commands=commands)
+    return Control(name, kind, rect, commands=commands, anchors=anchors)
 
 
 def load_description(source: Path) -> Description:
@@ -169,22 +208,22 @@ def load_description(source: Path) -> Description:
     if not width or not height:
         raise ValueError("description.size: width and height must be positive")
 
-    attributes = []
+    attributes = {}
     seen = {"обработкаобъект"}
     for index, attr in enumerate(_array(document["attributes"], "description.attributes")):
         path = f"description.attributes[{index}]"
         attr = _object(attr, {"name", "type"}, path)
         name = _name(attr["name"], path + ".name", seen)
-        if attr["type"] != "string":
+        if attr["type"] not in ("string", "valueTable"):
             raise ValueError(f"{path}.type: unsupported attribute type {attr['type']!r}")
-        attributes.append(name)
+        attributes[name] = attr["type"]
 
     filename = _text(document["module"], "description.module")
     if "/" in filename or "\\" in filename or ":" in filename or not filename.endswith(".bsl"):
         raise ValueError("description.module: expected the name of a .bsl file alongside the JSON")
     module = source.with_name(filename).read_text(encoding="utf-8-sig")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
-    pages = _pages(document["pages"], set(attributes), handlers, set(), "description.pages")
+    pages = _pages(document["pages"], attributes, handlers, set(), "description.pages")
     if len(pages) != 1:
         raise ValueError("description.pages: expected exactly one root page")
-    return Description(title, width, height, tuple(attributes), pages[0], module)
+    return Description(title, width, height, attributes, pages[0], module)
