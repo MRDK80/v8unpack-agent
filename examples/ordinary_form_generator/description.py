@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .events import SUPPORTED_EVENTS
 from .type_patterns import Domain, owner_domain, parse_domain
 
 
@@ -33,6 +34,7 @@ class Control:
     pages: tuple["Page", ...] = ()
     anchors: tuple[Anchor, ...] = ()
     editor_type: Domain = ()
+    events: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -173,6 +175,18 @@ def _anchors(value, path: str) -> tuple[Anchor, ...]:
     return tuple(anchors)
 
 
+def _events(value, kind: str, handlers: set[str], path: str) -> tuple[tuple[str, str], ...]:
+    events = _object(value, set(), path, optional=SUPPORTED_EVENTS[kind])
+    result = []
+    for event, target in events.items():
+        location = f"{path}.{event}"
+        name = _name(target, location)
+        if name.casefold() not in handlers:
+            raise ValueError(f"{location}: procedure {name!r} missing from BSL module")
+        result.append((event, name))
+    return tuple(result)
+
+
 def _control(
     value,
     attributes: dict[str, Domain],
@@ -184,12 +198,12 @@ def _control(
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
         raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
-    item = _object(
-        value,
-        {"kind", "name", "rect"} | _CONTROL_KEYS[kind],
-        path,
-        optional=frozenset({"anchors", "editorType"}) if kind == "field" else frozenset({"anchors"}),
-    )
+    optional = {"anchors"}
+    if kind in SUPPORTED_EVENTS:
+        optional.add("events")
+    if kind == "field":
+        optional.add("editorType")
+    item = _object(value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path, optional=frozenset(optional))
     name = _name(item["name"], path + ".name", names)
     left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
     if left >= right or top >= bottom:
@@ -217,8 +231,10 @@ def _control(
             if editor_type[0].kind == "valueTable":
                 raise ValueError(f"{path}.editorType: expected a scalar type")
         title = _text(item["title"], path + ".title") if kind == "checkBox" else ""
+        events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
         return Control(
-            name, kind, rect, attribute=attribute, title=title, anchors=anchors, editor_type=editor_type
+            name, kind, rect, attribute=attribute, title=title, anchors=anchors,
+            editor_type=editor_type, events=events,
         )
     if kind in {"label", "group"}:
         title = _text(item["title"], path + ".title")
