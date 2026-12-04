@@ -23,13 +23,14 @@ from examples.ordinary_form_hello.create_from_scratch import (
 
 from .description import Description, Page, load_description
 from .layout_records import (
-    STRING_PATTERN,
-    TABLE_PATTERN,
     attach_edges,
+    check_box_record,
     group_record,
+    select_field_record,
     set_edge_index,
     table_record,
 )
+from .type_patterns import wire_pattern
 
 
 def _read(path: Path):
@@ -49,7 +50,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
     data: dict = {}
     attributes = {name: str(index) for index, name in enumerate(description.attributes, start=2)}
     for name, prop_id in attributes.items():
-        pattern = TABLE_PATTERN if description.attributes[name] == "valueTable" else STRING_PATTERN
+        pattern = wire_pattern(description.attributes[name])
         elements["props"].append(
             {"name": name, "id": prop_id, "raw": [[prop_id], 0, 0, 1, quoted(name), pattern]}
         )
@@ -91,14 +92,23 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                 if control.attribute:
                     entry["prop"] = control.attribute
                     bindings.append([element_id, [1, [attributes[control.attribute]]]])
-                    if control.kind == "field":
-                        node["type"] = "Field"
-                        raw = field_record(
-                            button_style, placement, control.name, element_id, STRING_PATTERN
-                        )
-                    else:
+                    if control.kind == "table":
                         node["type"] = "Table"
                         raw = table_record(placement, control.name, element_id)
+                    elif control.kind == "checkBox":
+                        node["type"] = "CheckBox"
+                        raw = check_box_record(
+                            button_style, placement, control.name, element_id, control.title
+                        )
+                    else:
+                        node["type"] = "Field"
+                        domain = control.editor_type or description.attributes[control.attribute]
+                        raw = field_record(
+                            button_style, placement, control.name, element_id, wire_pattern(domain)
+                        )
+                        if control.kind == "selectField":
+                            node["type"] = "SelectField"
+                            raw = select_field_record(raw)
                 elif control.kind == "group":
                     node["type"] = "Group"
                     raw = group_record(
@@ -146,9 +156,9 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
     layout[2][3] = [len(bindings), *bindings]
 
 
-def generate(source: Path, output: Path) -> Path:
+def generate(source: Path, output: Path, metadata_root: Path | None = None) -> Path:
     """Generate an EPF and verify the ordinary form after re-extraction."""
-    description = load_description(source)
+    description = load_description(source, metadata_root)
     root = write_source(output)
     folder = root / "Form" / "MainForm"
     form = _read(folder / "Form.json")
@@ -179,9 +189,10 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("description", type=Path, help="input JSON description")
     parser.add_argument("output", type=Path, help="new output directory")
+    parser.add_argument("--metadata-root", type=Path, help="local Designer XML export")
     args = parser.parse_args()
     try:
-        artifact = generate(args.description, args.output)
+        artifact = generate(args.description, args.output, args.metadata_root)
     except (OSError, TypeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(f"Verified EPF: {artifact}")

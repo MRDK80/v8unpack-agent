@@ -6,9 +6,9 @@ from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
 from .description import Anchor
+from .type_patterns import VALUE_TABLE_UUID
 
-STRING_PATTERN = ['"Pattern"', ['"S"']]
-TABLE_PATTERN = ['"Pattern"', ['"#"', "acf6192e-81ca-46ef-93a6-5a6968b78663"]]
+TABLE_PATTERN = ['"Pattern"', ['"#"', VALUE_TABLE_UUID]]
 _EDGE_CODES = {"top": 0, "bottom": 1, "left": 2, "right": 3}
 
 
@@ -67,3 +67,25 @@ def table_record(placement, name, element_id):
         [14, quoted(name), 4294967295, 0, 0, 0],
         [0],
     ]
+
+
+def check_box_record(style, placement, name, element_id, title):
+    appearance = deepcopy(style)
+    config = [1, [[appearance, 6, localized(title), 1, 0, 1, 0, 100, 1], 4, 0, 0, 0, 0, 0], [0]]
+    return [
+        "35af3d93-d7c7-4a2e-a8eb-bac87a1a3f26",
+        element_id,
+        config,
+        placement,
+        [14, quoted(name), 4294967295, 0, 0, 0],
+        [0],
+    ]
+
+
+def select_field_record(field):
+    """Use the field's presentation style in the selection-control record."""
+    style = field[2][2][0]
+    style[6], style[7], style[8], style[10], style[24] = 1, 0, 0, 0, 1
+    field[0] = "64483e7f-3833-48e2-8c75-2c31aac49f6e"
+    field[2] = [2, style, [0]]
+    return field
