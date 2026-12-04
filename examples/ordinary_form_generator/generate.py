@@ -31,6 +31,7 @@ from .layout_records import (
     set_edge_index,
     table_record,
 )
+from .table_columns import module_with_tables
 from .type_patterns import wire_pattern
 
 
@@ -162,6 +163,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
 def generate(source: Path, output: Path, metadata_root: Path | None = None) -> Path:
     """Generate an EPF and verify the ordinary form after re-extraction."""
     description = load_description(source, metadata_root)
+    module = module_with_tables(description)
     root = write_source(output)
     folder = root / "Form" / "MainForm"
     form = _read(folder / "Form.json")
@@ -169,7 +171,7 @@ def generate(source: Path, output: Path, metadata_root: Path | None = None) -> P
     _populate(form, elements, description)
     write(folder / "Form.json", form)
     write(folder / "Form.elem.json", elements)
-    (folder / "Form.obj.bsl").write_text(description.module, encoding="utf-8")
+    (folder / "Form.obj.bsl").write_text(module, encoding="utf-8")
 
     artifact = output / "form.epf"
     repeat = output / "repeat"
@@ -183,7 +185,7 @@ def generate(source: Path, output: Path, metadata_root: Path | None = None) -> P
         raise ValueError("Re-extracted layout and bindings differ from the generated form")
     if _read(recovered / "Form.id.json") != _read(folder / "Form.id.json"):
         raise ValueError("Re-extracted form identity differs from the generated form")
-    if (recovered / "Form.obj.bsl").read_text(encoding="utf-8-sig") != description.module:
+    if (recovered / "Form.obj.bsl").read_text(encoding="utf-8-sig") != module:
         raise ValueError("Re-extracted BSL module differs from the input module")
     return artifact
 
