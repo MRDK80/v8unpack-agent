@@ -1,0 +1,159 @@
+"""Build and re-extract a synthetic ordinary form from its JSON description."""
+
+import json
+from argparse import ArgumentParser
+from copy import deepcopy
+from itertools import count
+from pathlib import Path
+
+from v8unpack.v8unpack import build, extract  # type: ignore[import-untyped]
+
+from examples.ordinary_form_hello.contract_containers import (
+    command_bar_record,
+    localized,
+    position,
+)
+from examples.ordinary_form_hello.contract_field import field_record, label_record
+from examples.ordinary_form_hello.create_from_scratch import (
+    quoted,
+    wire,
+    write,
+    write_source,
+)
+
+from .description import Description, Page, load_description
+
+
+def _read(path: Path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _populate(form: dict, elements: dict, description: Description) -> None:
+    layout = form["form"][0][0]
+    root_panel = layout[1][2]
+    width, height = description.width, description.height
+    layout[1][1][0] = localized(description.title)
+    layout[1][3:5] = [width, height]
+    layout[1][11:13] = [width, height]
+
+    page_record = elements["data"]["MainPage"]
+    button_style = elements["data"]["MainPage/HelloButton"]["raw"][2][1][0]
+    data: dict = {}
+    attributes = {name: str(index) for index, name in enumerate(description.attributes, start=2)}
+    pattern = ['"Pattern"', ['"S"']]
+    for name, prop_id in attributes.items():
+        elements["props"].append(
+            {"name": name, "id": prop_id, "raw": [[prop_id], 0, 0, 1, quoted(name), pattern]}
+        )
+
+    identifiers = count(2)
+    bindings: list = []
+
+    def make_pages(
+        parent: str, pages: tuple[Page, ...], panel_width: int, panel_height: int
+    ) -> list[dict]:
+        data[parent + "-pages-"] = [page.name for page in pages]
+        nodes = []
+        for index, page in enumerate(pages):
+            path = parent + page.name
+            record = deepcopy(page_record)
+            record["raw"][1] = localized(page.title)
+            record["raw"][6] = quoted(page.name)
+            record["info"] = [
+                [2, 0, 1, 1, 1, 0, 0, 0, 0],
+                [2, 0, 0, 1, 2, 0, 0, 0, 0],
+                [2, panel_width, 1, 1, 3, 0, 0, 0, 0],
+                [2, panel_height, 0, 1, 4, 0, 0, 0, 0],
+            ]
+            data[path] = record
+            for control in page.controls:
+                key = f"{path}/{control.name}"
+                element_id = str(next(identifiers))
+                placement = position(*control.rect)
+                placement[-5] = index
+                node: dict = {"name": control.name, "page": page.name}
+                entry: dict = {"id": element_id, "ver": 27, "page": path}
+
+                if control.kind == "field":
+                    node["type"] = "Field"
+                    entry["prop"] = control.attribute
+                    bindings.append([element_id, [1, [attributes[control.attribute]]]])
+                    raw = field_record(button_style, placement, control.name, element_id, pattern)
+                elif control.kind == "label":
+                    node["type"] = "Label"
+                    raw = label_record(
+                        button_style, placement, control.name, element_id, localized(control.title)
+                    )
+                elif control.kind == "commandPanel":
+                    node["type"] = "CommandPanel"
+                    commands = [(cmd.name, cmd.title, cmd.handler) for cmd in control.commands]
+                    raw = command_bar_record(
+                        root_panel[1][1][0], placement, control.name, element_id, commands
+                    )
+                else:
+                    node["type"] = "Panel"
+                    panel = deepcopy(root_panel[1])
+                    if len(control.pages) > 1:
+                        panel[1][9] = 1
+                        panel[1][8][1] = 0
+                        panel[1][17:17] = [4294967295] * (len(control.pages) - 1)
+                    raw = [
+                        root_panel[0],
+                        element_id,
+                        panel,
+                        placement,
+                        [14, quoted(control.name), 4294967295, 0, 0, 0],
+                        ["Дочерние элементы отдельно"],
+                    ]
+                    left, top, right, bottom = control.rect
+                    node["child"] = make_pages(f"{key}/", control.pages, right - left, bottom - top)
+                entry["raw"] = raw
+                data[key] = entry
+                nodes.append(node)
+        return nodes
+
+    elements["tree"] = make_pages("", (description.page,), width, height)
+    elements["data"] = data
+    layout[2][1] = len(elements["props"]) + 1
+    layout[2][3] = [len(bindings), *bindings]
+
+
+def generate(source: Path, output: Path) -> Path:
+    """Generate an EPF and verify the ordinary form after re-extraction."""
+    description = load_description(source)
+    root = write_source(output)
+    folder = root / "Form" / "MainForm"
+    form = _read(folder / "Form.json")
+    elements = _read(folder / "Form.elem.json")
+    _populate(form, elements, description)
+    write(folder / "Form.json", form)
+    write(folder / "Form.elem.json", elements)
+    (folder / "Form.obj.bsl").write_text(description.module, encoding="utf-8")
+
+    artifact = output / "form.epf"
+    repeat = output / "repeat"
+    options = {"auto_include": False}
+    build(str(root), str(artifact), processes=1, options=options)
+    extract(str(artifact), str(repeat), processes=1, options=options)
+    recovered = repeat / "Form" / "MainForm"
+    if wire(_read(recovered / "Form.elem.json")) != wire(elements):
+        raise ValueError("Re-extracted Form.elem.json differs from the generated form")
+    if _read(recovered / "Form.json")["form"][0][0][2][3] != wire(form["form"][0][0][2][3]):
+        raise ValueError("Re-extracted control bindings differ from the generated form")
+    if _read(recovered / "Form.id.json") != _read(folder / "Form.id.json"):
+        raise ValueError("Re-extracted form identity differs from the generated form")
+    if (recovered / "Form.obj.bsl").read_text(encoding="utf-8-sig") != description.module:
+        raise ValueError("Re-extracted BSL module differs from the input module")
+    return artifact
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("description", type=Path, help="input JSON description")
+    parser.add_argument("output", type=Path, help="new output directory")
+    args = parser.parse_args()
+    try:
+        artifact = generate(args.description, args.output)
+    except (OSError, TypeError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+    print(f"Verified EPF: {artifact}")
