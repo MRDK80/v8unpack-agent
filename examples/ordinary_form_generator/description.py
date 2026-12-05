@@ -11,6 +11,7 @@ from .events import SUPPORTED_EVENTS
 from .generated_types import MetadataExport
 from .table_providers import table_provider
 from .type_patterns import Domain, MetadataRoot, owner_domain, parse_domain
+from .widgets import DATA_WIDGETS, WIDGETS, radio_option
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,8 @@ class Control:
     columns: tuple[Column, ...] = ()
     events: tuple[tuple[str, str], ...] = ()
     binding: Binding | None = None
+    option: list | None = None
+    group_start: bool = False
 
 
 @dataclass(frozen=True)
@@ -143,6 +146,7 @@ _OPPOSITE_EDGE = {
 _BOUND_KINDS = {"field", "table", "checkBox", "selectField"}
 
 _CONTROL_KEYS = {
+    **{kind: set() for kind in WIDGETS},
     "field": {"attribute"},
     "label": {"title"},
     "group": {"title"},
@@ -297,8 +301,12 @@ def _control(
         optional.add("editorType")
     if kind == "table":
         optional.add("columns")
-    if kind == "label":
+    if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
+    if kind in {"button", "radioBtn"}:
+        optional.add("title")
+    if kind == "radioBtn":
+        optional.update({"attribute", "value", "groupStart"})
     item = _object(
         value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path, optional=frozenset(optional)
     )
@@ -308,6 +316,14 @@ def _control(
         raise ValueError(f"{path}.rect: right and bottom must exceed left and top")
     rect = (left, top, right, bottom)
     anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
+    if kind == "radioBtn":
+        binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
+        group_start = item.get("groupStart", binding is not None)
+        if not isinstance(group_start, bool):
+            raise ValueError(f"{path}.groupStart: expected a boolean")
+        return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
+                       anchors=anchors, binding=binding, option=radio_option(item.get("value"), metadata_root, path + ".value"),
+                       group_start=group_start)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
         if binding.domain is None and kind != "label" and not (kind == "field" and "editorType" in item):
@@ -322,6 +338,8 @@ def _control(
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
             raise ValueError(f"{path}.attribute: valueTable requires a table control")
+        if kind in DATA_WIDGETS and (len(domain) != 1 or domain[0].kind != DATA_WIDGETS[kind]):
+            raise ValueError(f"{path}.attribute: {kind} requires {DATA_WIDGETS[kind]}")
         if kind == "checkBox" and (len(domain) != 1 or domain[0].kind != "boolean"):
             raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute")
         if kind == "selectField" and domain and (
@@ -345,6 +363,10 @@ def _control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, columns=columns, events=events,
         )
+    if kind in WIDGETS:
+        title = _caption(item.get("title", ""), path + ".title")
+        events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
+        return Control(name, kind, rect, title=title, anchors=anchors, events=events)
     if kind in {"label", "group"}:
         title = _text(item["title"], path + ".title")
         return Control(name, kind, rect, title=title, anchors=anchors)

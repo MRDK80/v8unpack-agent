@@ -5,6 +5,7 @@ from examples.ordinary_form_hello.create_from_scratch import picture, quoted
 _CHANGE = 2147483647
 _CODES = {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3}
 SUPPORTED_EVENTS = {
+    "button": frozenset({"onClick"}),
     "field": frozenset(_CODES),
     "selectField": frozenset({"onChange"}),
     "checkBox": frozenset({"onChange"}),
@@ -19,7 +20,7 @@ def set_events(raw: list, kind: str, events: tuple[tuple[str, str], ...]) -> Non
         presentation = [1, handler, caption, caption, caption, picture(), [0, 0, 0]]
         actions.append(
             [
-                _CODES[event],
+                0 if event == "onClick" else _CODES[event],
                 "e1692cc2-605b-4535-84dd-28440238746c",
                 [3, handler, presentation],
             ]
