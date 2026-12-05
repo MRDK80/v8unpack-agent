@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -58,6 +59,9 @@ class Page:
     controls: tuple[Control, ...]
 
 
+_SERVICE_ATTRIBUTE = "ОбработкаОбъект"
+
+
 @dataclass(frozen=True)
 class Description:
     title: str
@@ -66,7 +70,8 @@ class Description:
     attributes: dict[str, Domain]
     pages: tuple[Page, ...]
     module: str
-    main_attribute: str | None = "ОбработкаОбъект"
+    main_attribute: str | None = _SERVICE_ATTRIBUTE
+    service_attribute: str = _SERVICE_ATTRIBUTE
 
 
 def _object(
@@ -108,6 +113,16 @@ def _name(value, path: str, seen: set[str] | None = None) -> str:
             raise ValueError(f"{path}: duplicate name {value!r}")
         seen.add(key)
     return value
+
+
+def _attribute_name(value, names: Collection[str], path: str, *, missing: str) -> str:
+    name = _name(value, path)
+    if name in names:
+        return name
+    for declared in names:
+        if declared.casefold() == name.casefold():
+            return declared
+    raise ValueError(f"{path}: {missing} attribute {name!r}")
 
 
 def _coordinates(value, count: int, path: str) -> list[int]:
@@ -292,9 +307,7 @@ def _control(
     rect = (left, top, right, bottom)
     anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
     if kind in _BOUND_KINDS or "attribute" in item:
-        attribute = _name(item["attribute"], path + ".attribute")
-        if attribute not in attributes:
-            raise ValueError(f"{path}.attribute: undeclared attribute {attribute!r}")
+        attribute = _attribute_name(item["attribute"], attributes, path + ".attribute", missing="undeclared")
         domain = attributes[attribute]
         is_value_table = len(domain) == 1 and domain[0].kind == "valueTable"
         if kind == "table" and table_provider(domain) is None:
@@ -354,7 +367,7 @@ def load_description(source: Path, metadata_root: MetadataRoot = None) -> Descri
     export = MetadataExport(metadata_root) if isinstance(metadata_root, Path) else metadata_root
     attributes: dict[str, Domain] = {}
     owner = document.get("owner")
-    seen = {"обработкаобъект"}
+    seen: set[str] = set()
     for index, attr in enumerate(_array(document["attributes"], "description.attributes")):
         path = f"description.attributes[{index}]"
         attr = _object(attr, {"name", "type"}, path, optional=frozenset({"source"}))
@@ -368,16 +381,26 @@ def load_description(source: Path, metadata_root: MetadataRoot = None) -> Descri
                 raise ValueError(f"{path}.type: type does not match owner attribute {attr['source']!r}")
         attributes[name] = domain
 
-    main_attribute = document.get("mainAttribute", "ОбработкаОбъект")
-    if main_attribute is not None:
-        _name(main_attribute, "description.mainAttribute")
-        if main_attribute != "ОбработкаОбъект" and main_attribute not in attributes:
-            raise ValueError(f"description.mainAttribute: unknown attribute {main_attribute!r}")
-
     filename = _text(document["module"], "description.module")
     if "/" in filename or "\\" in filename or ":" in filename or not filename.endswith(".bsl"):
         raise ValueError("description.module: expected the name of a .bsl file alongside the JSON")
     module = source.with_name(filename).read_text(encoding="utf-8-sig")
+    service_attribute = _SERVICE_ATTRIBUTE
+    if service_attribute.casefold() in seen:
+        # Preserve the source name for BSL and bindings. Give only the EPF
+        # service property a fresh name outside the source module's vocabulary.
+        occupied = seen | set(re.findall(r"\w+", module.casefold()))
+        base = "СлужебныйОбъектEPF"
+        service_attribute = base
+        suffix = 2
+        while service_attribute.casefold() in occupied:
+            service_attribute = f"{base}{suffix}"
+            suffix += 1
+    main_attribute = document.get("mainAttribute", service_attribute)
+    if main_attribute is not None:
+        main_attribute = _attribute_name(
+            main_attribute, (*attributes, service_attribute), "description.mainAttribute", missing="unknown"
+        )
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
     pages = _pages(document["pages"], attributes, handlers, set(), "description.pages", export)
-    return Description(title, width, height, attributes, pages, module, main_attribute)
+    return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute)
