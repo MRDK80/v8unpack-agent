@@ -156,7 +156,7 @@ def _pages(
     for index, page in enumerate(_array(value, path)):
         location = f"{path}[{index}]"
         page = _object(page, {"name", "title", "controls"}, location)
-        name = _name(page["name"], location + ".name", seen)
+        name = "" if page["name"] == "" else _name(page["name"], location + ".name", seen)
         title = _text(page["title"], location + ".title")
         controls = tuple(
             _control(
