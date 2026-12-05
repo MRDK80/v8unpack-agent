@@ -122,8 +122,8 @@ UUID формы и BSL-модуль с исходными данными. Иде
 
 ## Типы реквизитов и полей (#597)
 
-Поле `type` поддерживает строки `string`, `number`, `date`, `boolean` и
-`valueTable`, а также объекты с квалификаторами. Массив таких описаний
+Поле `type` поддерживает строки `string`, `number`, `date`, `boolean`,
+`valueTable`, `valueList` и `valueTree`, а также объекты с квалификаторами. Массив таких описаний
 задаёт составной тип в указанном порядке.
 
 | Описание | Значение |
@@ -134,6 +134,16 @@ UUID формы и BSL-модуль с исходными данными. Иде
 | `{"kind":"reference","name":"CatalogRef.Price"}` | Именованный тип из локальной выгрузки Конфигуратора. |
 | `{"kind":"reference","name":"DocumentObject.Order"}` | Объект документа. Аналогично задаются списки, наборы записей и другие типы, объявленные в XML. |
 | `{"kind":"reference","name":"DocumentTabularSectionRow.Order.Items"}` | Тип строки вложенной табличной части. |
+
+Платформенный тип можно указать его каноническим именем XDTO
+(например, `"v8:ValueListType"`, `"v8:ValueTree"`, `"cfg:DocumentRef"`)
+или UUID из [словаря платформы](../../v8unpack_agent/platform_reference_types.py):
+`{"typeId":"4772b3b4-f4a3-49c0-a1a5-8cb5961511a3"}`. Имя и UUID дают
+одинаковый атом `Pattern`; для них каталог выгрузки не требуется. Для
+`ПостроительОтчета` словарь содержит только UUID. Составные описания
+сохраняют порядок вариантов и их квалификаторы, например
+`["valueList", {"kind":"string","length":30,"mode":"variable"}, "cfg:DocumentRef"]`.
+Один и тот же вариант указывается один раз.
 
 Для именованных типов укажите `--metadata-root` с каталогом XML-выгрузки.
 Значение `name` должно точно совпадать с `GeneratedType.name`. В EPF попадает
@@ -147,7 +157,7 @@ UUID формы и BSL-модуль с исходными данными. Иде
 выгрузкой. Типы и квалификаторы должны совпасть. Если реквизит создаётся
 только для EPF, `source` можно опустить.
 
-Для `kind: "table"` можно указать реквизит именованного списка
+Для `kind: "table"` можно указать реквизит `valueList`, `valueTree` или именованного списка
 (`AccumulationRegisterList`, `InformationRegisterList`, `CatalogList`,
 `DocumentList`, `DocumentJournalList`, `BusinessProcessList`, `TaskList`,
 `ExchangePlanList`, `FilterCriterionList`, `ChartOfCharacteristicTypesList`)

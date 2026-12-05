@@ -4,11 +4,21 @@ import re
 from collections.abc import Iterator
 
 from examples.ordinary_form_hello.create_from_scratch import quoted
+from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
 
 from .description import Control, Description, Page
 from .type_patterns import Domain
 
 _PRIMITIVES = {"number": "Число", "string": "Строка", "date": "Дата", "boolean": "Булево"}
+_PLATFORM_BSL = {
+    "0dda99d9-ae9f-43d2-b7ac-44f3fb0d4059": "ПостроительОтчета",
+    "v8:UUID": "УникальныйИдентификатор", "v8:StandardPeriod": "СтандартныйПериод",
+    "v8:ValueStorage": "ХранилищеЗначения", "cfg:AnyIBRef": "ЛюбаяСсылка",
+    "cfg:CatalogRef": "СправочникСсылка", "cfg:DocumentRef": "ДокументСсылка",
+    "cfg:EnumRef": "ПеречислениеСсылка", "cfg:ExchangePlanRef": "ПланОбменаСсылка",
+    "dcsset:SettingsComposer": "КомпоновщикНастроекКомпоновкиДанных",
+    "enterprise:ComparisonType": "ПостроительОтчетаАнализаДанныхВидСравнения",
+}
 _REFERENCE_NAMES = {
     "CatalogRef": "СправочникСсылка",
     "EnumRef": "ПеречислениеСсылка",
@@ -26,6 +36,11 @@ def _type_description(domain: Domain) -> str:
         if kind == "reference":
             category, dot, name = item.reference.partition(".")
             names.append(f"{_REFERENCE_NAMES.get(category, category)}{dot}{name}")
+        elif kind == "platform":
+            uid = str(item.qualifiers[0])
+            names.append(_PLATFORM_BSL[PLATFORM_REFERENCE_TYPES.get(uid, uid)])
+        elif kind in ("valueList", "valueTree"):
+            names.append("СписокЗначений" if kind == "valueList" else "ДеревоЗначений")
         else:
             names.append(_PRIMITIVES[kind])
 

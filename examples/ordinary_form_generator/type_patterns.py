@@ -5,6 +5,10 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from examples.ordinary_form_hello.create_from_scratch import quoted
+from v8unpack_agent.platform_reference_types import (
+    PLATFORM_REFERENCE_TYPES,
+    PLATFORM_TYPES_WITHOUT_XDTO_NAME,
+)
 
 from .generated_types import MetadataExport
 
@@ -12,7 +16,11 @@ _TYPES = {"string": "S", "number": "N", "date": "D", "boolean": "B", "reference"
 _LENGTH = {"fixed": 0, "variable": 1}
 _SIGN = {"any": 0, "nonnegative": 1}
 _DATE = {"datetime": (), "date": ('"D"',), "time": ('"T"',)}
-VALUE_TABLE_UUID = "acf6192e-81ca-46ef-93a6-5a6968b78663"
+_PLATFORM_IDS = {name: uid for uid, name in PLATFORM_REFERENCE_TYPES.items()}
+_KNOWN_PLATFORM_IDS = PLATFORM_REFERENCE_TYPES.keys() | PLATFORM_TYPES_WITHOUT_XDTO_NAME
+_COLLECTION_NAMES = {"valueTable": "v8:ValueTable", "valueList": "v8:ValueListType", "valueTree": "v8:ValueTree"}
+VALUE_TABLE_UUID = _PLATFORM_IDS["v8:ValueTable"]
+
 
 
 @dataclass(frozen=True)
@@ -22,8 +30,10 @@ class ValueType:
     reference: str = ""
 
     def atom(self) -> list:
-        if self.kind == "valueTable":
-            return ['"#"', VALUE_TABLE_UUID]
+        if self.kind in _COLLECTION_NAMES:
+            return ['"#"', _PLATFORM_IDS[_COLLECTION_NAMES[self.kind]]]
+        if self.kind == "platform":
+            return ['"#"', *self.qualifiers]
         return [quoted(_TYPES[self.kind]), *self.qualifiers]
 
 
@@ -45,11 +55,26 @@ def _reference(name, root: MetadataRoot, path: str, owner=None) -> ValueType:
     return ValueType("reference", (uid,), name)
 
 
+def _platform(uid: str) -> ValueType:
+    name = PLATFORM_REFERENCE_TYPES.get(uid)
+    for kind, collection_name in _COLLECTION_NAMES.items():
+        if name == collection_name:
+            return ValueType(kind)
+    return ValueType("platform", (uid,))
+
+
 def _primitive(value, root: MetadataRoot, path: str) -> ValueType:
     if isinstance(value, str):
-        if value in ("string", "number", "date", "boolean", "valueTable"):
+        if value in _PLATFORM_IDS:
+            return _platform(_PLATFORM_IDS[value])
+        if value in ("string", "number", "date", "boolean") or value in _COLLECTION_NAMES:
             return ValueType(value)
     elif isinstance(value, dict):
+        if value.keys() == {"typeId"}:
+            uid = value["typeId"]
+            if isinstance(uid, str) and uid.lower() in _KNOWN_PLATFORM_IDS:
+                return _platform(uid.lower())
+            raise ValueError(f"{path}.typeId: unknown platform type UUID {uid!r}")
         kind = value.get("kind")
         if kind == "string" and value.keys() == {"kind", "length", "mode"}:
             length, mode = value["length"], value["mode"]
@@ -78,7 +103,7 @@ def parse_domain(value, root: MetadataRoot, path: str) -> Domain:
     types = tuple(_primitive(item, root, path) for item in variants)
     if not types:
         raise ValueError(f"{path}: at least one type is required")
-    identities = {(item.kind, item.qualifiers if item.reference else ()) for item in types}
+    identities = {(item.kind, item.qualifiers if item.reference or item.kind == "platform" else ()) for item in types}
     if len(identities) != len(types):
         raise ValueError(f"{path}: repeated type alternative")
     if len(types) > 1 and any(item.kind == "valueTable" for item in types):
@@ -87,6 +112,8 @@ def parse_domain(value, root: MetadataRoot, path: str) -> Domain:
 
 
 def _xml_type(element: ElementTree.Element, name: str, root: MetadataRoot, path: str) -> ValueType:
+    if name in _PLATFORM_IDS:
+        return _platform(_PLATFORM_IDS[name])
     if name.startswith("cfg:"):
         return _reference(name.removeprefix("cfg:"), root, path)
     if name == "xs:boolean":
@@ -138,7 +165,7 @@ def owner_domain(owner, attribute, root: MetadataRoot, path: str) -> Domain:
         atom = entry.find("{*}Type")
         if atom is None:
             break
-        values = [tag.text for tag in atom.findall("{*}Type") if tag.text]
+        values = [tag.text for tag in atom if tag.tag.split("}")[-1] in {"Type", "TypeSet"} and tag.text]
         if values:
             try:
                 return tuple(_xml_type(atom, value, export, path) for value in values)
