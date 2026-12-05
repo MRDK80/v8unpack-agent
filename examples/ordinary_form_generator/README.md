@@ -273,7 +273,7 @@ UUID формы и BSL-модуль с исходными данными. Иде
 | `button` | Кнопка | `title`, `events.onClick` — имя процедуры модуля формы |
 | `radioBtn` | Переключатель | `title`, `value`, `attribute`, `groupStart` |
 | `calendarBox` | Поле календаря | `attribute` типа `date` |
-| `trackBar`, `indicator` | Полоса регулирования, индикатор | `attribute` типа `number` |
+| `trackBar`, `indicator` | Полоса регулирования, индикатор | `attribute` типа `number`, `minimum`, `maximum`; для полосы также `step`, `pageStep` |
 | `listField` | Поле списка | `attribute` типа `valueList` |
 | `separator`, `image` | Разделитель, поле картинки | |
 | `fieldHtml`, `textDocumentField` | Поля HTML-документа и текстового документа | |

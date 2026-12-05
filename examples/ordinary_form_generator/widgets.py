@@ -83,7 +83,7 @@ def widget_record(control, element_id, placement, caption):
     elif kind == "image":
         config = [1, [style, 15, 0, 0, picture(), [0, 0, 0], 1, 1, 0, 0, [1, 0]], [0]]
     elif kind == "indicator":
-        config = [0, [style, 3, 0, 100, 1, 1, 0, 2]]
+        config = [0, [style, 3, control.minimum, control.maximum, 1, 1, 0, 2]]
     elif kind == "calendarBox":
         config = [1, [style, 7, [3, 3, [-16]], [3, 3, [-14]], [3, 3, [-15]],
                       "00010101000000", "00010101000000", 1, 1, 0, 0, 0], [0]]
@@ -102,7 +102,7 @@ def widget_record(control, element_id, placement, caption):
     elif kind == "graphicalSchemaField":
         config = [style, 5, deepcopy(_empty_objects()["graphicalSchema"]), [0], 1, 0]
     elif kind == "trackBar":
-        config = [1, [style, 4, 0, 100, 1, 10, 2, 2, 10], [0]]
+        config = [1, [style, 4, control.minimum, control.maximum, control.step, control.page_step, 2, 2, 10], [0]]
     else:
         raise ValueError(f"Unknown ordinary control {kind!r}")
     return [WIDGETS[kind], element_id, config, *extra, placement, [14, quoted(control.name), 4294967295, 0, 0, int(control.group_start)], [0]]

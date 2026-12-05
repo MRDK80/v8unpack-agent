@@ -55,6 +55,10 @@ class Control:
     binding: Binding | None = None
     option: list | None = None
     group_start: bool = False
+    minimum: int = 0
+    maximum: int = 100
+    step: int = 1
+    page_step: int = 10
 
 
 @dataclass(frozen=True)
@@ -303,6 +307,10 @@ def _control(
         optional.add("columns")
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
+    if kind in {"indicator", "trackBar"}:
+        optional.update({"minimum", "maximum"})
+    if kind == "trackBar":
+        optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
         optional.add("title")
     if kind == "radioBtn":
@@ -316,6 +324,18 @@ def _control(
         raise ValueError(f"{path}.rect: right and bottom must exceed left and top")
     rect = (left, top, right, bottom)
     anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
+    if kind in {"indicator", "trackBar"}:
+        minimum, maximum = item.get("minimum", 0), item.get("maximum", 100)
+        step, page_step = item.get("step", 1), item.get("pageStep", 10)
+        if any(type(n) is not int for n in (minimum, maximum, step, page_step)) or maximum < minimum:
+            raise ValueError(f"{path}: expected an integer range with minimum <= maximum")
+        if step <= 0 or page_step <= 0:
+            raise ValueError(f"{path}: step and pageStep must be positive")
+        binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
+        if binding and (not binding.domain or len(binding.domain) != 1 or binding.domain[0].kind != "number"):
+            raise ValueError(f"{path}.attribute: {kind} requires number")
+        return Control(name, kind, rect, anchors=anchors, binding=binding, minimum=minimum,
+                       maximum=maximum, step=step, page_step=page_step)
     if kind == "radioBtn":
         binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
         group_start = item.get("groupStart", binding is not None)

@@ -14,7 +14,7 @@ def test_native_widget_classes_bounds_and_bindings(tmp_path):
     options = {
         "button": {"title": "Go", "events": {"onClick": "Press"}},
         "radioBtn": {"attribute": "Choice", "title": "Yes", "value": True},
-        "calendarBox": {"attribute": "Day"}, "trackBar": {"attribute": "Amount"},
+        "calendarBox": {"attribute": "Day"}, "trackBar": {"attribute": "Amount", "minimum": -10, "maximum": 70, "step": 10, "pageStep": 20},
         "indicator": {"attribute": "Amount"}, "listField": {"attribute": "Items"},
     }
     controls = []
@@ -38,4 +38,5 @@ def test_native_widget_classes_bounds_and_bindings(tmp_path):
     radio = elems["data"]["Page/TestradioBtn"]["raw"]
     assert radio[2][4] == ['"B"', "1"]
     assert radio[-2][-1] == "1"
+    assert elems["data"]["Page/TesttrackBar"]["raw"][2][1][2:6] == ["-10", "70", "10", "20"]
     assert (folder / "Form.obj.bsl").read_text(encoding="utf-8-sig") == module
