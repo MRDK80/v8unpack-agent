@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "title": "Contract terms",
+  "size": [
+    615,
+    280
+  ],
+  "attributes": [
+    {
+      "name": "Rows",
+      "type": "valueTable"
+    }
+  ],
+  "pages": [
+    {
+      "name": "Card",
+      "title": "Table",
+      "controls": [
+        {
+          "name": "Actions",
+          "kind": "commandPanel",
+          "rect": [
+            10,
+            6,
+            602,
+            38
+          ],
+          "commands": [
+            {
+              "name": "Summary",
+              "title": "Summary",
+              "handler": "Summary"
+            },
+            {
+              "name": "Refresh",
+              "title": "Refresh",
+              "handler": "RefreshTable"
+            }
+          ]
+        },
+        {
+          "name": "Items",
+          "kind": "table",
+          "attribute": "Rows",
+          "rect": [
+            10,
+            48,
+            602,
+            255
+          ],
+          "columns": [
+            {
+              "name": "PriceKind",
+              "title": "Price type",
+              "type": {
+                "kind": "reference",
+                "name": "CatalogRef.ТипыЦенНоменклатуры"
+              }
+            },
+            {
+              "name": "Note",
+              "title": "Note",
+              "type": {
+                "kind": "string",
+                "length": 30,
+                "mode": "variable"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "module": "contract_terms.bsl"
+}

@@ -1,0 +1,84 @@
+"""Preserve an empty attribute domain separately from an omitted editor domain."""
+
+import json
+
+import pytest
+
+from examples.ordinary_form_generator.generate import generate
+from examples.ordinary_form_generator.type_patterns import owner_domain
+
+
+def _source(folder, controls, attributes):
+    spec = {
+        "version": 1, "title": "Sample", "size": [180, 90], "module": "demo.bsl",
+        "attributes": attributes, "pages": [{"name": "Page", "title": "", "controls": controls}],
+    }
+    source = folder / "form.json"
+    source.write_text(json.dumps(spec), encoding="utf-8")
+    (folder / "demo.bsl").write_text("// Synthetic empty Pattern\n", encoding="utf-8")
+    return source
+
+
+def _control(kind, name, attribute, **options):
+    return {"name": name, "kind": kind, "attribute": attribute, "rect": [1, 1, 65, 16], **options}
+
+
+def test_empty_and_typed_attributes_keep_independent_editor_domains(tmp_path):
+    source = _source(tmp_path, [
+        _control("label", "Display", "Mixed", title="Value"),
+        _control("selectField", "Pick", "Mixed"),
+        _control("field", "Free", "Mixed"),
+        _control("field", "FreeEditor", "Typed", editorType=[]),
+        _control("field", "TypedEditor", "Mixed", editorType="string"),
+        _control("field", "Inherited", "Typed"),
+    ], [{"name": "Mixed", "type": []}, {"name": "Typed", "type": "number"}, {"name": "Unbound", "type": []}])
+    epf = generate(source, tmp_path / "build")
+    form = epf.parent / "repeat/Form/MainForm/Form.elem.json"
+    result = json.loads(form.read_text(encoding="utf-8-sig"))
+    props = {p["name"]: p["raw"][-1] for p in result["props"]}
+    empty = ['"Pattern"']
+    assert props["Mixed"] == props["Unbound"] == empty
+    assert props["Typed"] == ['"Pattern"', ['"N"']]
+    controls = result["data"]
+    for name in ("Display", "Pick", "Free", "TypedEditor"):
+        assert controls["Page/" + name]["prop"] == "Mixed"
+    for name in ("FreeEditor", "Inherited"):
+        assert controls["Page/" + name]["prop"] == "Typed"
+    for name, pattern in [("Free", empty), ("FreeEditor", empty), ("TypedEditor", ['"Pattern"', ['"S"']]),
+                          ("Inherited", props["Typed"])]:
+        assert controls["Page/" + name]["raw"][2][1] == pattern
+
+
+@pytest.mark.parametrize(("kind", "type_spec", "error"), [
+    ("table", [], "no ordinary table provider"),
+    ("checkBox", [], "requires a boolean attribute"),
+    ("selectField", "boolean", "requires one enum reference"),
+])
+def test_control_with_incompatible_domain_fails_before_build(tmp_path, kind, type_spec, error):
+    options = {"title": "Check"} if kind == "checkBox" else {}
+    source = _source(tmp_path, [_control(kind, "Test", "Value", **options)], [{"name": "Value", "type": type_spec}])
+    with pytest.raises(ValueError, match=error):
+        generate(source, tmp_path / "build")
+    assert not (tmp_path / "build").exists()
+
+
+def test_empty_column_type_remains_invalid(tmp_path):
+    col = {"name": "Cell", "title": "Cell", "type": []}
+    source = _source(tmp_path, [_control("table", "Grid", "Data", columns=[col])], [{"name": "Data", "type": "valueTable"}])
+    with pytest.raises(ValueError, match="expected a scalar column type"):
+        generate(source, tmp_path / "build")
+    assert not (tmp_path / "build").exists()
+
+
+def test_owner_attribute_distinguishes_empty_type_from_missing_type(tmp_path):
+    folder = tmp_path / "Reports"
+    folder.mkdir()
+    (folder / "Demo.xml").write_text(
+        "<MetaDataObject><Report><Properties><Name>Demo</Name></Properties><ChildObjects>"
+        "<Attribute><Properties><Name>Mixed</Name><Type/></Properties></Attribute>"
+        "<Attribute><Properties><Name>Missing</Name></Properties></Attribute>"
+        "</ChildObjects></Report></MetaDataObject>", encoding="utf-8",
+    )
+    assert owner_domain("Report.Demo", "Mixed", tmp_path, "type") == ()
+    with pytest.raises(ValueError, match="no type for metadata attribute"):
+        owner_domain("Report.Demo", "Missing", tmp_path, "type")

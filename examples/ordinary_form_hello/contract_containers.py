@@ -3,6 +3,8 @@
 from copy import deepcopy
 from uuid import uuid4
 
+from examples.ordinary_form_hello.create_from_scratch import quoted
+
 
 def position(left, top, right, bottom):
     """Fixed rectangle with no links to other controls."""
@@ -30,30 +32,47 @@ def position(left, top, right, bottom):
 
 
 def localized(text):
-    return [1, 2, ['"en"', f'"{text}"'], ['"ru"', f'"{text}"']]
+    return [1, 2, ['"en"', quoted(text)], ['"ru"', quoted(text)]]
 
 
 def command_bar(style, element_id):
     """Connect the command definition and the visible item by their UUID."""
+    return command_bar_record(
+        style,
+        position(8, 160, 392, 187),
+        "ContractCommands",
+        element_id,
+        [("PrintNumber", "Print number", "PrintContractNumber")],
+    )
+
+
+def command_bar_record(style, placement, name, element_id, commands):
+    """Make actions and menu entries in declaration order, linked by UUID."""
     bar_id = str(uuid4())
-    command_id = str(uuid4())
-    handler = '"PrintContractNumber"'
-    caption = localized("Print number")
-    picture = [4, 0, [0], '""', -1, -1, 1, 0, '""']
-    presentation = [1, handler, caption, caption, caption, picture, [0, 0, 0]]
-    action = [
-        7,
-        command_id,
-        1,
-        "e1692cc2-605b-4535-84dd-28440238746c",
-        [3, handler, presentation],
-        0,
-        0,
-    ]
-    item = [8, '"PrintNumber"', 0, 1, caption, 1, bar_id, 1, "1e2", 0, 0, 1, 0, 1, 0, 0]
     menu_type = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
-    menu = [5, menu_type, 4, 0, 1, command_id, item, [-1, 0, [0]]]
-    commands = [5, bar_id, 2, 1, 1, action, 1, menu]
+    actions = []
+    items = []
+    for item_id, (item_name, title, procedure) in enumerate(commands, start=1):
+        command_id = str(uuid4())
+        handler = quoted(procedure)
+        caption = localized(title)
+        picture = [4, 0, [0], '""', -1, -1, 1, 0, '""']
+        presentation = [1, handler, caption, caption, caption, picture, [0, 0, 0]]
+        actions.append(
+            [
+                7,
+                command_id,
+                1,
+                "e1692cc2-605b-4535-84dd-28440238746c",
+                [3, handler, presentation],
+                0,
+                0,
+            ]
+        )
+        item = [8, quoted(item_name), 0, 1, caption, 1, bar_id, item_id, "1e2", 0, 0, 1, 0, 1, 0, 0]
+        items.extend([command_id, item])
+    menu = [5, menu_type, 4, 0, len(actions), *items, [-1, 0, [0]]]
+    commands = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, 1, menu]
     # The style and placement match a horizontal bar with custom actions.
     style = deepcopy(style)
     style[9] = [3, 4, [0]]
@@ -78,8 +97,8 @@ def command_bar(style, element_id):
         "e69bf21d-97b2-4f37-86db-675aea9ec2cb",
         element_id,
         [2, properties],
-        position(8, 160, 392, 187),
-        [14, '"ContractCommands"', 0, 0, 0, 0],
+        placement,
+        [14, quoted(name), 0, 0, 0, 0],
         [0],
     ]
 

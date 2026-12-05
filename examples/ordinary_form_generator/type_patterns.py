@@ -1,0 +1,181 @@
+"""Type patterns for the ordinary-form compiler and the local 1C metadata export."""
+
+from dataclasses import dataclass
+from pathlib import Path
+from xml.etree import ElementTree
+
+from examples.ordinary_form_hello.create_from_scratch import quoted
+from v8unpack_agent.platform_reference_types import (
+    PLATFORM_REFERENCE_TYPES,
+    PLATFORM_TYPES_WITHOUT_XDTO_NAME,
+)
+
+from .generated_types import MetadataExport
+
+_TYPES = {"string": "S", "number": "N", "date": "D", "boolean": "B", "reference": "#"}
+_LENGTH = {"fixed": 0, "variable": 1}
+_SIGN = {"any": 0, "nonnegative": 1}
+_DATE = {"datetime": (), "date": ('"D"',), "time": ('"T"',)}
+_PLATFORM_IDS = {name: uid for uid, name in PLATFORM_REFERENCE_TYPES.items()}
+_KNOWN_PLATFORM_IDS = PLATFORM_REFERENCE_TYPES.keys() | PLATFORM_TYPES_WITHOUT_XDTO_NAME
+_COLLECTION_NAMES = {"valueTable": "v8:ValueTable", "valueList": "v8:ValueListType", "valueTree": "v8:ValueTree"}
+VALUE_TABLE_UUID = _PLATFORM_IDS["v8:ValueTable"]
+
+
+
+@dataclass(frozen=True)
+class ValueType:
+    kind: str
+    qualifiers: tuple[int | str, ...] = ()
+    reference: str = ""
+
+    def atom(self) -> list:
+        if self.kind in _COLLECTION_NAMES:
+            return ['"#"', _PLATFORM_IDS[_COLLECTION_NAMES[self.kind]]]
+        if self.kind == "platform":
+            return ['"#"', *self.qualifiers]
+        return [quoted(_TYPES[self.kind]), *self.qualifiers]
+
+
+Domain = tuple[ValueType, ...]
+
+
+def wire_pattern(domain: Domain) -> list:
+    return ['"Pattern"', *(item.atom() for item in domain)]
+
+
+MetadataRoot = Path | MetadataExport | None
+
+
+def _reference(name, root: MetadataRoot, path: str, owner=None) -> ValueType:
+    if root is None:
+        raise ValueError(f"{path}: reference {name!r} requires --metadata-root")
+    export = MetadataExport(root) if isinstance(root, Path) else root
+    uid = export.type_id(name, owner, path)
+    return ValueType("reference", (uid,), name)
+
+
+def _platform(uid: str) -> ValueType:
+    name = PLATFORM_REFERENCE_TYPES.get(uid)
+    for kind, collection_name in _COLLECTION_NAMES.items():
+        if name == collection_name:
+            return ValueType(kind)
+    return ValueType("platform", (uid,))
+
+
+def _primitive(value, root: MetadataRoot, path: str) -> ValueType:
+    if isinstance(value, str):
+        if value in _PLATFORM_IDS:
+            return _platform(_PLATFORM_IDS[value])
+        if value in ("string", "number", "date", "boolean") or value in _COLLECTION_NAMES:
+            return ValueType(value)
+    elif isinstance(value, dict):
+        if value.keys() == {"typeId"}:
+            uid = value["typeId"]
+            if isinstance(uid, str) and uid.lower() in _KNOWN_PLATFORM_IDS:
+                return _platform(uid.lower())
+            raise ValueError(f"{path}.typeId: unknown platform type UUID {uid!r}")
+        kind = value.get("kind")
+        if kind == "string" and value.keys() == {"kind", "length", "mode"}:
+            length, mode = value["length"], value["mode"]
+            if type(length) is int and length >= 0 and isinstance(mode, str) and mode in _LENGTH:
+                return ValueType(kind, (length, _LENGTH[mode]))
+        elif kind == "number" and value.keys() == {"kind", "digits", "fraction", "sign"}:
+            digits, fraction, sign = value["digits"], value["fraction"], value["sign"]
+            if (
+                type(digits) is int and type(fraction) is int and 0 <= fraction <= digits
+                and digits > 0 and isinstance(sign, str) and sign in _SIGN
+            ):
+                return ValueType(kind, (digits, fraction, _SIGN[sign]))
+        elif kind == "date" and value.keys() == {"kind", "parts"}:
+            parts = value["parts"]
+            if isinstance(parts, str) and parts in _DATE:
+                return ValueType(kind, _DATE[parts])
+        elif kind == "reference" and value.keys() in ({"kind", "name"}, {"kind", "name", "owner"}):
+            if "owner" in value and value["owner"] is None:
+                raise ValueError(f"{path}.owner: expected a qualified metadata name")
+            return _reference(value["name"], root, path, value.get("owner"))
+    raise ValueError(f"{path}: unsupported type or qualifiers {value!r}")
+
+
+def parse_domain(value, root: MetadataRoot, path: str) -> Domain:
+    variants = value if isinstance(value, list) else [value]
+    types = tuple(_primitive(item, root, path) for item in variants)
+    identities = {(item.kind, item.qualifiers if item.reference or item.kind == "platform" else ()) for item in types}
+    if len(identities) != len(types):
+        raise ValueError(f"{path}: repeated type alternative")
+    if len(types) > 1 and any(item.kind == "valueTable" for item in types):
+        raise ValueError(f"{path}: valueTable cannot be part of a union")
+    return types
+
+
+class UnsupportedMetadataType(ValueError):
+    """The XML member exists, but its declared type is outside the compiler dictionary."""
+
+
+def xml_type(element: ElementTree.Element, name: str, root: MetadataRoot, path: str) -> ValueType:
+    if name in _PLATFORM_IDS:
+        return _platform(_PLATFORM_IDS[name])
+    if name == "cfg:ReportBuilder":
+        # Designer's XML type token; this class has no published XDTO name.
+        return _platform("0dda99d9-ae9f-43d2-b7ac-44f3fb0d4059")
+    if name.startswith("cfg:"):
+        return _reference(name.removeprefix("cfg:"), root, path)
+    if name == "xs:boolean":
+        return ValueType("boolean")
+    if name == "xs:string":
+        node = element.find("{*}StringQualifiers")
+        if node is None:
+            return ValueType("string")
+        mode = {"Fixed": "fixed", "Variable": "variable"}[node.findtext("{*}AllowedLength", "")]
+        return ValueType("string", (int(node.findtext("{*}Length", "")), _LENGTH[mode]))
+    if name == "xs:decimal":
+        node = element.find("{*}NumberQualifiers")
+        if node is None:
+            return ValueType("number")
+        sign = {"Any": "any", "Nonnegative": "nonnegative"}[node.findtext("{*}AllowedSign", "")]
+        digits = int(node.findtext("{*}Digits", ""))
+        fraction = int(node.findtext("{*}FractionDigits", ""))
+        return ValueType("number", (digits, fraction, _SIGN[sign]))
+    if name == "xs:dateTime":
+        parts = element.findtext("{*}DateQualifiers/{*}DateFractions", "DateTime").lower()
+        return ValueType("date", _DATE[parts])
+    raise UnsupportedMetadataType(f"{path}: unsupported metadata type {name!r}")
+
+
+def owner_domain(owner, attribute, root: MetadataRoot, path: str) -> Domain:
+    if root is None:
+        raise ValueError(f"{path}: owner bindings require --metadata-root")
+    if not isinstance(attribute, str) or not all(part.isidentifier() for part in attribute.split(".")):
+        raise ValueError(f"{path}: expected an attribute name or TablePart.Attribute")
+    names = attribute.split(".")
+    if len(names) > 2:
+        raise ValueError(f"{path}: expected an attribute name or TablePart.Attribute")
+    export = MetadataExport(root) if isinstance(root, Path) else root
+    obj = export.owner_object(owner, path)
+    if len(names) == 2:
+        section = next(
+            (
+                part for part in obj.findall("./{*}ChildObjects/{*}TabularSection")
+                if part.findtext("./{*}Properties/{*}Name") == names[0]
+            ),
+            None,
+        )
+        if section is None:
+            raise ValueError(f"{path}: unknown tabular section {names[0]!r}")
+        obj = section
+    for entry in obj.findall("./{*}ChildObjects/{*}Attribute/{*}Properties"):
+        if entry.findtext("{*}Name") != names[-1]:
+            continue
+        atom = entry.find("{*}Type")
+        if atom is None:
+            break
+        if len(atom) == 0 and not (atom.text or "").strip():
+            return ()
+        values = [tag.text for tag in atom if tag.tag.split("}")[-1] in {"Type", "TypeSet"} and tag.text]
+        if values:
+            try:
+                return tuple(xml_type(atom, value, export, path) for value in values)
+            except KeyError as error:
+                raise ValueError(f"{path}: unsupported metadata qualifier {error}") from error
+    raise ValueError(f"{path}: no type for metadata attribute {attribute!r}")

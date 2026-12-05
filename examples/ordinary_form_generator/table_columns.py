@@ -1,0 +1,109 @@
+"""Emit initialization for ordinary tables backed by typed value tables."""
+
+import re
+from collections.abc import Iterator
+
+from examples.ordinary_form_hello.create_from_scratch import quoted
+from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
+
+from .description import Control, Description, Page
+from .type_patterns import Domain
+
+_PRIMITIVES = {"number": "Число", "string": "Строка", "date": "Дата", "boolean": "Булево"}
+_PLATFORM_BSL = {
+    "0dda99d9-ae9f-43d2-b7ac-44f3fb0d4059": "ПостроительОтчета",
+    "v8:UUID": "УникальныйИдентификатор", "v8:StandardPeriod": "СтандартныйПериод",
+    "v8:ValueStorage": "ХранилищеЗначения", "cfg:AnyIBRef": "ЛюбаяСсылка",
+    "cfg:CatalogRef": "СправочникСсылка", "cfg:DocumentRef": "ДокументСсылка",
+    "cfg:EnumRef": "ПеречислениеСсылка", "cfg:ExchangePlanRef": "ПланОбменаСсылка",
+    "dcsset:SettingsComposer": "КомпоновщикНастроекКомпоновкиДанных",
+    "enterprise:ComparisonType": "ПостроительОтчетаАнализаДанныхВидСравнения",
+}
+_REFERENCE_NAMES = {
+    "CatalogRef": "СправочникСсылка",
+    "EnumRef": "ПеречислениеСсылка",
+    "DocumentRef": "ДокументСсылка",
+}
+_INITIALIZER = "InitializeDeclaredTables"
+_MARKER = "// @DeclaredTables"
+
+
+def _type_description(domain: Domain) -> str:
+    names: list[str] = []
+    qualifiers = ["", "", ""]
+    for item in domain:
+        kind = item.kind
+        if kind == "reference":
+            category, dot, name = item.reference.partition(".")
+            names.append(f"{_REFERENCE_NAMES.get(category, category)}{dot}{name}")
+        elif kind == "platform":
+            uid = str(item.qualifiers[0])
+            names.append(_PLATFORM_BSL[PLATFORM_REFERENCE_TYPES.get(uid, uid)])
+        elif kind in ("valueList", "valueTree"):
+            names.append("СписокЗначений" if kind == "valueList" else "ДеревоЗначений")
+        else:
+            names.append(_PRIMITIVES[kind])
+
+        if kind == "number" and item.qualifiers:
+            digits, fraction, sign = item.qualifiers
+            bsl_sign = "Неотрицательный" if sign else "Любой"
+            qualifiers[0] = f"Новый КвалификаторыЧисла({digits}, {fraction}, ДопустимыйЗнак.{bsl_sign})"
+        elif kind == "string" and item.qualifiers:
+            length, mode = item.qualifiers
+            bsl_mode = "Переменная" if mode else "Фиксированная"
+            qualifiers[1] = f"Новый КвалификаторыСтроки({length}, ДопустимаяДлина.{bsl_mode})"
+        elif kind == "date" and item.qualifiers:
+            parts = "Дата" if item.qualifiers == ('"D"',) else "Время"
+            qualifiers[2] = f"Новый КвалификаторыДаты(ЧастиДаты.{parts})"
+
+    while qualifiers and not qualifiers[-1]:
+        qualifiers.pop()
+    return "Новый ОписаниеТипов(" + ", ".join([quoted(",".join(names)), *qualifiers]) + ")"
+
+
+def _tables(page: Page) -> Iterator[Control]:
+    for control in page.controls:
+        if control.columns:
+            yield control
+        for child in control.pages:
+            yield from _tables(child)
+
+
+def module_with_tables(description: Description) -> str:
+    """Expand the initializer at the module position declared by its author."""
+    tables = [table for page in description.pages for table in _tables(page)]
+    if not tables:
+        return description.module
+    if re.search(rf"\b(?:Процедура|Procedure|Функция|Function)\s+{_INITIALIZER}\s*\(",
+                 description.module, re.IGNORECASE):
+        raise ValueError(f"description.module: {_INITIALIZER} is reserved for declared columns")
+
+    if description.module.splitlines().count(_MARKER) != 1:
+        raise ValueError(f"description.module: expected a standalone {_MARKER!r} marker")
+    lines = [f"Процедура {_INITIALIZER}()"]
+    initialized = set()
+    for control in tables:
+        if control.attribute in initialized:
+            raise ValueError(f"Declared columns can initialize attribute {control.attribute!r} only once")
+        initialized.add(control.attribute)
+        lines.append(f"    {control.attribute} = Новый ТаблицаЗначений;")
+        for col in control.columns:
+            args = [quoted(col.name), _type_description(col.type), quoted(col.title)]
+            lines.append(f"    {control.attribute}.Колонки.Добавить({', '.join(args)});")
+        lines.extend([
+            f"    ТаблицаФормы = ЭлементыФормы[{quoted(control.name)}];",
+            "    ТаблицаФормы.ТолькоПросмотр = Ложь;",
+            "    ТаблицаФормы.ИзменятьСоставСтрок = Истина;",
+            "    ТаблицаФормы.СоздатьКолонки();",
+        ])
+        for col in control.columns:
+            code = f"ТаблицаФормы.Колонки.{col.name}"
+            if col.read_only:
+                lines.append(f"    {code}.ТолькоПросмотр = Истина;")
+            if col.on_change:
+                lines.append(
+                    f'    {code}.ЭлементУправления.УстановитьДействие("ПриИзменении", '
+                    f"Новый Действие({quoted(col.on_change)}));"
+                )
+    initializer = "\n".join([*lines, "КонецПроцедуры"])
+    return re.sub(rf"^{re.escape(_MARKER)}$", lambda _: initializer, description.module, flags=re.MULTILINE)
