@@ -46,7 +46,7 @@ class Control:
     commands: tuple[Command, ...] = ()
     pages: tuple["Page", ...] = ()
     anchors: tuple[Anchor, ...] = ()
-    editor_type: Domain = ()
+    editor_type: Domain | None = None
     columns: tuple[Column, ...] = ()
     events: tuple[tuple[str, str], ...] = ()
 
@@ -236,7 +236,7 @@ def _columns(value, handlers: set[str], path: str, root: MetadataRoot) -> tuple[
         if any(ord(symbol) < 32 for symbol in title):
             raise ValueError(f"{location}.title: expected a single-line caption")
         domain = parse_domain(col["type"], root, location + ".type")
-        if domain[0].kind == "valueTable":
+        if not domain or domain[0].kind == "valueTable":
             raise ValueError(f"{location}.type: expected a scalar column type")
         read_only = col.get("readOnly", False)
         if type(read_only) is not bool:
@@ -296,24 +296,24 @@ def _control(
         if attribute not in attributes:
             raise ValueError(f"{path}.attribute: undeclared attribute {attribute!r}")
         domain = attributes[attribute]
-        primary = domain[0]
+        is_value_table = len(domain) == 1 and domain[0].kind == "valueTable"
         if kind == "table" and table_provider(domain) is None:
             raise ValueError(f"{path}.attribute: no ordinary table provider for this type")
-        if "columns" in item and primary.kind != "valueTable":
+        if "columns" in item and not is_value_table:
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
-        if kind != "table" and primary.kind == "valueTable":
+        if kind != "table" and is_value_table:
             raise ValueError(f"{path}.attribute: valueTable requires a table control")
-        if kind == "checkBox" and (primary.kind != "boolean" or len(domain) != 1):
+        if kind == "checkBox" and (len(domain) != 1 or domain[0].kind != "boolean"):
             raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute")
-        if kind == "selectField" and (
-            len(domain) != 1 or not primary.reference.startswith("EnumRef.")
+        if kind == "selectField" and domain and (
+            len(domain) != 1 or not domain[0].reference.startswith("EnumRef.")
         ):
             raise ValueError(f"{path}.attribute: selectField requires one enum reference")
 
-        editor_type: Domain = ()
+        editor_type: Domain | None = None
         if "editorType" in item:
             editor_type = parse_domain(item["editorType"], metadata_root, path + ".editorType")
-            if editor_type[0].kind == "valueTable":
+            if editor_type and editor_type[0].kind == "valueTable":
                 raise ValueError(f"{path}.editorType: expected a scalar type")
         title = _text(item["title"], path + ".title") if kind in {"checkBox", "label"} else ""
         columns = (
