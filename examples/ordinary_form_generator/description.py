@@ -90,6 +90,10 @@ def _text(value, path: str) -> str:
     return value
 
 
+def _caption(value, path: str) -> str:
+    return "" if value == "" else _text(value, path)
+
+
 def _name(value, path: str, seen: set[str] | None = None) -> str:
     if not isinstance(value, str) or not value.isidentifier():
         raise ValueError(f"{path}: expected an identifier")
@@ -157,7 +161,7 @@ def _pages(
         location = f"{path}[{index}]"
         page = _object(page, {"name", "title", "controls"}, location)
         name = "" if page["name"] == "" else _name(page["name"], location + ".name", seen)
-        title = _text(page["title"], location + ".title")
+        title = _caption(page["title"], location + ".title")
         controls = tuple(
             _control(
                 item, attributes, handlers, control_names, f"{location}.controls[{i}]", metadata_root
@@ -304,9 +308,7 @@ def load_description(source: Path, metadata_root: Path | None = None) -> Descrip
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
-    title = document["title"]
-    if title != "":
-        title = _text(title, "description.title")
+    title = _caption(document["title"], "description.title")
     width, height = _coordinates(document["size"], 2, "description.size")
     if not width or not height:
         raise ValueError("description.size: width and height must be positive")

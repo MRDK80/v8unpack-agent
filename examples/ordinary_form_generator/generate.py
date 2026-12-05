@@ -41,11 +41,15 @@ def _read(path: Path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+def _caption_record(title: str) -> list:
+    return localized(title) if title else [1, 0]
+
+
 def _populate(form: dict, elements: dict, description: Description) -> None:
     layout = form["form"][0][0]
     root_panel = layout[1][2]
     width, height = description.width, description.height
-    layout[1][1][0] = localized(description.title) if description.title else [1, 0]
+    layout[1][1][0] = _caption_record(description.title)
     layout[1][3:5] = [width, height]
     layout[1][11:13] = [width, height]
 
@@ -76,7 +80,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
             key_name = page_key(page.name, index)
             path = parent + key_name
             record = deepcopy(page_record)
-            record["raw"][1] = localized(page.title)
+            record["raw"][1] = _caption_record(page.title)
             record["raw"][6] = quoted(page.name)
             record["info"] = [
                 [2, 0, 1, 1, 1, 0, 0, 0, 0],
