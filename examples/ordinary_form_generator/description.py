@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .events import SUPPORTED_EVENTS
-from .type_patterns import Domain, owner_domain, parse_domain
+from .generated_types import MetadataExport
+from .table_providers import table_provider
+from .type_patterns import Domain, MetadataRoot, owner_domain, parse_domain
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,7 @@ class Description:
     attributes: dict[str, Domain]
     pages: tuple[Page, ...]
     module: str
+    main_attribute: str | None = "ОбработкаОбъект"
 
 
 def _object(
@@ -160,7 +163,7 @@ def _pages(
     handlers: set[str],
     control_names: set[str],
     path: str,
-    metadata_root: Path | None,
+    metadata_root: MetadataRoot,
 ) -> tuple[Page, ...]:
     seen: set[str] = set()
     pages = []
@@ -220,7 +223,7 @@ def _anchors(
     return tuple(anchors)
 
 
-def _columns(value, handlers: set[str], path: str, root: Path | None) -> tuple[Column, ...]:
+def _columns(value, handlers: set[str], path: str, root: MetadataRoot) -> tuple[Column, ...]:
     seen: set[str] = set()
     result = []
     for index, col in enumerate(_array(value, path)):
@@ -265,7 +268,7 @@ def _control(
     handlers: set[str],
     names: set[str],
     path: str,
-    metadata_root: Path | None,
+    metadata_root: MetadataRoot,
 ) -> Control:
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
@@ -294,7 +297,11 @@ def _control(
             raise ValueError(f"{path}.attribute: undeclared attribute {attribute!r}")
         domain = attributes[attribute]
         primary = domain[0]
-        if (kind == "table") != (primary.kind == "valueTable"):
+        if kind == "table" and table_provider(domain) is None:
+            raise ValueError(f"{path}.attribute: no ordinary table provider for this type")
+        if "columns" in item and primary.kind != "valueTable":
+            raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
+        if kind != "table" and primary.kind == "valueTable":
             raise ValueError(f"{path}.attribute: valueTable requires a table control")
         if kind == "checkBox" and (primary.kind != "boolean" or len(domain) != 1):
             raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute")
@@ -329,13 +336,13 @@ def _control(
     return Control(name, kind, rect, commands=commands, anchors=anchors)
 
 
-def load_description(source: Path, metadata_root: Path | None = None) -> Description:
+def load_description(source: Path, metadata_root: MetadataRoot = None) -> Description:
     """Read and validate the description and its local BSL module before building."""
     document = _object(
         json.loads(source.read_text(encoding="utf-8-sig")),
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner"}),
+        optional=frozenset({"owner", "mainAttribute"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -344,6 +351,7 @@ def load_description(source: Path, metadata_root: Path | None = None) -> Descrip
     if not width or not height:
         raise ValueError("description.size: width and height must be positive")
 
+    export = MetadataExport(metadata_root) if isinstance(metadata_root, Path) else metadata_root
     attributes: dict[str, Domain] = {}
     owner = document.get("owner")
     seen = {"обработкаобъект"}
@@ -351,19 +359,25 @@ def load_description(source: Path, metadata_root: Path | None = None) -> Descrip
         path = f"description.attributes[{index}]"
         attr = _object(attr, {"name", "type"}, path, optional=frozenset({"source"}))
         name = _name(attr["name"], path + ".name", seen)
-        domain = parse_domain(attr["type"], metadata_root, path + ".type")
+        domain = parse_domain(attr["type"], export, path + ".type")
         if "source" in attr:
             if owner is None:
                 raise ValueError(f"{path}.source: description.owner is required")
-            expected = owner_domain(owner, attr["source"], metadata_root, path + ".source")
+            expected = owner_domain(owner, attr["source"], export, path + ".source")
             if set(domain) != set(expected):
                 raise ValueError(f"{path}.type: type does not match owner attribute {attr['source']!r}")
         attributes[name] = domain
+
+    main_attribute = document.get("mainAttribute", "ОбработкаОбъект")
+    if main_attribute is not None:
+        _name(main_attribute, "description.mainAttribute")
+        if main_attribute != "ОбработкаОбъект" and main_attribute not in attributes:
+            raise ValueError(f"description.mainAttribute: unknown attribute {main_attribute!r}")
 
     filename = _text(document["module"], "description.module")
     if "/" in filename or "\\" in filename or ":" in filename or not filename.endswith(".bsl"):
         raise ValueError("description.module: expected the name of a .bsl file alongside the JSON")
     module = source.with_name(filename).read_text(encoding="utf-8-sig")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
-    pages = _pages(document["pages"], attributes, handlers, set(), "description.pages", metadata_root)
-    return Description(title, width, height, attributes, pages, module)
+    pages = _pages(document["pages"], attributes, handlers, set(), "description.pages", export)
+    return Description(title, width, height, attributes, pages, module, main_attribute)

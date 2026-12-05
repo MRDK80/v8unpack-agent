@@ -33,7 +33,7 @@ from .layout_records import (
 )
 from .page_keys import page_key, recover_page_keys
 from .table_columns import module_with_tables
-from .type_patterns import wire_pattern
+from .type_patterns import MetadataRoot, wire_pattern
 
 
 def _read(path: Path):
@@ -103,7 +103,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                     bindings.append([element_id, [1, [attributes[control.attribute]]]])
                     if control.kind == "table":
                         node["type"] = "Table"
-                        raw = table_record(placement, control.name, element_id)
+                        raw = table_record(placement, control.name, element_id, description.attributes[control.attribute])
                     elif control.kind == "label":
                         node["type"] = "Label"
                         raw = label_record(
@@ -170,11 +170,15 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
 
     elements["tree"] = make_pages("", description.pages, width, height, root_panel[1][1], root_panel[2])
     elements["data"] = data
+    if description.main_attribute is None:
+        layout[2][0] = [-1]
+    elif description.main_attribute in attributes:
+        layout[2][0] = [attributes[description.main_attribute]]
     layout[2][1] = len(elements["props"]) + 1
     layout[2][3] = [len(bindings), *bindings]
 
 
-def generate(source: Path, output: Path, metadata_root: Path | None = None) -> Path:
+def generate(source: Path, output: Path, metadata_root: MetadataRoot = None) -> Path:
     """Generate an EPF and verify the ordinary form after re-extraction."""
     description = load_description(source, metadata_root)
     module = module_with_tables(description)
