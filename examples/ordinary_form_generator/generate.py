@@ -5,6 +5,7 @@ from argparse import ArgumentParser
 from copy import deepcopy
 from itertools import count
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from v8unpack.v8unpack import build, extract  # type: ignore[import-untyped]
 
@@ -31,6 +32,7 @@ from .layout_records import (
     set_edge_index,
     table_record,
 )
+from .page_keys import page_key, recover_page_keys
 from .table_columns import module_with_tables
 from .type_patterns import wire_pattern
 
@@ -67,11 +69,12 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
         panel_height: int,
         panel_style: list,
     ) -> list[dict]:
-        data[parent + "-pages-"] = [page.name for page in pages]
+        data[parent + "-pages-"] = [page_key(page.name, i) for i, page in enumerate(pages)]
         nodes = []
         anchor_index: list[list[list]] = [[], [], [], []]
         for index, page in enumerate(pages):
-            path = parent + page.name
+            key_name = page_key(page.name, index)
+            path = parent + key_name
             record = deepcopy(page_record)
             record["raw"][1] = localized(page.title)
             record["raw"][6] = quoted(page.name)
@@ -88,7 +91,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                 placement = position(*control.rect)
                 placement[-5] = index
                 attach_edges(placement, control.anchors, element_id, anchor_index)
-                node: dict = {"name": control.name, "page": page.name}
+                node: dict = {"name": control.name, "page": key_name}
                 entry: dict = {"id": element_id, "ver": 27, "page": path}
 
                 if control.attribute:
@@ -182,8 +185,17 @@ def generate(source: Path, output: Path, metadata_root: Path | None = None) -> P
     repeat = output / "repeat"
     options = {"auto_include": False}
     build(str(root), str(artifact), processes=1, options=options)
-    extract(str(artifact), str(repeat), processes=1, options=options)
     recovered = repeat / "Form" / "MainForm"
+    if any("@" in key for key in elements["data"]):
+        with TemporaryDirectory() as work:
+            extract(str(artifact), str(repeat), processes=1, options=options, temp_dir=work)
+            form_id = _read(recovered / "Form.id.json")["uuid"]
+            raw_folder = Path(work) / "decode_stage_1" / "0" / f"{form_id}.0"
+            actual = _read(recovered / "Form.elem.json")
+            recover_page_keys(raw_folder, actual)
+            write(recovered / "Form.elem.json", actual)
+    else:
+        extract(str(artifact), str(repeat), processes=1, options=options)
     if wire(_read(recovered / "Form.elem.json")) != wire(elements):
         raise ValueError("Re-extracted Form.elem.json differs from the generated form")
     if wire(_read(recovered / "Form.json")["form"]) != wire(form["form"]):
