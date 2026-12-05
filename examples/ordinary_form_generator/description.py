@@ -60,7 +60,7 @@ class Description:
     width: int
     height: int
     attributes: dict[str, Domain]
-    page: Page
+    pages: tuple[Page, ...]
     module: str
 
 
@@ -335,6 +335,4 @@ def load_description(source: Path, metadata_root: Path | None = None) -> Descrip
     module = source.with_name(filename).read_text(encoding="utf-8-sig")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
     pages = _pages(document["pages"], attributes, handlers, set(), "description.pages", metadata_root)
-    if len(pages) != 1:
-        raise ValueError("description.pages: expected exactly one root page")
-    return Description(title, width, height, attributes, pages[0], module)
+    return Description(title, width, height, attributes, pages, module)

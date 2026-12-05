@@ -56,7 +56,7 @@ def _tables(page: Page) -> Iterator[Control]:
 
 def module_with_tables(description: Description) -> str:
     """Expand the initializer at the module position declared by its author."""
-    tables = list(_tables(description.page))
+    tables = [table for page in description.pages for table in _tables(page)]
     if not tables:
         return description.module
     if re.search(rf"\b(?:Процедура|Procedure|Функция|Function)\s+{_INITIALIZER}\s*\(",

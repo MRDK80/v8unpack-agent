@@ -72,6 +72,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
         panel_width: int,
         panel_height: int,
         panel_style: list,
+        child_record: list,
     ) -> list[dict]:
         data[parent + "-pages-"] = [page_key(page.name, i) for i, page in enumerate(pages)]
         nodes = []
@@ -142,10 +143,6 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                 else:
                     node["type"] = "Panel"
                     panel = deepcopy(root_panel[1])
-                    if len(control.pages) > 1:
-                        panel[1][9] = 1
-                        panel[1][8][1] = 0
-                        panel[1][17:17] = [4294967295] * (len(control.pages) - 1)
                     raw = [
                         root_panel[0],
                         element_id,
@@ -156,17 +153,23 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                     ]
                     left, top, right, bottom = control.rect
                     node["child"] = make_pages(
-                        f"{key}/", control.pages, right - left, bottom - top, panel[1]
+                        f"{key}/", control.pages, right - left, bottom - top, panel[1], raw[-1]
                     )
                 if control.events:
                     set_events(raw, control.kind, control.events)
                 entry["raw"] = raw
                 data[key] = entry
                 nodes.append(node)
+        if len(pages) > 1:
+            panel_style[9] = 1
+            panel_style[8][1] = 0
+            panel_style[17:17] = [4294967295] * (len(pages) - 1)
+        if not nodes:
+            child_record[:] = [0]
         set_edge_index(panel_style, anchor_index)
         return nodes
 
-    elements["tree"] = make_pages("", (description.page,), width, height, root_panel[1][1])
+    elements["tree"] = make_pages("", description.pages, width, height, root_panel[1][1], root_panel[2])
     elements["data"] = data
     layout[2][1] = len(elements["props"]) + 1
     layout[2][3] = [len(bindings), *bindings]
