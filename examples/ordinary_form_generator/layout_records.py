@@ -25,13 +25,17 @@ def attach_edges(panel_style: list, children: list[tuple[Control, str, list]]) -
     indices: dict[str, list[list[list]]] = {target: [[], [], [], []] for target in ids.values()}
     page_edges: list[list[list]] = [[], [], [], []]
     for control, element_id, placement in children:
+        indexed = set()
         for anchor in control.anchors:
             edge = _EDGE_CODES[anchor.edge]
             target_edge = _EDGE_CODES[anchor.target_edge]
             target = ids[anchor.control.casefold()] if anchor.control else None
             placement[6 + edge][anchor.slot] = [2, target or 0, target_edge, anchor.offset]
             index = indices[target] if target else page_edges
-            index[target_edge].append([0, element_id, edge])
+            backlink = (target, target_edge, edge)
+            if backlink not in indexed:
+                index[target_edge].append([0, element_id, edge])
+                indexed.add(backlink)
     _set_edge_index(panel_style, 2, page_edges)
     for _, element_id, placement in children:
         _set_edge_index(placement, 12, indices[element_id])

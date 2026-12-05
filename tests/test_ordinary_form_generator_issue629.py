@@ -70,3 +70,37 @@ def test_unknown_or_nested_target_fails_before_build(tmp_path, target):
     with pytest.raises(ValueError, match="unknown control .* in this panel"):
         generate(path, tmp_path / "build")
     assert not (tmp_path / "build").exists()
+
+
+@pytest.mark.parametrize(("edge", "other", "distance"), [
+    ("left", "right", 10), ("right", "left", -10), ("top", "bottom", 10), ("bottom", "top", -10),
+])
+def test_one_sibling_anchor_moves_the_opposite_edge_at_fixed_extent(tmp_path, edge, other, distance):
+    spec, path = _source(tmp_path)
+    source = spec["pages"][0]["controls"][1]
+    source["anchors"] = {edge: {"control": "Target", "edge": edge, "offset": 5}}
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    epf = generate(path, tmp_path / "build")
+    form = epf.parent / "repeat/Form/MainForm/Form.elem.json"
+    data = json.loads(form.read_text(encoding="utf-8-sig"))["data"]
+    raw = data["Main/Source"]["raw"]
+    codes = ["top", "bottom", "left", "right"]
+    assert raw[-3][6 + codes.index(other)][1] == ["2", raw[1], str(codes.index(edge)), str(distance)]
+
+
+def test_literal_slots_preserve_free_edge_and_one_reverse_entry(tmp_path):
+    spec, path = _source(tmp_path)
+    source = spec["pages"][0]["controls"][1]
+    link = {"control": "Target", "edge": "right", "offset": 5}
+    source["anchors"] = {"left": [link, link], "top": [dict(link, edge="top"), None]}
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    epf = generate(path, tmp_path / "build")
+    form = epf.parent / "repeat/Form/MainForm/Form.elem.json"
+    data = json.loads(form.read_text(encoding="utf-8-sig"))["data"]
+    source_raw = data["Main/Source"]["raw"]
+    target_raw = data["Main/Target"]["raw"]
+    free = ["0", ["2", "-1", "6", "0"], ["2", "-1", "6", "0"]]
+    assert source_raw[-3][7] == source_raw[-3][9] == free
+    assert target_raw[-3][12:18] == [
+        "1", ["0", source_raw[1], "0"], "0", "0", "1", ["0", source_raw[1], "2"],
+    ]
