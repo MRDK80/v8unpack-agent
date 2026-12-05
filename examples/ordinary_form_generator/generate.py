@@ -116,7 +116,9 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                         )
                     else:
                         node["type"] = "Field"
-                        domain = control.editor_type or description.attributes[control.attribute]
+                        domain = control.editor_type
+                        if domain is None:
+                            domain = description.attributes[control.attribute]
                         raw = field_record(
                             button_style, placement, control.name, element_id, wire_pattern(domain)
                         )

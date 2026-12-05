@@ -101,8 +101,6 @@ def _primitive(value, root: MetadataRoot, path: str) -> ValueType:
 def parse_domain(value, root: MetadataRoot, path: str) -> Domain:
     variants = value if isinstance(value, list) else [value]
     types = tuple(_primitive(item, root, path) for item in variants)
-    if not types:
-        raise ValueError(f"{path}: at least one type is required")
     identities = {(item.kind, item.qualifiers if item.reference or item.kind == "platform" else ()) for item in types}
     if len(identities) != len(types):
         raise ValueError(f"{path}: repeated type alternative")
@@ -165,6 +163,8 @@ def owner_domain(owner, attribute, root: MetadataRoot, path: str) -> Domain:
         atom = entry.find("{*}Type")
         if atom is None:
             break
+        if len(atom) == 0 and not (atom.text or "").strip():
+            return ()
         values = [tag.text for tag in atom if tag.tag.split("}")[-1] in {"Type", "TypeSet"} and tag.text]
         if values:
             try:

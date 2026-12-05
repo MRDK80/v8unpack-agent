@@ -96,15 +96,15 @@ def field_record(style, placement, name, element_id, pattern):
         "16777215",
         "2",
     ]
-    tag, *qualifiers = pattern[1]
     if any(atom[0] == '"#"' for atom in pattern[1:]):
         style[7], style[8], style[10], style[17] = "1", str(int(len(pattern) > 2)), "1", "4"
         if len(pattern) > 2:
             style[17] = "0"
-    if len(pattern) == 2 and tag == '"N"':
+    if len(pattern) == 2 and pattern[1][0] == '"N"':
+        qualifiers = pattern[1][1:]
         style[4], style[7], style[22] = "0", "1", "1"
         style[14:18] = [*(qualifiers or [15, 0, 0]), 2]
-    if len(pattern) == 2 and tag == '"D"':
+    if len(pattern) == 2 and pattern[1][0] == '"D"':
         style[4], style[7], style[22] = "0", "1", "2"
     text_format = [
         "1",
