@@ -43,7 +43,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
     layout = form["form"][0][0]
     root_panel = layout[1][2]
     width, height = description.width, description.height
-    layout[1][1][0] = localized(description.title)
+    layout[1][1][0] = localized(description.title) if description.title else [1, 0]
     layout[1][3:5] = [width, height]
     layout[1][11:13] = [width, height]
 

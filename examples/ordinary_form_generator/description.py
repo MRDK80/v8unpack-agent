@@ -304,7 +304,9 @@ def load_description(source: Path, metadata_root: Path | None = None) -> Descrip
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
-    title = _text(document["title"], "description.title")
+    title = document["title"]
+    if title != "":
+        title = _text(title, "description.title")
     width, height = _coordinates(document["size"], 2, "description.size")
     if not width or not height:
         raise ValueError("description.size: width and height must be positive")
