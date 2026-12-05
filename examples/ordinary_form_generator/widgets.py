@@ -1,11 +1,20 @@
 """Ordinary form controls with their native versioned property records."""
 
+import json
+import math
+from copy import deepcopy
+from functools import lru_cache
+from pathlib import Path
+
 from examples.ordinary_form_hello.create_from_scratch import appearance, picture, quoted
 
 from .type_patterns import parse_domain, wire_pattern
 
 WIDGETS = {
     "button": "6ff79819-710e-4145-97cd-1618da79e3e2",
+    "chart": "a8b97779-1a4b-4059-b09c-807f86d2a461",
+    "pivotChart": "a26da99e-184a-4823-b0d6-62816d38dc4e",
+    "tableField": "236a17b3-7f44-46d9-a907-75f9cdc61ab5",
     "calendarBox": "e3c063d8-ef92-41be-9c89-b70290b5368b",
     "fieldHtml": "d92a805c-98ae-4750-9158-d9ce7cec2f20",
     "graphicalSchemaField": "42248403-7748-49da-b782-e4438fd7bff3",
@@ -20,14 +29,18 @@ WIDGETS = {
 DATA_WIDGETS = {"calendarBox": "date", "indicator": "number", "listField": "valueList", "trackBar": "number"}
 
 
+@lru_cache(maxsize=1)
+def _empty_objects() -> dict:
+    # Platform serialization of new, empty objects (no application metadata).
+    path = Path(__file__).with_name("empty_objects.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def radio_option(value, export, path: str) -> list:
     if isinstance(value, bool):
         return ['"B"', int(value)]
-    if isinstance(value, (int, float)):
-        import math
-
-        if isinstance(value, int) or math.isfinite(value):
-            return ['"N"', str(value)]
+    if isinstance(value, int) or isinstance(value, float) and math.isfinite(value):
+        return ['"N"', str(value)]
     if isinstance(value, str):
         return ['"S"', quoted(value)]
     if value is None:
@@ -50,7 +63,20 @@ def widget_record(control, element_id, placement, caption):
     border = [3, 1, [-18], 0, 0, 0]
     background = [3, 3, [-22]]
     no_id = "00000000-0000-0000-0000-000000000000"
-    if kind == "button":
+    extra = []
+    if kind == "chart":
+        config, chart = deepcopy(_empty_objects()["chart"])
+        extra.append(chart)
+    elif kind == "pivotChart":
+        config = deepcopy(_empty_objects()["pivotChart"][0])
+    elif kind == "tableField":
+        document = deepcopy(_empty_objects()["spreadsheet"][0])
+        left, top, right, bottom = control.rect
+        printing = [1, 0, 0, 100, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    1, '""', 0, 1, [3, 0, 0, 0, 0, no_id], 0]
+        config = [13, 0, 24, right-left, bottom-top, 5, 5, 1, 1, background, border, document, 0, 1,
+                  printing, 1, 1, [0], 0, 0, 0, 0, 0, 1, 0, 1, 1, 0]
+    elif kind == "button":
         config = [1, [style, 14, caption, 1, 1, 0, 0, 0, picture(), [0, 0, 0], 0, 0, 0, 0, 0, 2], [0]]
     elif kind == "fieldHtml":
         config = [5, 0, [0], background, border, 2, 0]
@@ -74,11 +100,9 @@ def widget_record(control, element_id, placement, caption):
     elif kind == "textDocumentField":
         config = [style, 6, 1, no_id, [0], 1, 0]
     elif kind == "graphicalSchemaField":
-        page = [1, color, 1, 20, 20, 3, 6, 6, ['"N"', 10], 7, ['"N"', 10], 8, ['"N"', 10],
-                9, ['"N"', 10], 13, ['"N"', 0], 16, ['"N"', 0]]
-        config = [style, 5, [[5, [page], 0, 0]], [0], 1, 0]
+        config = [style, 5, deepcopy(_empty_objects()["graphicalSchema"]), [0], 1, 0]
     elif kind == "trackBar":
         config = [1, [style, 4, 0, 100, 1, 10, 2, 2, 10], [0]]
     else:
         raise ValueError(f"Unknown ordinary control {kind!r}")
-    return [WIDGETS[kind], element_id, config, placement, [14, quoted(control.name), 4294967295, 0, 0, int(control.group_start)], [0]]
+    return [WIDGETS[kind], element_id, config, *extra, placement, [14, quoted(control.name), 4294967295, 0, 0, int(control.group_start)], [0]]
