@@ -24,8 +24,8 @@ def _type_description(domain: Domain) -> str:
     for item in domain:
         kind = item.kind
         if kind == "reference":
-            category, name = item.reference.split(".", 1)
-            names.append(f"{_REFERENCE_NAMES[category]}.{name}")
+            category, dot, name = item.reference.partition(".")
+            names.append(f"{_REFERENCE_NAMES.get(category, category)}{dot}{name}")
         else:
             names.append(_PRIMITIVES[kind])
 

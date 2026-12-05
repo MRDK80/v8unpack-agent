@@ -6,9 +6,9 @@ from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
 from .description import Control
-from .type_patterns import VALUE_TABLE_UUID
+from .table_providers import table_provider
+from .type_patterns import Domain, wire_pattern
 
-TABLE_PATTERN = ['"Pattern"', ['"#"', VALUE_TABLE_UUID]]
 _EDGE_CODES = {"top": 0, "bottom": 1, "left": 2, "right": 3}
 
 
@@ -54,8 +54,8 @@ def group_record(style, placement, name, element_id, title):
     ]
 
 
-def table_record(placement, name, element_id):
-    """Build the table control. Its bound value table supplies columns at runtime."""
+def table_record(placement, name, element_id, domain: Domain):
+    """Build the table control. Use the native data provider for its declared domain."""
     color = [3, 4, [0]]
     font = [6, 2, 0, [-20], 1]
     view = [
@@ -67,8 +67,7 @@ def table_record(placement, name, element_id):
         [3, 3, [-13]], 2, 2, 0, 0, 0, 0, 0, 1, 1, font, font, 0, 0, 1, [0], 0, 0, 0, 0,
     ]
     config = [
-        5, TABLE_PATTERN, [view, columns],
-        ["342cf854-134c-42bb-8af9-a2103d5d9723", [5, 0, 0, 1]], [0],
+        5, wire_pattern(domain), [view, columns], deepcopy(table_provider(domain)), [0],
     ]
     return [
         "ea83fe3a-ac3c-4cce-8045-3dddf35b28b1",

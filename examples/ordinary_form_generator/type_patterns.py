@@ -2,17 +2,16 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import UUID
 from xml.etree import ElementTree
 
 from examples.ordinary_form_hello.create_from_scratch import quoted
+
+from .generated_types import MetadataExport
 
 _TYPES = {"string": "S", "number": "N", "date": "D", "boolean": "B", "reference": "#"}
 _LENGTH = {"fixed": 0, "variable": 1}
 _SIGN = {"any": 0, "nonnegative": 1}
 _DATE = {"datetime": (), "date": ('"D"',), "time": ('"T"',)}
-_FOLDERS = {"CatalogRef": "Catalogs", "EnumRef": "Enums", "DocumentRef": "Documents"}
-_OWNERS = {"Catalog": "Catalogs", "Document": "Documents"}
 VALUE_TABLE_UUID = "acf6192e-81ca-46ef-93a6-5a6968b78663"
 
 
@@ -35,37 +34,18 @@ def wire_pattern(domain: Domain) -> list:
     return ['"Pattern"', *(item.atom() for item in domain)]
 
 
-def _metadata_object(root: Path, folder: str, name: str) -> ElementTree.Element:
-    path = root / folder / f"{name}.xml"
-    element = next(iter(ElementTree.parse(path).getroot()), None)
-    if element is None or element.findtext("./{*}Properties/{*}Name") != name:
-        raise ValueError(f"{folder}/{name}.xml: unexpected metadata object")
-    return element
+MetadataRoot = Path | MetadataExport | None
 
 
-def _named_path(value, folders: dict[str, str], path: str) -> tuple[str, str]:
-    if not isinstance(value, str):
-        raise TypeError(f"{path}: expected a qualified metadata name")
-    category, dot, name = value.partition(".")
-    if not dot or category not in folders or not name.isidentifier():
-        raise ValueError(f"{path}: unsupported metadata name {value!r}")
-    return folders[category], name
-
-
-def _reference(name, root: Path | None, path: str) -> ValueType:
-    folder, short_name = _named_path(name, _FOLDERS, path)
+def _reference(name, root: MetadataRoot, path: str, owner=None) -> ValueType:
     if root is None:
         raise ValueError(f"{path}: reference {name!r} requires --metadata-root")
-    obj = _metadata_object(root, folder, short_name)
-    for entry in obj.findall("./{*}InternalInfo/{*}GeneratedType"):
-        if entry.get("name") == name:
-            uid = entry.findtext("{*}TypeId")
-            if uid is not None:
-                return ValueType("reference", (str(UUID(uid)),), name)
-    raise ValueError(f"{path}: named reference {name!r} has no generated TypeId")
+    export = MetadataExport(root) if isinstance(root, Path) else root
+    uid = export.type_id(name, owner, path)
+    return ValueType("reference", (uid,), name)
 
 
-def _primitive(value, root: Path | None, path: str) -> ValueType:
+def _primitive(value, root: MetadataRoot, path: str) -> ValueType:
     if isinstance(value, str):
         if value in ("string", "number", "date", "boolean", "valueTable"):
             return ValueType(value)
@@ -86,17 +66,19 @@ def _primitive(value, root: Path | None, path: str) -> ValueType:
             parts = value["parts"]
             if isinstance(parts, str) and parts in _DATE:
                 return ValueType(kind, _DATE[parts])
-        elif kind == "reference" and value.keys() == {"kind", "name"}:
-            return _reference(value["name"], root, path)
+        elif kind == "reference" and value.keys() in ({"kind", "name"}, {"kind", "name", "owner"}):
+            if "owner" in value and value["owner"] is None:
+                raise ValueError(f"{path}.owner: expected a qualified metadata name")
+            return _reference(value["name"], root, path, value.get("owner"))
     raise ValueError(f"{path}: unsupported type or qualifiers {value!r}")
 
 
-def parse_domain(value, root: Path | None, path: str) -> Domain:
+def parse_domain(value, root: MetadataRoot, path: str) -> Domain:
     variants = value if isinstance(value, list) else [value]
     types = tuple(_primitive(item, root, path) for item in variants)
     if not types:
         raise ValueError(f"{path}: at least one type is required")
-    identities = {(item.kind, item.reference) for item in types}
+    identities = {(item.kind, item.qualifiers if item.reference else ()) for item in types}
     if len(identities) != len(types):
         raise ValueError(f"{path}: repeated type alternative")
     if len(types) > 1 and any(item.kind == "valueTable" for item in types):
@@ -104,7 +86,7 @@ def parse_domain(value, root: Path | None, path: str) -> Domain:
     return types
 
 
-def _xml_type(element: ElementTree.Element, name: str, root: Path, path: str) -> ValueType:
+def _xml_type(element: ElementTree.Element, name: str, root: MetadataRoot, path: str) -> ValueType:
     if name.startswith("cfg:"):
         return _reference(name.removeprefix("cfg:"), root, path)
     if name == "xs:boolean":
@@ -129,8 +111,7 @@ def _xml_type(element: ElementTree.Element, name: str, root: Path, path: str) ->
     raise ValueError(f"{path}: unsupported metadata type {name!r}")
 
 
-def owner_domain(owner, attribute, root: Path | None, path: str) -> Domain:
-    folder, owner_name = _named_path(owner, _OWNERS, path)
+def owner_domain(owner, attribute, root: MetadataRoot, path: str) -> Domain:
     if root is None:
         raise ValueError(f"{path}: owner bindings require --metadata-root")
     if not isinstance(attribute, str) or not all(part.isidentifier() for part in attribute.split(".")):
@@ -138,7 +119,8 @@ def owner_domain(owner, attribute, root: Path | None, path: str) -> Domain:
     names = attribute.split(".")
     if len(names) > 2:
         raise ValueError(f"{path}: expected an attribute name or TablePart.Attribute")
-    obj = _metadata_object(root, folder, owner_name)
+    export = MetadataExport(root) if isinstance(root, Path) else root
+    obj = export.owner_object(owner, path)
     if len(names) == 2:
         section = next(
             (
@@ -159,7 +141,7 @@ def owner_domain(owner, attribute, root: Path | None, path: str) -> Domain:
         values = [tag.text for tag in atom.findall("{*}Type") if tag.text]
         if values:
             try:
-                return tuple(_xml_type(atom, value, root, path) for value in values)
+                return tuple(_xml_type(atom, value, export, path) for value in values)
             except KeyError as error:
                 raise ValueError(f"{path}: unsupported metadata qualifier {error}") from error
     raise ValueError(f"{path}: no type for metadata attribute {attribute!r}")
