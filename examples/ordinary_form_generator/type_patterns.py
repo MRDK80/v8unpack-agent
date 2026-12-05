@@ -109,9 +109,16 @@ def parse_domain(value, root: MetadataRoot, path: str) -> Domain:
     return types
 
 
-def _xml_type(element: ElementTree.Element, name: str, root: MetadataRoot, path: str) -> ValueType:
+class UnsupportedMetadataType(ValueError):
+    """The XML member exists, but its declared type is outside the compiler dictionary."""
+
+
+def xml_type(element: ElementTree.Element, name: str, root: MetadataRoot, path: str) -> ValueType:
     if name in _PLATFORM_IDS:
         return _platform(_PLATFORM_IDS[name])
+    if name == "cfg:ReportBuilder":
+        # Designer's XML type token; this class has no published XDTO name.
+        return _platform("0dda99d9-ae9f-43d2-b7ac-44f3fb0d4059")
     if name.startswith("cfg:"):
         return _reference(name.removeprefix("cfg:"), root, path)
     if name == "xs:boolean":
@@ -133,7 +140,7 @@ def _xml_type(element: ElementTree.Element, name: str, root: MetadataRoot, path:
     if name == "xs:dateTime":
         parts = element.findtext("{*}DateQualifiers/{*}DateFractions", "DateTime").lower()
         return ValueType("date", _DATE[parts])
-    raise ValueError(f"{path}: unsupported metadata type {name!r}")
+    raise UnsupportedMetadataType(f"{path}: unsupported metadata type {name!r}")
 
 
 def owner_domain(owner, attribute, root: MetadataRoot, path: str) -> Domain:
@@ -168,7 +175,7 @@ def owner_domain(owner, attribute, root: MetadataRoot, path: str) -> Domain:
         values = [tag.text for tag in atom if tag.tag.split("}")[-1] in {"Type", "TypeSet"} and tag.text]
         if values:
             try:
-                return tuple(_xml_type(atom, value, export, path) for value in values)
+                return tuple(xml_type(atom, value, export, path) for value in values)
             except KeyError as error:
                 raise ValueError(f"{path}: unsupported metadata qualifier {error}") from error
     raise ValueError(f"{path}: no type for metadata attribute {attribute!r}")

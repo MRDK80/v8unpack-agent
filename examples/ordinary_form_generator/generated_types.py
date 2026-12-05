@@ -14,9 +14,14 @@ def _qualified(value, path: str) -> str:
     return value
 
 
+class UnknownGeneratedType(ValueError):
+    """No matching type is present in the specified metadata export."""
+
+
 class MetadataExport:
     def __init__(self, root: Path):
         self.root = root
+        self._objects: dict[str, ElementTree.Element] = {}
 
     @cached_property
     def _index(self) -> tuple[dict[str, set[tuple[str, str]]], dict[str, list[Path]]]:
@@ -48,7 +53,7 @@ class MetadataExport:
             candidates = {(declared_by, uid) for declared_by, uid in candidates if declared_by == owner}
         if not candidates:
             scope = f" in {owner!r}" if owner is not None else ""
-            raise ValueError(f"{path}: no GeneratedType declaration for {name!r}{scope}")
+            raise UnknownGeneratedType(f"{path}: no GeneratedType declaration for {name!r}{scope}")
         if len(candidates) != 1:
             declared_by = ", ".join(sorted({entry[0] for entry in candidates}))
             raise ValueError(f"{path}: ambiguous GeneratedType {name!r} in {declared_by}")
@@ -58,6 +63,10 @@ class MetadataExport:
         except ValueError as error:
             raise ValueError(f"{path}: invalid or missing TypeId for {name!r}") from error
 
+    def type_owner(self, name: str, uid: str) -> str | None:
+        owners = {owner for owner, type_id in self._index[0].get(name, ()) if type_id.lower() == uid.lower()}
+        return next(iter(owners)) if len(owners) == 1 else None
+
     def owner_object(self, owner, path: str) -> ElementTree.Element:
         owner = _qualified(owner, path)
         files = self._index[1].get(owner, [])
@@ -65,4 +74,6 @@ class MetadataExport:
             raise ValueError(f"{path}: unknown metadata owner {owner!r}")
         if len(files) > 1:
             raise ValueError(f"{path}: ambiguous metadata owner {owner!r}")
-        return ElementTree.parse(files[0]).getroot()[0]
+        if owner not in self._objects:
+            self._objects[owner] = ElementTree.parse(files[0]).getroot()[0]
+        return self._objects[owner]

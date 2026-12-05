@@ -28,4 +28,6 @@ def table_provider(domain: Domain) -> list | None:
         return None
     item = domain[0]
     family = item.reference.partition(".")[0] if item.kind == "reference" else item.kind
+    if family.endswith("TabularSection"):
+        return ["51d1e122-c0f3-496f-901e-806df8206ba9", [2, 1, [0, 1]]]
     return _PROVIDERS.get(family)

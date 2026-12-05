@@ -22,6 +22,7 @@ from examples.ordinary_form_hello.create_from_scratch import (
     write_source,
 )
 
+from .bindings import Binding
 from .description import Control, Description, Page, load_description
 from .events import set_events
 from .layout_records import (
@@ -44,7 +45,7 @@ def _caption_record(title: str) -> list:
     return localized(title) if title else [1, 0]
 
 
-def _populate(form: dict, elements: dict, description: Description) -> None:
+def _populate(form: dict, elements: dict, description: Description) -> list:
     layout = form["form"][0][0]
     root_panel = layout[1][2]
     width, height = description.width, description.height
@@ -66,7 +67,8 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
         )
 
     identifiers = count(2)
-    bindings: list = []
+    bindings: list[tuple[str, Binding]] = []
+    tables: dict[str, str] = {}
 
     def make_pages(
         parent: str,
@@ -101,12 +103,16 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                 node: dict = {"name": control.name, "page": key_name}
                 entry: dict = {"id": element_id, "ver": 27, "page": path}
 
-                if control.attribute:
-                    entry["prop"] = control.attribute
-                    bindings.append([element_id, [1, [attributes[control.attribute]]]])
+                if control.binding is not None:
+                    binding = control.binding
+                    if binding.root is not None:
+                        entry["prop"] = binding.root
+                    bindings.append((element_id, binding))
                     if control.kind == "table":
                         node["type"] = "Table"
-                        raw = table_record(placement, control.name, element_id, description.attributes[control.attribute])
+                        tables[control.name.casefold()] = element_id
+                        assert binding.domain is not None
+                        raw = table_record(placement, control.name, element_id, binding.domain)
                     elif control.kind == "label":
                         node["type"] = "Label"
                         raw = label_record(
@@ -121,7 +127,8 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                         node["type"] = "Field"
                         domain = control.editor_type
                         if domain is None:
-                            domain = description.attributes[control.attribute]
+                            domain = binding.domain
+                        assert domain is not None
                         raw = field_record(
                             button_style, placement, control.name, element_id, wire_pattern(domain)
                         )
@@ -180,7 +187,15 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
     elif description.main_attribute in attributes:
         layout[2][0] = [attributes[description.main_attribute]]
     layout[2][1] = len(elements["props"]) + 1
-    layout[2][3] = [len(bindings), *bindings]
+    layout[2][3] = [len(bindings), *([ident, binding.wire(attributes, tables)] for ident, binding in bindings)]
+    # The EPF loader resolves each segment against its parent TypeId using
+    # copyinfo. Keeping only the expression leaves the control unbound in 1C.
+    mappings = dict.fromkeys(
+        (segment, uid) for _, binding in bindings
+        for segment, parent_ids in zip(binding.segments, binding.parents) for uid in parent_ids
+    )
+    return [[list(segment), uid, list(segment)] for segment, uid in mappings]
+
 
 
 def generate(source: Path, output: Path, metadata_root: MetadataRoot = None) -> Path:
@@ -191,10 +206,18 @@ def generate(source: Path, output: Path, metadata_root: MetadataRoot = None) -> 
     folder = root / "Form" / "MainForm"
     form = _read(folder / "Form.json")
     elements = _read(folder / "Form.elem.json")
-    _populate(form, elements, description)
+    mappings = _populate(form, elements, description)
     write(folder / "Form.json", form)
     write(folder / "Form.elem.json", elements)
     (folder / "Form.obj.bsl").write_text(module, encoding="utf-8")
+
+    header_path = root / "ExternalDataProcessor.json"
+    header = _read(header_path)
+    if mappings:
+        properties = header["copyinfo"][0][3]
+        properties.extend(mappings)
+        properties[0] = len(properties) - 1
+        write(header_path, header)
 
     artifact = output / "form.epf"
     repeat = output / "repeat"
@@ -211,6 +234,8 @@ def generate(source: Path, output: Path, metadata_root: MetadataRoot = None) -> 
             write(recovered / "Form.elem.json", actual)
     else:
         extract(str(artifact), str(repeat), processes=1, options=options)
+    if _read(repeat / "ExternalDataProcessor.json")["copyinfo"] != wire(header["copyinfo"]):
+        raise ValueError("Re-extracted metadata property mappings differ from the generated form")
     if wire(_read(recovered / "Form.elem.json")) != wire(elements):
         raise ValueError("Re-extracted Form.elem.json differs from the generated form")
     if wire(_read(recovered / "Form.json")["form"]) != wire(form["form"]):
