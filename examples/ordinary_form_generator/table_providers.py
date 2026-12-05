@@ -4,6 +4,8 @@ from .type_patterns import Domain
 
 _DOCUMENT_LIST = ["8d9c2111-ed81-11d5-b9b6-0050bae0a95d", [2, [0], [3, 1, [0, 1]]]]
 _PROVIDERS = {
+    "valueList": ["1a8e49a1-4dad-4421-8145-6b379f9935c7", [2, ['"Pattern"'], 1]],
+    "valueTree": ["9ab3fa70-d2e0-4e44-baac-730682272ed2", [4, 1, 1, [0]]],
     "valueTable": ["342cf854-134c-42bb-8af9-a2103d5d9723", [5, 0, 0, 1]],
     "AccumulationRegisterList": ["9b4b78c0-21ff-11d6-a3c7-0050bae0a776", [3, [1, 0], [3, 1, [0, 1]]]],
     "BusinessProcessList": ["109b0a45-5431-4266-be4a-5c8730d37331", [1, 1, 1, [0], [3, 1, [0, 1]]]],
