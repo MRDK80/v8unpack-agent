@@ -6,6 +6,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
+from .bindings import Binding, BindingResolver
 from .events import SUPPORTED_EVENTS
 from .generated_types import MetadataExport
 from .table_providers import table_provider
@@ -50,6 +51,7 @@ class Control:
     editor_type: Domain | None = None
     columns: tuple[Column, ...] = ()
     events: tuple[tuple[str, str], ...] = ()
+    binding: Binding | None = None
 
 
 @dataclass(frozen=True)
@@ -174,11 +176,11 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
 
 def _pages(
     value,
-    attributes: dict[str, Domain],
+    resolver: BindingResolver,
     handlers: set[str],
     control_names: set[str],
     path: str,
-    metadata_root: MetadataRoot,
+    metadata_root: MetadataExport | None,
 ) -> tuple[Page, ...]:
     seen: set[str] = set()
     pages = []
@@ -189,7 +191,7 @@ def _pages(
         title = _caption(page["title"], location + ".title")
         controls = tuple(
             _control(
-                item, attributes, handlers, control_names, f"{location}.controls[{i}]", metadata_root
+                item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root
             )
             for i, item in enumerate(_array(page["controls"], location + ".controls"))
         )
@@ -279,11 +281,11 @@ def _events(value, kind: str, handlers: set[str], path: str) -> tuple[tuple[str,
 
 def _control(
     value,
-    attributes: dict[str, Domain],
+    resolver: BindingResolver,
     handlers: set[str],
     names: set[str],
     path: str,
-    metadata_root: MetadataRoot,
+    metadata_root: MetadataExport | None,
 ) -> Control:
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
@@ -307,8 +309,12 @@ def _control(
     rect = (left, top, right, bottom)
     anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
     if kind in _BOUND_KINDS or "attribute" in item:
-        attribute = _attribute_name(item["attribute"], attributes, path + ".attribute", missing="undeclared")
-        domain = attributes[attribute]
+        binding = resolver.resolve(item["attribute"], path + ".attribute")
+        if binding.domain is None and kind != "label" and not (kind == "field" and "editorType" in item):
+            raise ValueError(f"{path}.attribute.type: specify the terminal domain")
+        domain = binding.domain or ()
+        if binding.segments and "columns" in item:
+            raise ValueError(f"{path}.columns: initialization requires a direct valueTable attribute")
         is_value_table = len(domain) == 1 and domain[0].kind == "valueTable"
         if kind == "table" and table_provider(domain) is None:
             raise ValueError(f"{path}.attribute: no ordinary table provider for this type")
@@ -336,14 +342,14 @@ def _control(
         )
         events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
         return Control(
-            name, kind, rect, attribute=attribute, title=title, anchors=anchors,
+            name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, columns=columns, events=events,
         )
     if kind in {"label", "group"}:
         title = _text(item["title"], path + ".title")
         return Control(name, kind, rect, title=title, anchors=anchors)
     if kind == "panel":
-        pages = _pages(item["pages"], attributes, handlers, names, path + ".pages", metadata_root)
+        pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root)
         return Control(name, kind, rect, pages=pages, anchors=anchors)
     commands = _commands(item["commands"], handlers, path + ".commands")
     return Control(name, kind, rect, commands=commands, anchors=anchors)
@@ -402,5 +408,6 @@ def load_description(source: Path, metadata_root: MetadataRoot = None) -> Descri
             main_attribute, (*attributes, service_attribute), "description.mainAttribute", missing="unknown"
         )
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
-    pages = _pages(document["pages"], attributes, handlers, set(), "description.pages", export)
+    resolver = BindingResolver(attributes, export, document["pages"])
+    pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export)
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute)
