@@ -97,6 +97,11 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                     if control.kind == "table":
                         node["type"] = "Table"
                         raw = table_record(placement, control.name, element_id)
+                    elif control.kind == "label":
+                        node["type"] = "Label"
+                        raw = label_record(
+                            button_style, placement, control.name, element_id, localized(control.title)
+                        )
                     elif control.kind == "checkBox":
                         node["type"] = "CheckBox"
                         raw = check_box_record(
