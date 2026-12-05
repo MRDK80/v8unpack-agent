@@ -19,8 +19,10 @@ class Command:
 @dataclass(frozen=True)
 class Anchor:
     edge: str
-    page_edge: str
+    target_edge: str
     offset: int
+    control: str | None
+    slot: int
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,11 @@ def _coordinates(value, count: int, path: str) -> list[int]:
 
 
 _EDGES = {"left": "x", "right": "x", "top": "y", "bottom": "y"}
+# Opposite side and the coordinate indices used to keep the original extent.
+_OPPOSITE_EDGE = {
+    "left": ("right", 0, 2), "right": ("left", 2, 0),
+    "top": ("bottom", 1, 3), "bottom": ("top", 3, 1),
+}
 _BOUND_KINDS = {"field", "table", "checkBox", "selectField"}
 
 _CONTROL_KEYS = {
@@ -171,21 +178,45 @@ def _pages(
         pages.append(Page(name, title, controls))
     if not pages:
         raise ValueError(f"{path}: at least one page is required")
+    sibling_names = {control.name.casefold() for page in pages for control in page.controls}
+    for page_index, page in enumerate(pages):
+        for index, control in enumerate(page.controls):
+            for anchor in control.anchors:
+                if anchor.control and anchor.control.casefold() not in sibling_names:
+                    location = f"{path}[{page_index}].controls[{index}].anchors.{anchor.edge}"
+                    raise ValueError(f"{location}: unknown control {anchor.control!r} in this panel")
     return tuple(pages)
 
 
-def _anchors(value, path: str) -> tuple[Anchor, ...]:
+def _anchors(
+    value, path: str, name: str, rect: tuple[int, int, int, int]
+) -> tuple[Anchor, ...]:
     anchors = []
-    for edge, link in _object(value, set(), path, optional=frozenset(_EDGES)).items():
+    declarations = _object(value, set(), path, optional=frozenset(_EDGES))
+    for edge, declaration in declarations.items():
         location = f"{path}.{edge}"
-        link = _object(link, {"edge", "offset"}, location)
-        page_edge = link["edge"]
-        offset = link["offset"]
-        if not isinstance(page_edge, str) or _EDGES.get(page_edge) != _EDGES[edge]:
-            raise ValueError(f"{location}.edge: expected a page edge on the same axis")
-        if type(offset) is not int or not -32768 <= offset <= 32767:
-            raise ValueError(f"{location}.offset: expected a signed 16-bit integer")
-        anchors.append(Anchor(edge, page_edge, offset))
+        if isinstance(declaration, list) and len(declaration) != 2:
+            raise ValueError(f"{location}: expected two link slots")
+        links = declaration if isinstance(declaration, list) else [declaration]
+        for slot, link in enumerate(links, start=1):
+            if link is None and isinstance(declaration, list):
+                continue
+            link = _object(link, {"edge", "offset"}, location, optional=frozenset({"control"}))
+            target_edge = link["edge"]
+            if not isinstance(target_edge, str) or _EDGES.get(target_edge) != _EDGES[edge]:
+                target = "control" if "control" in link else "page"
+                raise ValueError(f"{location}.edge: expected a {target} edge on the same axis")
+            offset = link["offset"]
+            if type(offset) is not int or not -32768 <= offset <= 32767:
+                raise ValueError(f"{location}.offset: expected a signed 16-bit integer")
+            control = _name(link["control"], location + ".control") if "control" in link else None
+            anchors.append(Anchor(edge, target_edge, offset, control, slot))
+            if isinstance(declaration, dict) and control and control.casefold() != name.casefold():
+                # With the opposite edge free, 1C may leave even the linked edge
+                # stationary. Keep the declared size when moving one edge.
+                opposite, start, end = _OPPOSITE_EDGE[edge]
+                if opposite not in declarations:
+                    anchors.append(Anchor(opposite, edge, rect[end] - rect[start], name, 1))
     return tuple(anchors)
 
 
@@ -256,7 +287,7 @@ def _control(
     if left >= right or top >= bottom:
         raise ValueError(f"{path}.rect: right and bottom must exceed left and top")
     rect = (left, top, right, bottom)
-    anchors = _anchors(item.get("anchors", {}), path + ".anchors")
+    anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
     if kind in _BOUND_KINDS or "attribute" in item:
         attribute = _name(item["attribute"], path + ".attribute")
         if attribute not in attributes:

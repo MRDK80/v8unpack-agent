@@ -22,14 +22,13 @@ from examples.ordinary_form_hello.create_from_scratch import (
     write_source,
 )
 
-from .description import Description, Page, load_description
+from .description import Control, Description, Page, load_description
 from .events import set_events
 from .layout_records import (
     attach_edges,
     check_box_record,
     group_record,
     select_field_record,
-    set_edge_index,
     table_record,
 )
 from .page_keys import page_key, recover_page_keys
@@ -76,7 +75,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
     ) -> list[dict]:
         data[parent + "-pages-"] = [page_key(page.name, i) for i, page in enumerate(pages)]
         nodes = []
-        anchor_index: list[list[list]] = [[], [], [], []]
+        children: list[tuple[Control, str, list]] = []
         for index, page in enumerate(pages):
             key_name = page_key(page.name, index)
             path = parent + key_name
@@ -95,7 +94,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
                 element_id = str(next(identifiers))
                 placement = position(*control.rect)
                 placement[-5] = index
-                attach_edges(placement, control.anchors, element_id, anchor_index)
+                children.append((control, element_id, placement))
                 node: dict = {"name": control.name, "page": key_name}
                 entry: dict = {"id": element_id, "ver": 27, "page": path}
 
@@ -166,7 +165,7 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
             panel_style[17:17] = [4294967295] * (len(pages) - 1)
         if not nodes:
             child_record[:] = [0]
-        set_edge_index(panel_style, anchor_index)
+        attach_edges(panel_style, children)
         return nodes
 
     elements["tree"] = make_pages("", description.pages, width, height, root_panel[1][1], root_panel[2])
