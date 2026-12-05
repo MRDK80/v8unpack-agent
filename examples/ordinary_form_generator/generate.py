@@ -55,6 +55,9 @@ def _populate(form: dict, elements: dict, description: Description) -> None:
     page_record = elements["data"]["MainPage"]
     button_style = elements["data"]["MainPage/HelloButton"]["raw"][2][1][0]
     data: dict = {}
+    service = elements["props"][0]
+    service["name"] = description.service_attribute
+    service["raw"][-2] = quoted(description.service_attribute)
     attributes = {name: str(index) for index, name in enumerate(description.attributes, start=2)}
     for name, prop_id in attributes.items():
         pattern = wire_pattern(description.attributes[name])
