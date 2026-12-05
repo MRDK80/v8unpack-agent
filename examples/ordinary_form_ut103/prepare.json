@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "title": "Synthetic UT fixture",
+  "size": [400, 140],
+  "attributes": [],
+  "pages": [
+    {
+      "name": "Fixture",
+      "title": "Test data",
+      "controls": [
+        {
+          "name": "Actions",
+          "kind": "commandPanel",
+          "rect": [10, 8, 390, 36],
+          "commands": [{"name": "Prepare", "title": "Prepare demo records", "handler": "Prepare"}]
+        }
+      ]
+    }
+  ],
+  "module": "prepare.bsl"
+}
