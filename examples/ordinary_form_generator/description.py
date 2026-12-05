@@ -19,8 +19,10 @@ class Command:
 @dataclass(frozen=True)
 class Anchor:
     edge: str
-    page_edge: str
+    target_edge: str
     offset: int
+    control: str | None
+    slot: int
 
 
 @dataclass(frozen=True)
@@ -171,21 +173,36 @@ def _pages(
         pages.append(Page(name, title, controls))
     if not pages:
         raise ValueError(f"{path}: at least one page is required")
+    sibling_names = {control.name.casefold() for page in pages for control in page.controls}
+    for page_index, page in enumerate(pages):
+        for index, control in enumerate(page.controls):
+            for anchor in control.anchors:
+                if anchor.control and anchor.control.casefold() not in sibling_names:
+                    location = f"{path}[{page_index}].controls[{index}].anchors.{anchor.edge}"
+                    raise ValueError(f"{location}: unknown control {anchor.control!r} in this panel")
     return tuple(pages)
 
 
 def _anchors(value, path: str) -> tuple[Anchor, ...]:
     anchors = []
-    for edge, link in _object(value, set(), path, optional=frozenset(_EDGES)).items():
+    for edge, declaration in _object(value, set(), path, optional=frozenset(_EDGES)).items():
         location = f"{path}.{edge}"
-        link = _object(link, {"edge", "offset"}, location)
-        page_edge = link["edge"]
-        offset = link["offset"]
-        if not isinstance(page_edge, str) or _EDGES.get(page_edge) != _EDGES[edge]:
-            raise ValueError(f"{location}.edge: expected a page edge on the same axis")
-        if type(offset) is not int or not -32768 <= offset <= 32767:
-            raise ValueError(f"{location}.offset: expected a signed 16-bit integer")
-        anchors.append(Anchor(edge, page_edge, offset))
+        if isinstance(declaration, list) and len(declaration) != 2:
+            raise ValueError(f"{location}: expected two link slots")
+        links = declaration if isinstance(declaration, list) else [declaration]
+        for slot, link in enumerate(links, start=1):
+            if link is None and isinstance(declaration, list):
+                continue
+            link = _object(link, {"edge", "offset"}, location, optional=frozenset({"control"}))
+            target_edge = link["edge"]
+            if not isinstance(target_edge, str) or _EDGES.get(target_edge) != _EDGES[edge]:
+                target = "control" if "control" in link else "page"
+                raise ValueError(f"{location}.edge: expected a {target} edge on the same axis")
+            offset = link["offset"]
+            if type(offset) is not int or not -32768 <= offset <= 32767:
+                raise ValueError(f"{location}.offset: expected a signed 16-bit integer")
+            control = _name(link["control"], location + ".control") if "control" in link else None
+            anchors.append(Anchor(edge, target_edge, offset, control, slot))
     return tuple(anchors)
 
 

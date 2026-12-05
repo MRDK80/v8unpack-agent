@@ -5,29 +5,36 @@ from copy import deepcopy
 from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
-from .description import Anchor
+from .description import Control
 from .type_patterns import VALUE_TABLE_UUID
 
 TABLE_PATTERN = ['"Pattern"', ['"#"', VALUE_TABLE_UUID]]
 _EDGE_CODES = {"top": 0, "bottom": 1, "left": 2, "right": 3}
 
 
-def attach_edges(
-    placement: list, anchors: tuple[Anchor, ...], element_id: str, index: list[list[list]]
-) -> None:
-    for anchor in anchors:
-        edge = _EDGE_CODES[anchor.edge]
-        page_edge = _EDGE_CODES[anchor.page_edge]
-        placement[6 + edge][1] = [2, 0, page_edge, anchor.offset]
-        index[page_edge].append([0, element_id, edge])
-
-
-def set_edge_index(panel_style: list, index: list[list[list]]) -> None:
-    """List controls to reposition when each page boundary moves."""
+def _set_edge_index(record: list, start: int, index: list[list[list]]) -> None:
     entries = []
     for group in index:
         entries.extend([len(group), *group])
-    panel_style[2:6] = entries
+    record[start:start + 4] = entries
+
+
+def attach_edges(panel_style: list, children: list[tuple[Control, str, list]]) -> None:
+    """Resolve links after assigning IDs; index dependants on each target edge."""
+    ids = {control.name.casefold(): element_id for control, element_id, _ in children}
+    indices: dict[str, list[list[list]]] = {target: [[], [], [], []] for target in ids.values()}
+    page_edges: list[list[list]] = [[], [], [], []]
+    for control, element_id, placement in children:
+        for anchor in control.anchors:
+            edge = _EDGE_CODES[anchor.edge]
+            target_edge = _EDGE_CODES[anchor.target_edge]
+            target = ids[anchor.control.casefold()] if anchor.control else None
+            placement[6 + edge][anchor.slot] = [2, target or 0, target_edge, anchor.offset]
+            index = indices[target] if target else page_edges
+            index[target_edge].append([0, element_id, edge])
+    _set_edge_index(panel_style, 2, page_edges)
+    for _, element_id, placement in children:
+        _set_edge_index(placement, 12, indices[element_id])
 
 
 def group_record(style, placement, name, element_id, title):
