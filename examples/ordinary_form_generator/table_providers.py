@@ -1,5 +1,7 @@
 """Ordinary table data providers for value tables and named metadata collections."""
 
+from typing import Literal
+
 from .type_patterns import Domain
 
 _DOCUMENT_LIST = ["8d9c2111-ed81-11d5-b9b6-0050bae0a95d", [2, [0], [3, 1, [0, 1]]]]
@@ -23,11 +25,30 @@ _PROVIDERS = {
 }
 
 
-def table_provider(domain: Domain) -> list | None:
+def _family(domain: Domain) -> str:
     if len(domain) != 1:
-        return None
+        return ""
     item = domain[0]
-    family = item.reference.partition(".")[0] if item.kind == "reference" else item.kind
+    return item.reference.partition(".")[0] if item.kind == "reference" else item.kind
+
+
+def table_provider(domain: Domain) -> list | None:
+    family = _family(domain)
     if family.endswith("TabularSection"):
         return ["51d1e122-c0f3-496f-901e-806df8206ba9", [2, 1, [0, 1]]]
     return _PROVIDERS.get(family)
+
+
+ColumnProvider = Literal["named", "valueList", "section", "list"]
+
+
+def column_provider(domain: Domain) -> ColumnProvider:
+    """Select the column record format for an already validated table provider."""
+    family = _family(domain)
+    if family in {"valueTable", "valueTree"}:
+        return "named"
+    if family == "valueList":
+        return "valueList"
+    if family == "InformationRegisterRecordSet" or family.endswith("TabularSection"):
+        return "section"
+    return "list"

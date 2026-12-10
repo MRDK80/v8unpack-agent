@@ -70,6 +70,41 @@ def _tables(controls) -> Iterator[Control]:
         yield from _tables(child.control for child in control.sheet_controls)
 
 
+def _change_action(column: str, handler: str) -> str:
+    return (
+        f'    {column}.ЭлементУправления.УстановитьДействие("ПриИзменении", '
+        f"Новый Действие({quoted(handler)}));"
+    )
+
+
+def _screen_settings(control: Control) -> list[str]:
+    lookup = f"    ТаблицаФормы = ЭлементыФормы[{quoted(control.name)}];"
+    if control.static_columns is not None:
+        handlers = {col.name.casefold(): col.on_change for col in control.columns if col.on_change}
+        actions = []
+        for screen in control.static_columns:
+            data = screen.selectors[0]
+            if isinstance(data, str) and screen.editor_type is not None and not screen.read_only:
+                handler = handlers.get(data.casefold())
+                if handler:
+                    actions.append(_change_action(f"ТаблицаФормы.Колонки[{quoted(screen.name)}]", handler))
+        return [lookup, *actions] if actions else []
+
+    lines = [
+        lookup,
+        "    ТаблицаФормы.ТолькоПросмотр = Ложь;",
+        "    ТаблицаФормы.ИзменятьСоставСтрок = Истина;",
+        "    ТаблицаФормы.СоздатьКолонки();",
+    ]
+    for col in control.columns:
+        code = f"ТаблицаФормы.Колонки.{col.name}"
+        if col.read_only:
+            lines.append(f"    {code}.ТолькоПросмотр = Истина;")
+        if col.on_change:
+            lines.append(_change_action(code, col.on_change))
+    return lines
+
+
 def module_with_tables(description: Description) -> str:
     """Expand the initializer at the module position declared by its author."""
     tables = [table for page in description.pages for table in _tables(page.controls)]
@@ -87,24 +122,19 @@ def module_with_tables(description: Description) -> str:
         if control.attribute in initialized:
             raise ValueError(f"Declared columns can initialize attribute {control.attribute!r} only once")
         initialized.add(control.attribute)
-        lines.append(f"    {control.attribute} = Новый ТаблицаЗначений;")
-        for col in control.columns:
-            args = [quoted(col.name), _type_description(col.type), quoted(col.title)]
-            lines.append(f"    {control.attribute}.Колонки.Добавить({', '.join(args)});")
+        attribute = control.attribute
         lines.extend([
-            f"    ТаблицаФормы = ЭлементыФормы[{quoted(control.name)}];",
-            "    ТаблицаФормы.ТолькоПросмотр = Ложь;",
-            "    ТаблицаФормы.ИзменятьСоставСтрок = Истина;",
-            "    ТаблицаФормы.СоздатьКолонки();",
+            f'    Если ТипЗнч({attribute}) <> Тип("ТаблицаЗначений") Тогда',
+            f"        {attribute} = Новый ТаблицаЗначений;",
+            "    КонецЕсли;",
         ])
         for col in control.columns:
-            code = f"ТаблицаФормы.Колонки.{col.name}"
-            if col.read_only:
-                lines.append(f"    {code}.ТолькоПросмотр = Истина;")
-            if col.on_change:
-                lines.append(
-                    f'    {code}.ЭлементУправления.УстановитьДействие("ПриИзменении", '
-                    f"Новый Действие({quoted(col.on_change)}));"
-                )
+            args = [quoted(col.name), _type_description(col.type), quoted(col.title)]
+            lines.extend([
+                f"    Если {attribute}.Колонки.Найти({args[0]}) = Неопределено Тогда",
+                f"        {attribute}.Колонки.Добавить({', '.join(args)});",
+                "    КонецЕсли;",
+            ])
+        lines.extend(_screen_settings(control))
     initializer = "\n".join([*lines, "КонецПроцедуры"])
     return re.sub(rf"^{re.escape(_MARKER)}$", lambda _: initializer, description.module, flags=re.MULTILINE)
