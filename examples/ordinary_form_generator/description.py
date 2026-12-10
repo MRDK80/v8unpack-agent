@@ -408,7 +408,7 @@ def _control(
                        group_start=group_start)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
-        if binding.domain is None and kind != "label" and not (kind == "field" and "editorType" in item):
+        if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
             raise ValueError(f"{path}.attribute.type: specify the terminal domain")
         domain = binding.domain or ()
         if binding.segments and "columns" in item:
@@ -424,11 +424,6 @@ def _control(
             raise ValueError(f"{path}.attribute: {kind} requires {DATA_WIDGETS[kind]}")
         if kind == "checkBox" and (len(domain) != 1 or domain[0].kind != "boolean"):
             raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute")
-        if kind == "selectField" and domain and (
-            len(domain) != 1 or not domain[0].reference.startswith("EnumRef.")
-        ):
-            raise ValueError(f"{path}.attribute: selectField requires one enum reference")
-
         editor_type: Domain | None = None
         if "editorType" in item:
             editor_type = parse_domain(item["editorType"], metadata_root, path + ".editorType")

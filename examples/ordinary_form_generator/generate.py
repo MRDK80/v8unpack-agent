@@ -125,6 +125,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 raw = check_box_record(
                     button_style, placement, control.name, element_id, control.title
                 )
+            elif control.kind == "selectField":
+                node["type"] = "SelectField"
+                raw = select_field_record(button_style, placement, control.name, element_id)
             else:
                 node["type"] = "Field"
                 domain = control.editor_type
@@ -134,9 +137,6 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 raw = field_record(
                     button_style, placement, control.name, element_id, wire_pattern(domain)
                 )
-                if control.kind == "selectField":
-                    node["type"] = "SelectField"
-                    raw = select_field_record(raw)
         elif control.kind == "group":
             node["type"] = "Group"
             raw = group_record(
