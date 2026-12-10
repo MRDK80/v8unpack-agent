@@ -77,6 +77,8 @@ InitializeDeclaredTables();
     assert '{"Pattern",\r\n{"S"}' in editor[8:].decode("utf-8-sig")
     assert 'Если ТипЗнч(Rows) <> Тип("ТаблицаЗначений") Тогда\n        Rows = Новый ТаблицаЗначений;' in bsl
     assert 'Если Rows.Колонки.Найти("Key") = Неопределено Тогда' in bsl
+    assert "ТаблицаФормы.ТолькоПросмотр = Ложь;" in bsl
+    assert "ТаблицаФормы.ИзменятьСоставСтрок = Истина;" in bsl
     assert "СоздатьКолонки" not in bsl
     assert 'Колонки["Имя на экране"].ЭлементУправления.УстановитьДействие' in bsl
 
@@ -128,8 +130,17 @@ def test_metadata_providers_resolve_named_members_and_explicit_selectors(
     assert raw[2][1][2:] == (["1"] if system else ["0", "0"])
 
 
+def test_whitespace_caption_survives_as_a_localized_header(tmp_path):
+    desc = _source(tmp_path, [_column(title=" "), _column(name="Empty", title="")])
+    raw, _ = _recovered(generate(desc, tmp_path / "out"))
+    actual = [record[1][1][1][1] for record in raw[1:]]
+    assert actual[0] == ["1", "2", ['"en"', '" "'], ['"ru"', '" "']]
+    assert actual[1] == ["1", "0"]
+
+
 @pytest.mark.parametrize(("columns", "error"), [
     ([_column(width=True)], r"width: expected"),
+    ([_column(title="\0")], r"title: expected a string without NUL"),
     ([_column(width=-1)], r"width: expected"),
     ([_column(pixelWidth=float("inf"))], r"pixelWidth: expected"),
     ([_column(data={"uuid": _MEMBER})], r"data: expected an identifier"),

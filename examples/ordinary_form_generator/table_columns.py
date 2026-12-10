@@ -78,24 +78,22 @@ def _change_action(column: str, handler: str) -> str:
 
 
 def _screen_settings(control: Control) -> list[str]:
-    lookup = f"    ТаблицаФормы = ЭлементыФормы[{quoted(control.name)}];"
+    lines = [
+        f"    ТаблицаФормы = ЭлементыФормы[{quoted(control.name)}];",
+        "    ТаблицаФормы.ТолькоПросмотр = Ложь;",
+        "    ТаблицаФормы.ИзменятьСоставСтрок = Истина;",
+    ]
     if control.static_columns is not None:
         handlers = {col.name.casefold(): col.on_change for col in control.columns if col.on_change}
-        actions = []
         for screen in control.static_columns:
             data = screen.selectors[0]
             if isinstance(data, str) and screen.editor_type is not None and not screen.read_only:
                 handler = handlers.get(data.casefold())
                 if handler:
-                    actions.append(_change_action(f"ТаблицаФормы.Колонки[{quoted(screen.name)}]", handler))
-        return [lookup, *actions] if actions else []
+                    lines.append(_change_action(f"ТаблицаФормы.Колонки[{quoted(screen.name)}]", handler))
+        return lines
 
-    lines = [
-        lookup,
-        "    ТаблицаФормы.ТолькоПросмотр = Ложь;",
-        "    ТаблицаФормы.ИзменятьСоставСтрок = Истина;",
-        "    ТаблицаФормы.СоздатьКолонки();",
-    ]
+    lines.append("    ТаблицаФормы.СоздатьКолонки();")
     for col in control.columns:
         code = f"ТаблицаФормы.Колонки.{col.name}"
         if col.read_only:

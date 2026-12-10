@@ -371,7 +371,9 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
         if any(ord(symbol) < 32 for symbol in name) or name.casefold() in seen:
             raise ValueError(f"{loc}.name: expected a unique single-line column name")
         seen.add(name.casefold())
-        title = _caption(item["title"], loc + ".title")
+        title = item["title"]
+        if not isinstance(title, str) or "\0" in title:
+            raise ValueError(f"{loc}.title: expected a string without NUL")
         width, pixels = _screen_width(item, loc)
         flags = {key: item.get(key, default) for key, default in _SCREEN_FLAGS.items()}
         for key, flag in flags.items():
