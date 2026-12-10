@@ -3,7 +3,7 @@
 from examples.ordinary_form_hello.create_from_scratch import picture, quoted
 
 _CHANGE = 2147483647
-_CODES = {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3}
+_CODES = {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3, "onOpen": 5}
 SUPPORTED_EVENTS = {
     "button": frozenset({"onClick"}),
     "field": frozenset(_CODES),

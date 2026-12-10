@@ -52,6 +52,7 @@ class Control:
     pages: tuple["Page", ...] = ()
     anchors: tuple[Anchor, ...] = ()
     editor_type: Domain | None = None
+    open_button: bool | None = None
     columns: tuple[Column, ...] = ()
     events: tuple[tuple[str, str], ...] = ()
     binding: Binding | None = None
@@ -384,7 +385,7 @@ def _control(
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
-        optional.add("editorType")
+        optional.update({"editorType", "openButton"})
     if kind == "table":
         optional.add("columns")
     if kind == "label" or kind in DATA_WIDGETS:
@@ -457,6 +458,9 @@ def _control(
             editor_type = parse_domain(item["editorType"], metadata_root, path + ".editorType")
             if editor_type and editor_type[0].kind == "valueTable":
                 raise ValueError(f"{path}.editorType: expected a scalar type")
+        open_button = item.get("openButton")
+        if "openButton" in item and type(open_button) is not bool:
+            raise ValueError(f"{path}.openButton: expected a boolean")
         title = _text(item["title"], path + ".title") if kind in {"checkBox", "label"} else ""
         columns = (
             _columns(item["columns"], handlers, path + ".columns", metadata_root)
@@ -466,7 +470,7 @@ def _control(
         events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
-            editor_type=editor_type, columns=columns, events=events,
+            editor_type=editor_type, open_button=open_button, columns=columns, events=events,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None

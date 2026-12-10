@@ -98,7 +98,7 @@ def input_field_style(style):
     ]
 
 
-def field_record(style, placement, name, element_id, pattern):
+def field_record(style, placement, name, element_id, pattern, *, open_button=None):
     """Build the input-field record with the declared value pattern."""
     style = input_field_style(style)
     undefined = ['"U"']
@@ -112,6 +112,8 @@ def field_record(style, placement, name, element_id, pattern):
         style[14:18] = [*(qualifiers or [15, 0, 0]), 2]
     if len(pattern) == 2 and pattern[1][0] == '"D"':
         style[4], style[7], style[22] = "0", "1", "2"
+    if open_button is not None:
+        style[10] = str(int(open_button))
     text_format = [
         "1",
         [
