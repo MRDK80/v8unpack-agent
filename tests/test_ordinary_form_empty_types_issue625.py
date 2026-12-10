@@ -52,7 +52,7 @@ def test_empty_and_typed_attributes_keep_independent_editor_domains(tmp_path):
 @pytest.mark.parametrize(("kind", "type_spec", "error"), [
     ("table", [], "no ordinary table provider"),
     ("checkBox", [], "requires a boolean attribute"),
-    ("selectField", "boolean", "requires one enum reference"),
+    ("selectField", "valueTable", "valueTable requires a table control"),
 ])
 def test_control_with_incompatible_domain_fails_before_build(tmp_path, kind, type_spec, error):
     options = {"title": "Check"} if kind == "checkBox" else {}

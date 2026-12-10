@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from examples.ordinary_form_hello.contract_containers import localized
+from examples.ordinary_form_hello.contract_field import input_field_style
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
 from .description import Control
@@ -92,10 +93,15 @@ def check_box_record(style, placement, name, element_id, title):
     ]
 
 
-def select_field_record(field):
-    """Use the field's presentation style in the selection-control record."""
-    style = field[2][2][0]
-    style[6], style[7], style[8], style[10], style[24] = 1, 0, 0, 0, 1
-    field[0] = "64483e7f-3833-48e2-8c75-2c31aac49f6e"
-    field[2] = [2, style, [0]]
-    return field
+def select_field_record(style, placement, name, element_id):
+    """Build the selection control independently of the bound value pattern."""
+    presentation = input_field_style(style)
+    presentation[6], presentation[14], presentation[24] = 1, 255, 1
+    return [
+        "64483e7f-3833-48e2-8c75-2c31aac49f6e",
+        element_id,
+        [2, presentation, [0]],
+        placement,
+        [14, quoted(name), 4294967295, 0, 0, 0],
+        [0],
+    ]

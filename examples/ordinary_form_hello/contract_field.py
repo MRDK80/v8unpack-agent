@@ -42,15 +42,15 @@ def _add_string_field(elements, page, element_id, prop_id, prop_name, top):
     }
 
 
-def field_record(style, placement, name, element_id, pattern):
-    """Build the input-field record with the declared value pattern."""
+def input_field_style(style):
+    """Build the common neutral presentation record for ordinary field editors."""
     # Foundation of the widget's version-16 appearance record.
     appearance = deepcopy(style)
     appearance[16] = "0"
     appearance[11] = ["3", "1", ["-18"], "0", "0", "0"]
     picture = ["4", "0", ["0"], '""', "-1", "-1", "1", "0", '""']
     undefined = ['"U"']
-    style = [
+    return [
         appearance,
         "30",
         "0",
@@ -96,6 +96,12 @@ def field_record(style, placement, name, element_id, pattern):
         "16777215",
         "2",
     ]
+
+
+def field_record(style, placement, name, element_id, pattern):
+    """Build the input-field record with the declared value pattern."""
+    style = input_field_style(style)
+    undefined = ['"U"']
     if any(atom[0] == '"#"' for atom in pattern[1:]):
         style[7], style[8], style[10], style[17] = "1", str(int(len(pattern) > 2)), "1", "4"
         if len(pattern) > 2:
