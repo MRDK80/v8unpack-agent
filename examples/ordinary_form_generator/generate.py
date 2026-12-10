@@ -35,6 +35,7 @@ from .layout_records import (
 from .page_keys import page_key, recover_page_keys
 from .table_columns import module_with_tables
 from .type_patterns import MetadataRoot, wire_pattern
+from .widgets import WIDGETS, widget_record
 
 
 def _read(path: Path):
@@ -108,6 +109,11 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     if binding.root is not None:
                         entry["prop"] = binding.root
                     bindings.append((element_id, binding))
+                if control.kind in WIDGETS:
+                    node["type"] = control.kind[0].upper() + control.kind[1:]
+                    raw = widget_record(control, element_id, placement, _caption_record(control.title))
+                elif control.binding is not None:
+                    binding = control.binding
                     if control.kind == "table":
                         node["type"] = "Table"
                         tables[control.name.casefold()] = element_id
