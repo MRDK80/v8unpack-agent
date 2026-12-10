@@ -2,13 +2,14 @@
 
 import json
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .bindings import Binding, BindingResolver
 from .events import SUPPORTED_EVENTS
 from .generated_types import MetadataExport
+from .platform_actions import standard_action
 from .spreadsheet import read_document
 from .table_providers import table_provider
 from .type_patterns import Domain, MetadataRoot, owner_domain, parse_domain
@@ -19,7 +20,7 @@ from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
 class Command:
     name: str
     title: str
-    handler: str
+    action: str | list
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,17 @@ class Control:
     page_size: tuple[int, int] | None = None
     document: list | None = None
     sheet_controls: tuple["SheetControl", ...] = ()
+    standard_action: list | None = None
+    auto_fill: bool = False
+    action_source: int | str = 0
+
+
+def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
+    for control in controls:
+        yield control
+        for page in control.pages:
+            yield from walk_controls(page.controls)
+        yield from walk_controls(child.control for child in control.sheet_controls)
 
 
 @dataclass(frozen=True)
@@ -188,16 +200,28 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
     commands = []
     for index, item in enumerate(_array(value, path)):
         location = f"{path}[{index}]"
-        item = _object(item, {"name", "title", "handler"}, location)
+        item = _object(item, {"name", "title"}, location, optional=frozenset({"handler", "standardAction"}))
         name = _name(item["name"], location + ".name", seen)
-        title = _text(item["title"], location + ".title")
-        handler = _name(item["handler"], location + ".handler")
-        if handler.casefold() not in handlers:
-            raise ValueError(f"{location}.handler: procedure {handler!r} missing from BSL module")
-        commands.append(Command(name, title, handler))
-    if not commands:
-        raise ValueError(f"{path}: at least one command is required")
+        title = _caption(item["title"], location + ".title")
+        if ("handler" in item) == ("standardAction" in item):
+            raise ValueError(f"{location}: specify exactly one of handler and standardAction")
+        if "handler" in item:
+            action = _name(item["handler"], location + ".handler")
+            if action.casefold() not in handlers:
+                raise ValueError(f"{location}.handler: procedure {action!r} missing from BSL module")
+            commands.append(Command(name, title, action))
+        else:
+            commands.append(Command(name, title, standard_action(item["standardAction"], location + ".standardAction")))
     return tuple(commands)
+
+
+def _action_source(value, path: str) -> int | str:
+    if value == "form":
+        return 0
+    if value is None:
+        return 4294967295
+    source = _object(value, {"control"}, path)
+    return _name(source["control"], path + ".control")
 
 
 def _pages(
@@ -373,6 +397,10 @@ def _control(
         optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
         optional.add("title")
+    if kind == "button":
+        optional.add("standardAction")
+    if kind == "commandPanel":
+        optional.update({"autoFill", "actionSource"})
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
     required = {"kind", "name"} | _CONTROL_KEYS[kind]
@@ -454,7 +482,12 @@ def _control(
     if kind in WIDGETS:
         title = _caption(item.get("title", ""), path + ".title")
         events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
-        return Control(name, kind, rect, title=title, anchors=anchors, events=events)
+        action = None
+        if "standardAction" in item:
+            if any(event == "onClick" for event, _ in events):
+                raise ValueError(f"{path}: standardAction conflicts with events.onClick")
+            action = standard_action(item["standardAction"], path + ".standardAction")
+        return Control(name, kind, rect, title=title, anchors=anchors, events=events, standard_action=action)
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")
@@ -462,8 +495,12 @@ def _control(
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
         return Control(name, kind, rect, pages=pages, anchors=anchors)
-    commands = () if in_sheet and item["commands"] == [] else _commands(item["commands"], handlers, path + ".commands")
-    return Control(name, kind, rect, commands=commands, anchors=anchors)
+    commands = _commands(item["commands"], handlers, path + ".commands")
+    auto_fill = item.get("autoFill", False)
+    if type(auto_fill) is not bool:
+        raise ValueError(f"{path}.autoFill: expected a boolean")
+    source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
+    return Control(name, kind, rect, commands=commands, anchors=anchors, auto_fill=auto_fill, action_source=source)
 
 
 def load_description(source: Path, metadata_root: MetadataRoot = None) -> Description:
@@ -521,4 +558,13 @@ def load_description(source: Path, metadata_root: MetadataRoot = None) -> Descri
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
     resolver = BindingResolver(attributes, export, document["pages"])
     pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export, source.parent)
+    controls = {control.name.casefold(): control for control in walk_controls(
+        control for page in pages for control in page.controls
+    )}
+    for control in controls.values():
+        action_source = control.action_source
+        if isinstance(action_source, str):
+            target = controls.get(action_source.casefold())
+            if target is None or target.kind not in {"table", "fieldHtml"}:
+                raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute)

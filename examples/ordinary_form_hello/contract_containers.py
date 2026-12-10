@@ -5,6 +5,8 @@ from uuid import uuid4
 
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
+STANDARD_ACTION_ID = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
+
 
 def position(left, top, right, bottom):
     """Fixed rectangle with no links to other controls."""
@@ -46,32 +48,27 @@ def command_bar(style, element_id):
     )
 
 
-def command_bar_record(style, placement, name, element_id, commands):
+def command_bar_record(style, placement, name, element_id, commands, *, auto_fill=False, action_source=0):
     """Make actions and menu entries in declaration order, linked by UUID."""
     bar_id = str(uuid4())
     menu_type = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
     actions = []
     items = []
-    for item_id, (item_name, title, procedure) in enumerate(commands, start=1):
+    for item_id, (item_name, title, action) in enumerate(commands, start=1):
         command_id = str(uuid4())
-        handler = quoted(procedure)
-        caption = localized(title)
-        picture = [4, 0, [0], '""', -1, -1, 1, 0, '""']
-        presentation = [1, handler, caption, caption, caption, picture, [0, 0, 0]]
-        actions.append(
-            [
-                7,
-                command_id,
-                1,
-                "e1692cc2-605b-4535-84dd-28440238746c",
-                [3, handler, presentation],
-                0,
-                0,
-            ]
-        )
+        caption = localized(title) if title else [1, 0]
+        if isinstance(action, str):
+            handler = quoted(action)
+            picture = [4, 0, [0], '""', -1, -1, 1, 0, '""']
+            presentation = [1, handler, caption, caption, caption, picture, [0, 0, 0]]
+            definition = [7, command_id, 1, "e1692cc2-605b-4535-84dd-28440238746c",
+                          [3, handler, presentation], 0, 0]
+        else:
+            definition = [6, command_id, 1, STANDARD_ACTION_ID, action, 0]
+        actions.append(definition)
         item = [8, quoted(item_name), 0, 1, caption, 1, bar_id, item_id, "1e2", 0, 0, 1, 0, 1, 0, 0]
         items.extend([command_id, item])
-    menu = [5, menu_type, 4, 0, len(actions), *items, [-1, 0, [0]]]
+    menu = [5, menu_type, 4, 0, len(actions), *items, [0 if auto_fill else -1, 0, [0]]]
     commands = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, 1, menu]
     # The style and placement match a horizontal bar with custom actions.
     style = deepcopy(style)
@@ -81,15 +78,15 @@ def command_bar_record(style, placement, name, element_id, commands):
         style,
         9,
         2,
-        0,
+        int(auto_fill),
         2,
         0,
         1,
         commands,
         menu_type,
         4,
-        "99f41f27-42ec-4568-b813-3c76fe526d07",
-        1,
+        "9d0a2e40-b978-11d4-84b6-008048da06df" if auto_fill else "99f41f27-42ec-4568-b813-3c76fe526d07",
+        0 if auto_fill else 1,
         0,
         0,
     ]
@@ -98,7 +95,7 @@ def command_bar_record(style, placement, name, element_id, commands):
         element_id,
         [2, properties],
         placement,
-        [14, quoted(name), 0, 0, 0, 0],
+        [14, quoted(name), action_source, 0, 0, 0],
         [0],
     ]
 

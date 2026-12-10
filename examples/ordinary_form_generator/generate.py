@@ -3,7 +3,6 @@
 import json
 from argparse import ArgumentParser
 from copy import deepcopy
-from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -14,6 +13,7 @@ from v8unpack.MetaDataObject.Form.FormElements27.FormElements27 import (  # type
 from v8unpack.v8unpack import build, extract  # type: ignore[import-untyped]
 
 from examples.ordinary_form_hello.contract_containers import (
+    STANDARD_ACTION_ID,
     command_bar_record,
     localized,
     position,
@@ -27,7 +27,7 @@ from examples.ordinary_form_hello.create_from_scratch import (
 )
 
 from .bindings import Binding
-from .description import Control, Description, Page, load_description
+from .description import Control, Description, Page, load_description, walk_controls
 from .events import set_events
 from .layout_records import (
     attach_edges,
@@ -71,7 +71,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             {"name": name, "id": prop_id, "raw": [[prop_id], 0, 0, 1, quoted(name), pattern]}
         )
 
-    identifiers = count(2)
+    controls = walk_controls(control for page in description.pages for control in page.controls)
+    identifiers = {control.name.casefold(): str(index) for index, control in enumerate(controls, start=2)}
     bindings: list[tuple[str, Binding]] = []
     tables: dict[str, str] = {}
 
@@ -95,7 +96,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 for item in control.sheet_controls:
                     child = item.control
                     child_records: dict = {}
-                    child_id = str(next(identifiers))
+                    child_id = identifiers[child.name.casefold()]
                     child_node = make_control(child, child_id, item.placement(), "", "", child.name, child_records)
                     child_data = child_records[child.name]
                     if child.kind == "panel":
@@ -149,9 +150,13 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             )
         elif control.kind == "commandPanel":
             node["type"] = "CommandPanel"
-            commands = [(cmd.name, cmd.title, cmd.handler) for cmd in control.commands]
+            commands = [(cmd.name, cmd.title, cmd.action) for cmd in control.commands]
+            source = control.action_source
+            if isinstance(source, str):
+                source = int(identifiers[source.casefold()])
             raw = command_bar_record(
-                root_panel[1][1][0], placement, control.name, element_id, commands
+                root_panel[1][1][0], placement, control.name, element_id, commands,
+                auto_fill=control.auto_fill, action_source=source,
             )
         else:
             node["type"] = "Panel"
@@ -175,6 +180,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             )
         if control.events:
             set_events(raw, control.kind, control.events)
+        if control.standard_action is not None:
+            raw[2][2] = [1, [0, STANDARD_ACTION_ID, control.standard_action]]
         entry["raw"] = raw
         records[key] = entry
         return node
@@ -206,7 +213,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             records[path] = record
             for control in page.controls:
                 key = f"{path}/{control.name}"
-                element_id = str(next(identifiers))
+                element_id = identifiers[control.name.casefold()]
                 assert control.rect is not None
                 placement = position(*control.rect)
                 placement[-5] = index
