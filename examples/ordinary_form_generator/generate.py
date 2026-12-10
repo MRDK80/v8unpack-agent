@@ -6,7 +6,11 @@ from copy import deepcopy
 from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
+from v8unpack.MetaDataObject.Form.FormElements27.FormElements27 import (  # type: ignore[import-untyped]
+    FormElements27,
+)
 from v8unpack.v8unpack import build, extract  # type: ignore[import-untyped]
 
 from examples.ordinary_form_hello.contract_containers import (
@@ -71,6 +75,110 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
     bindings: list[tuple[str, Binding]] = []
     tables: dict[str, str] = {}
 
+    def make_control(control: Control, element_id: str, placement: list, page: str,
+                     page_path: str, key: str, records: dict) -> dict:
+        node: dict = {"name": control.name, "page": page}
+        entry: dict = {"id": element_id, "ver": 27, "page": page_path}
+
+        if control.binding is not None:
+            binding = control.binding
+            if binding.root is not None:
+                entry["prop"] = binding.root
+            bindings.append((element_id, binding))
+        if control.kind in WIDGETS:
+            node["type"] = control.kind[0].upper() + control.kind[1:]
+            raw = widget_record(control, element_id, placement, _caption_record(control.title))
+            if control.document is not None:
+                raw[2][11] = control.document
+            if control.sheet_controls:
+                children = []
+                for item in control.sheet_controls:
+                    child = item.control
+                    child_records: dict = {}
+                    child_id = str(next(identifiers))
+                    child_node = make_control(child, child_id, item.placement(), "", "", child.name, child_records)
+                    child_data = child_records[child.name]
+                    if child.kind == "panel":
+                        # Saby stores TableField children inline, even when the child is a panel.
+                        # Use its panel encoder to pack the child's own pages and ordinary controls.
+                        form_context = SimpleNamespace(props=elements["props"], elements_data=child_records,
+                                                       options={"auto_include": False})
+                        encoder = FormElements27(form_context)
+                        encoder.create_prop_index_by_name()
+                        encoder.Panel.encode(encoder, "", child_node, child_data)
+                    children.append(child_data["raw"])
+                raw[-1] = [len(children), *children]
+        elif control.binding is not None:
+            binding = control.binding
+            if control.kind == "table":
+                node["type"] = "Table"
+                tables[control.name.casefold()] = element_id
+                assert binding.domain is not None
+                raw = table_record(placement, control.name, element_id, binding.domain)
+            elif control.kind == "label":
+                node["type"] = "Label"
+                raw = label_record(
+                    button_style, placement, control.name, element_id, localized(control.title)
+                )
+            elif control.kind == "checkBox":
+                node["type"] = "CheckBox"
+                raw = check_box_record(
+                    button_style, placement, control.name, element_id, control.title
+                )
+            else:
+                node["type"] = "Field"
+                domain = control.editor_type
+                if domain is None:
+                    domain = binding.domain
+                assert domain is not None
+                raw = field_record(
+                    button_style, placement, control.name, element_id, wire_pattern(domain)
+                )
+                if control.kind == "selectField":
+                    node["type"] = "SelectField"
+                    raw = select_field_record(raw)
+        elif control.kind == "group":
+            node["type"] = "Group"
+            raw = group_record(
+                button_style, placement, control.name, element_id, control.title
+            )
+        elif control.kind == "label":
+            node["type"] = "Label"
+            raw = label_record(
+                button_style, placement, control.name, element_id, localized(control.title)
+            )
+        elif control.kind == "commandPanel":
+            node["type"] = "CommandPanel"
+            commands = [(cmd.name, cmd.title, cmd.handler) for cmd in control.commands]
+            raw = command_bar_record(
+                root_panel[1][1][0], placement, control.name, element_id, commands
+            )
+        else:
+            node["type"] = "Panel"
+            panel = deepcopy(root_panel[1])
+            raw = [
+                root_panel[0],
+                element_id,
+                panel,
+                placement,
+                [14, quoted(control.name), 4294967295, 0, 0, 0],
+                ["Дочерние элементы отдельно"],
+            ]
+            if control.page_size is not None:
+                panel_width, panel_height = control.page_size
+            else:
+                assert control.rect is not None
+                left, top, right, bottom = control.rect
+                panel_width, panel_height = right - left, bottom - top
+            node["child"] = make_pages(
+                f"{key}/", control.pages, panel_width, panel_height, panel[1], raw[-1], records
+            )
+        if control.events:
+            set_events(raw, control.kind, control.events)
+        entry["raw"] = raw
+        records[key] = entry
+        return node
+
     def make_pages(
         parent: str,
         pages: tuple[Page, ...],
@@ -78,8 +186,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         panel_height: int,
         panel_style: list,
         child_record: list,
+        records: dict,
     ) -> list[dict]:
-        data[parent + "-pages-"] = [page_key(page.name, i) for i, page in enumerate(pages)]
+        records[parent + "-pages-"] = [page_key(page.name, i) for i, page in enumerate(pages)]
         nodes = []
         children: list[tuple[Control, str, list]] = []
         for index, page in enumerate(pages):
@@ -94,89 +203,15 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 [2, panel_width, 1, 1, 3, 0, 0, 0, 0],
                 [2, panel_height, 0, 1, 4, 0, 0, 0, 0],
             ]
-            data[path] = record
+            records[path] = record
             for control in page.controls:
                 key = f"{path}/{control.name}"
                 element_id = str(next(identifiers))
+                assert control.rect is not None
                 placement = position(*control.rect)
                 placement[-5] = index
                 children.append((control, element_id, placement))
-                node: dict = {"name": control.name, "page": key_name}
-                entry: dict = {"id": element_id, "ver": 27, "page": path}
-
-                if control.binding is not None:
-                    binding = control.binding
-                    if binding.root is not None:
-                        entry["prop"] = binding.root
-                    bindings.append((element_id, binding))
-                if control.kind in WIDGETS:
-                    node["type"] = control.kind[0].upper() + control.kind[1:]
-                    raw = widget_record(control, element_id, placement, _caption_record(control.title))
-                elif control.binding is not None:
-                    binding = control.binding
-                    if control.kind == "table":
-                        node["type"] = "Table"
-                        tables[control.name.casefold()] = element_id
-                        assert binding.domain is not None
-                        raw = table_record(placement, control.name, element_id, binding.domain)
-                    elif control.kind == "label":
-                        node["type"] = "Label"
-                        raw = label_record(
-                            button_style, placement, control.name, element_id, localized(control.title)
-                        )
-                    elif control.kind == "checkBox":
-                        node["type"] = "CheckBox"
-                        raw = check_box_record(
-                            button_style, placement, control.name, element_id, control.title
-                        )
-                    else:
-                        node["type"] = "Field"
-                        domain = control.editor_type
-                        if domain is None:
-                            domain = binding.domain
-                        assert domain is not None
-                        raw = field_record(
-                            button_style, placement, control.name, element_id, wire_pattern(domain)
-                        )
-                        if control.kind == "selectField":
-                            node["type"] = "SelectField"
-                            raw = select_field_record(raw)
-                elif control.kind == "group":
-                    node["type"] = "Group"
-                    raw = group_record(
-                        button_style, placement, control.name, element_id, control.title
-                    )
-                elif control.kind == "label":
-                    node["type"] = "Label"
-                    raw = label_record(
-                        button_style, placement, control.name, element_id, localized(control.title)
-                    )
-                elif control.kind == "commandPanel":
-                    node["type"] = "CommandPanel"
-                    commands = [(cmd.name, cmd.title, cmd.handler) for cmd in control.commands]
-                    raw = command_bar_record(
-                        root_panel[1][1][0], placement, control.name, element_id, commands
-                    )
-                else:
-                    node["type"] = "Panel"
-                    panel = deepcopy(root_panel[1])
-                    raw = [
-                        root_panel[0],
-                        element_id,
-                        panel,
-                        placement,
-                        [14, quoted(control.name), 4294967295, 0, 0, 0],
-                        ["Дочерние элементы отдельно"],
-                    ]
-                    left, top, right, bottom = control.rect
-                    node["child"] = make_pages(
-                        f"{key}/", control.pages, right - left, bottom - top, panel[1], raw[-1]
-                    )
-                if control.events:
-                    set_events(raw, control.kind, control.events)
-                entry["raw"] = raw
-                data[key] = entry
-                nodes.append(node)
+                nodes.append(make_control(control, element_id, placement, key_name, path, key, records))
         if len(pages) > 1:
             panel_style[9] = 1
             panel_style[8][1] = 0
@@ -186,7 +221,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         attach_edges(panel_style, children)
         return nodes
 
-    elements["tree"] = make_pages("", description.pages, width, height, root_panel[1][1], root_panel[2])
+    elements["tree"] = make_pages("", description.pages, width, height, root_panel[1][1], root_panel[2], data)
     elements["data"] = data
     if description.main_attribute is None:
         layout[2][0] = [-1]

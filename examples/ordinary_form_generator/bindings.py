@@ -172,14 +172,19 @@ class BindingResolver:
         for i, page in enumerate(pages):
             if not isinstance(page, dict) or not isinstance(page.get("controls"), list):
                 continue
-            for j, control in enumerate(page["controls"]):
-                if not isinstance(control, dict):
-                    continue
-                location = f"{path}[{i}].controls[{j}]"
-                if control.get("kind") == "table" and isinstance(control.get("name"), str):
-                    self.tables[control["name"].casefold()] = (control.get("attribute"), location + ".attribute")
-                if control.get("kind") == "panel":
-                    self._index_tables(control.get("pages"), location + ".pages")
+            self._index_controls(page["controls"], f"{path}[{i}].controls")
+
+    def _index_controls(self, controls: list, path: str):
+        for j, control in enumerate(controls):
+            if not isinstance(control, dict):
+                continue
+            location = f"{path}[{j}]"
+            if control.get("kind") == "table" and isinstance(control.get("name"), str):
+                self.tables[control["name"].casefold()] = (control.get("attribute"), location + ".attribute")
+            if control.get("kind") == "panel":
+                self._index_tables(control.get("pages"), location + ".pages")
+            if control.get("kind") == "tableField" and isinstance(control.get("controls"), list):
+                self._index_controls(control["controls"], location + ".controls")
 
     def resolve(self, value, path: str) -> Binding:
         return self._resolve(value, path, set())

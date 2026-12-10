@@ -3,12 +3,13 @@
 import json
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .bindings import Binding, BindingResolver
 from .events import SUPPORTED_EVENTS
 from .generated_types import MetadataExport
+from .spreadsheet import read_document
 from .table_providers import table_provider
 from .type_patterns import Domain, MetadataRoot, owner_domain, parse_domain
 from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
@@ -43,7 +44,7 @@ class Column:
 class Control:
     name: str
     kind: str
-    rect: tuple[int, int, int, int]
+    rect: tuple[int, int, int, int] | None
     attribute: str = ""
     title: str = ""
     commands: tuple[Command, ...] = ()
@@ -60,6 +61,22 @@ class Control:
     step: int = 1
     page_step: int = 10
     orientation: str = "auto"
+    page_size: tuple[int, int] | None = None
+    document: list | None = None
+    sheet_controls: tuple["SheetControl", ...] = ()
+
+
+@dataclass(frozen=True)
+class SheetControl:
+    control: Control
+    start: tuple[int, ...]
+    end: tuple[int, ...]
+    embedded: bool
+    visible: bool
+    parameters: tuple[int, ...]
+
+    def placement(self) -> list:
+        return [3, *self.start, *self.end, int(self.embedded), int(self.visible), *self.parameters]
 
 
 @dataclass(frozen=True)
@@ -190,6 +207,8 @@ def _pages(
     control_names: set[str],
     path: str,
     metadata_root: MetadataExport | None,
+    source_dir: Path,
+    *, in_sheet: bool = False,
 ) -> tuple[Page, ...]:
     seen: set[str] = set()
     pages = []
@@ -200,7 +219,8 @@ def _pages(
         title = _caption(page["title"], location + ".title")
         controls = tuple(
             _control(
-                item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root
+                item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root, source_dir,
+                in_sheet=in_sheet,
             )
             for i, item in enumerate(_array(page["controls"], location + ".controls"))
         )
@@ -288,6 +308,39 @@ def _events(value, kind: str, handlers: set[str], path: str) -> tuple[tuple[str,
     return tuple(result)
 
 
+def _sheet_control(value, resolver, handlers, names, path, metadata_root, source_dir, index) -> SheetControl:
+    if not isinstance(value, dict) or "placement" not in value:
+        raise ValueError(f"{path}: expected a control with a spreadsheet placement")
+    item = value.copy()
+    if "rect" in item or "anchors" in item:
+        raise ValueError(f"{path}: document controls use placement instead of rect and anchors")
+    place = _object(item.pop("placement"), {"start", "end"}, path + ".placement",
+                    optional=frozenset({"embeddedInCell", "visible", "parameters"}))
+
+    def integers(key, default=None):
+        numbers = place.get(key, default)
+        if not isinstance(numbers, list) or len(numbers) != 4 or any(type(n) is not int for n in numbers):
+            raise ValueError(f"{path}.placement.{key}: expected four integers")
+        return tuple(numbers)
+
+    start, end = integers("start"), integers("end")
+    if min(*start[:2], *end[:2]) < 0:
+        raise ValueError(f"{path}.placement: cell row and column must be nonnegative")
+    embedded, visible = place.get("embeddedInCell", False), place.get("visible", True)
+    if type(embedded) is not bool or type(visible) is not bool:
+        raise ValueError(f"{path}.placement: expected boolean embeddedInCell and visible")
+    params = integers("parameters", [1, 0, 0, index + 1])
+    size = None
+    if item.get("kind") == "panel" or (item.get("kind") == "tableField" and "pageSize" in item):
+        width, height = _coordinates(item.pop("pageSize", None), 2, path + ".pageSize")
+        size = (width, height)
+    control = _control(item, resolver, handlers, names, path, metadata_root, source_dir,
+                       in_sheet=True, cell_placement=True)
+    if size is not None:
+        control = replace(control, page_size=size)
+    return SheetControl(control, start, end, embedded, visible, params)
+
+
 def _control(
     value,
     resolver: BindingResolver,
@@ -295,13 +348,17 @@ def _control(
     names: set[str],
     path: str,
     metadata_root: MetadataExport | None,
+    source_dir: Path,
+    *, in_sheet: bool = False, cell_placement: bool = False,
 ) -> Control:
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
         raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
-    optional = {"anchors"}
+    optional = set() if cell_placement else {"anchors"}
     if kind in SUPPORTED_EVENTS:
         optional.add("events")
+    if kind == "tableField":
+        optional.update({"document", "controls"})
     if kind == "field":
         optional.add("editorType")
     if kind == "table":
@@ -318,15 +375,17 @@ def _control(
         optional.add("title")
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
-    item = _object(
-        value, {"kind", "name", "rect"} | _CONTROL_KEYS[kind], path, optional=frozenset(optional)
-    )
+    required = {"kind", "name"} | _CONTROL_KEYS[kind]
+    if not cell_placement:
+        required.add("rect")
+    item = _object(value, required, path, optional=frozenset(optional))
     name = _name(item["name"], path + ".name", names)
-    left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
-    if left >= right or top >= bottom:
-        raise ValueError(f"{path}.rect: right and bottom must exceed left and top")
-    rect = (left, top, right, bottom)
-    anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
+    rect = None
+    anchors: tuple[Anchor, ...] = ()
+    if not cell_placement:
+        left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
+        rect = (left, top, right, bottom)
+        anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
     if kind in {"indicator", "trackBar"}:
         minimum, maximum = item.get("minimum", 0), item.get("maximum", 100)
         step, page_step = item.get("step", 1), item.get("pageStep", 10)
@@ -386,6 +445,12 @@ def _control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, columns=columns, events=events,
         )
+    if kind == "tableField":
+        document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
+        children = tuple(_sheet_control(child, resolver, handlers, names, f"{path}.controls[{i}]",
+                                        metadata_root, source_dir, i)
+                         for i, child in enumerate(_array(item.get("controls", []), path + ".controls")))
+        return Control(name, kind, rect, anchors=anchors, document=document, sheet_controls=children)
     if kind == "separator":
         orientation = item.get("orientation", "auto")
         if not isinstance(orientation, str) or orientation not in SEPARATOR_ORIENTATION:
@@ -396,12 +461,13 @@ def _control(
         events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
         return Control(name, kind, rect, title=title, anchors=anchors, events=events)
     if kind in {"label", "group"}:
-        title = _text(item["title"], path + ".title")
+        caption = _caption if kind == "group" and in_sheet else _text
+        title = caption(item["title"], path + ".title")
         return Control(name, kind, rect, title=title, anchors=anchors)
     if kind == "panel":
-        pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root)
+        pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
         return Control(name, kind, rect, pages=pages, anchors=anchors)
-    commands = _commands(item["commands"], handlers, path + ".commands")
+    commands = () if in_sheet and item["commands"] == [] else _commands(item["commands"], handlers, path + ".commands")
     return Control(name, kind, rect, commands=commands, anchors=anchors)
 
 
@@ -459,5 +525,5 @@ def load_description(source: Path, metadata_root: MetadataRoot = None) -> Descri
         )
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
     resolver = BindingResolver(attributes, export, document["pages"])
-    pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export)
+    pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export, source.parent)
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute)
