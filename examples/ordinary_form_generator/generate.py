@@ -136,7 +136,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     domain = binding.domain
                 assert domain is not None
                 raw = field_record(
-                    button_style, placement, control.name, element_id, wire_pattern(domain)
+                    button_style, placement, control.name, element_id, wire_pattern(domain),
+                    open_button=control.open_button,
                 )
         elif control.kind == "group":
             node["type"] = "Group"
