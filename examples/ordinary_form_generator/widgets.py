@@ -37,6 +37,10 @@ def _empty_objects() -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def empty_spreadsheet() -> list:
+    return deepcopy(_empty_objects()["spreadsheet"][0])
+
+
 def radio_option(value, export, path: str) -> list:
     if isinstance(value, bool):
         return ['"B"', int(value)]
@@ -81,11 +85,14 @@ def widget_record(control, element_id, placement, caption):
     elif kind == "pivotChart":
         config = deepcopy(_empty_objects()["pivotChart"][0])
     elif kind == "tableField":
-        document = deepcopy(_empty_objects()["spreadsheet"][0])
-        left, top, right, bottom = control.rect
+        document = empty_spreadsheet()
+        width, height = control.page_size or (0, 0)
+        if control.rect is not None:
+            left, top, right, bottom = control.rect
+            width, height = right - left, bottom - top
         printing = [1, 0, 0, 100, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     1, '""', 0, 1, [3, 0, 0, 0, 0, no_id], 0]
-        config = [13, 0, 24, right-left, bottom-top, 5, 5, 1, 1, background, border, document, 0, 1,
+        config = [13, 0, 24, width, height, 5, 5, 1, 1, background, border, document, 0, 1,
                   printing, 1, 1, [0], 0, 0, 0, 0, 0, 1, 0, 1, 1, 0]
     elif kind == "button":
         config = [1, [style, 14, caption, 1, 1, 0, 0, 0, picture(), [0, 0, 0], 0, 0, 0, 0, 0, 2], [0]]

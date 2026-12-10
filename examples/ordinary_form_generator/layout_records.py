@@ -47,7 +47,7 @@ def group_record(style, placement, name, element_id, title):
     return [
         "90db814a-c75f-4b54-bc96-df62e554d67d",
         element_id,
-        [0, [appearance, 8, localized(title), line, 0]],
+        [0, [appearance, 8, localized(title) if title else [1, 0], line, 0]],
         placement,
         [14, quoted(name), 4294967295, 0, 0, 0],
         [0],

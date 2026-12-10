@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from examples.ordinary_form_hello.create_from_scratch import quoted
 from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
 
-from .description import Control, Description, Page
+from .description import Control, Description
 from .type_patterns import Domain
 
 _PRIMITIVES = {"number": "Число", "string": "Строка", "date": "Дата", "boolean": "Булево"}
@@ -61,17 +61,18 @@ def _type_description(domain: Domain) -> str:
     return "Новый ОписаниеТипов(" + ", ".join([quoted(",".join(names)), *qualifiers]) + ")"
 
 
-def _tables(page: Page) -> Iterator[Control]:
-    for control in page.controls:
+def _tables(controls) -> Iterator[Control]:
+    for control in controls:
         if control.columns:
             yield control
         for child in control.pages:
-            yield from _tables(child)
+            yield from _tables(child.controls)
+        yield from _tables(child.control for child in control.sheet_controls)
 
 
 def module_with_tables(description: Description) -> str:
     """Expand the initializer at the module position declared by its author."""
-    tables = [table for page in description.pages for table in _tables(page)]
+    tables = [table for page in description.pages for table in _tables(page.controls)]
     if not tables:
         return description.module
     if re.search(rf"\b(?:Процедура|Procedure|Функция|Function)\s+{_INITIALIZER}\s*\(",
