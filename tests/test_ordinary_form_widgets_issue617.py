@@ -10,7 +10,7 @@ from examples.ordinary_form_generator.widgets import WIDGETS
 
 def test_native_widget_classes_bounds_and_bindings(tmp_path):
     module = "Процедура Press(Элемент)\nКонецПроцедуры\n"
-    (tmp_path / "demo.bsl").write_text(module)
+    (tmp_path / "demo.bsl").write_text(module, encoding="utf-8")
     attributes = [{"name": "Choice", "type": "boolean"}, {"name": "Day", "type": "date"},
                   {"name": "Amount", "type": "number"}, {"name": "Items", "type": "valueList"}]
     options = {
