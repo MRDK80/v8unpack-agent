@@ -26,6 +26,7 @@ WIDGETS = {
     "textDocumentField": "14c4a229-bfc3-42fe-9ce1-2da049fd0109",
     "trackBar": "6c06cd5d-8481-4b6f-a90a-7a97a8bb8bef",
 }
+SEPARATOR_ORIENTATION = {"vertical": 0, "horizontal": 1, "auto": 2}
 DATA_WIDGETS = {"calendarBox": "date", "indicator": "number", "listField": "valueList", "trackBar": "number"}
 
 
@@ -47,12 +48,22 @@ def radio_option(value, export, path: str) -> list:
         return ['"U"']
     if isinstance(value, dict) and value.keys() == {"enum", "member"} and export is not None:
         name, member = value["enum"], value["member"]
-        if isinstance(name, str) and name.startswith("EnumRef.") and isinstance(member, str):
+        if isinstance(name, str) and name.startswith("EnumRef."):
             domain = parse_domain({"kind": "reference", "name": name}, export, path)
-            owner = export.owner_object("Enum." + name.partition(".")[2], path)
-            for item in owner.findall("./{*}ChildObjects/{*}EnumValue"):
-                if item.findtext("./{*}Properties/{*}Name", "").casefold() == member.casefold():
-                    return ['"#"', "5c14e26f-099b-4d37-84a6-b433d87400da", [0, domain[0].qualifiers[0], item.attrib["uuid"]]]
+            type_id = domain[0].qualifiers[0]
+            if member is None:
+                member_id = "00000000-0000-0000-0000-000000000000"
+            elif isinstance(member, str):
+                owner = export.owner_object("Enum." + name.partition(".")[2], path)
+                for item in owner.findall("./{*}ChildObjects/{*}EnumValue"):
+                    if item.findtext("./{*}Properties/{*}Name", "").casefold() == member.casefold():
+                        member_id = item.attrib["uuid"]
+                        break
+                else:
+                    raise ValueError(f"{path}.member: unknown enum member {member!r} in {name}")
+            else:
+                raise ValueError(f"{path}.member: expected an enum member name or null")
+            return ['"#"', "5c14e26f-099b-4d37-84a6-b433d87400da", [0, type_id, member_id]]
     raise ValueError(f"{path}: expected a scalar or an enum member with --metadata-root")
 
 
@@ -96,7 +107,7 @@ def widget_record(control, element_id, placement, caption):
         domain = control.binding.domain if control.binding else ()
         config = [4, wire_pattern(domain or ()), [[style, 4, caption, 1, 0, 1], 1], 0, control.option, [0]]
     elif kind == "separator":
-        config = [0, [style, 2, 2, 0]]
+        config = [0, [style, 2, SEPARATOR_ORIENTATION[control.orientation], 0]]
     elif kind == "textDocumentField":
         config = [style, 6, 1, no_id, [0], 1, 0]
     elif kind == "graphicalSchemaField":

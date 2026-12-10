@@ -11,7 +11,7 @@ from .events import SUPPORTED_EVENTS
 from .generated_types import MetadataExport
 from .table_providers import table_provider
 from .type_patterns import Domain, MetadataRoot, owner_domain, parse_domain
-from .widgets import DATA_WIDGETS, WIDGETS, radio_option
+from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,7 @@ class Control:
     maximum: int = 100
     step: int = 1
     page_step: int = 10
+    orientation: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -309,6 +310,8 @@ def _control(
         optional.add("attribute")
     if kind in {"indicator", "trackBar"}:
         optional.update({"minimum", "maximum"})
+    if kind == "separator":
+        optional.add("orientation")
     if kind == "trackBar":
         optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
@@ -383,6 +386,11 @@ def _control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, columns=columns, events=events,
         )
+    if kind == "separator":
+        orientation = item.get("orientation", "auto")
+        if not isinstance(orientation, str) or orientation not in SEPARATOR_ORIENTATION:
+            raise ValueError(f"{path}.orientation: expected auto, vertical or horizontal")
+        return Control(name, kind, rect, anchors=anchors, orientation=orientation)
     if kind in WIDGETS:
         title = _caption(item.get("title", ""), path + ".title")
         events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
