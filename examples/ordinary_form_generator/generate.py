@@ -28,7 +28,7 @@ from examples.ordinary_form_hello.create_from_scratch import (
 
 from .bindings import Binding
 from .description import Control, Description, Page, load_description, walk_controls
-from .events import set_events
+from .events import set_events, set_form_events
 from .layout_records import (
     attach_edges,
     check_box_record,
@@ -52,6 +52,8 @@ def _caption_record(title: str) -> list:
 
 def _populate(form: dict, elements: dict, description: Description) -> list:
     layout = form["form"][0][0]
+    if description.events:
+        set_form_events(layout, description.events)
     root_panel = layout[1][2]
     width, height = description.width, description.height
     layout[1][1][0] = _caption_record(description.title)

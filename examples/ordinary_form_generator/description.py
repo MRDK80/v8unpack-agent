@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .bindings import Binding, BindingResolver
-from .events import SUPPORTED_EVENTS
+from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
 from .generated_types import MetadataExport
 from .platform_actions import standard_action
 from .spreadsheet import read_document
@@ -112,6 +112,7 @@ class Description:
     module: str
     main_attribute: str | None = _SERVICE_ATTRIBUTE
     service_attribute: str = _SERVICE_ATTRIBUTE
+    events: tuple[tuple[str, str], ...] = ()
 
 
 def _object(
@@ -321,13 +322,15 @@ def _columns(value, handlers: set[str], path: str, root: MetadataRoot) -> tuple[
     return tuple(result)
 
 
-def _events(value, kind: str, handlers: set[str], path: str) -> tuple[tuple[str, str], ...]:
-    events = _object(value, set(), path, optional=SUPPORTED_EVENTS[kind])
+def _events(
+    value, supported: frozenset[str], path: str, handlers: set[str] | None = None,
+) -> tuple[tuple[str, str], ...]:
+    events = _object(value, set(), path, optional=supported)
     result = []
     for event, target in events.items():
         location = f"{path}.{event}"
         name = _name(target, location)
-        if name.casefold() not in handlers:
+        if handlers is not None and name.casefold() not in handlers:
             raise ValueError(f"{location}: procedure {name!r} missing from BSL module")
         result.append((event, name))
     return tuple(result)
@@ -467,7 +470,7 @@ def _control(
             if "columns" in item
             else ()
         )
-        events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
+        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, columns=columns, events=events,
@@ -485,7 +488,7 @@ def _control(
         return Control(name, kind, rect, anchors=anchors, orientation=orientation)
     if kind in WIDGETS:
         title = _caption(item.get("title", ""), path + ".title")
-        events = _events(item["events"], kind, handlers, path + ".events") if "events" in item else ()
+        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         action = None
         if "standardAction" in item:
             if any(event == "onClick" for event, _ in events):
@@ -513,7 +516,7 @@ def load_description(source: Path, metadata_root: MetadataRoot = None) -> Descri
         json.loads(source.read_text(encoding="utf-8-sig")),
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute"}),
+        optional=frozenset({"owner", "mainAttribute", "events"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -559,6 +562,8 @@ def load_description(source: Path, metadata_root: MetadataRoot = None) -> Descri
         main_attribute = _attribute_name(
             main_attribute, (*attributes, service_attribute), "description.mainAttribute", missing="unknown"
         )
+    # A native form may retain an action whose handler is absent from its module.
+    events = _events(document.get("events", {}), frozenset(FORM_EVENT_CODES), "description.events")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
     resolver = BindingResolver(attributes, export, document["pages"])
     pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export, source.parent)
@@ -571,4 +576,4 @@ def load_description(source: Path, metadata_root: MetadataRoot = None) -> Descri
             target = controls.get(action_source.casefold())
             if target is None or target.kind not in {"table", "fieldHtml"}:
                 raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
-    return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute)
+    return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events)
