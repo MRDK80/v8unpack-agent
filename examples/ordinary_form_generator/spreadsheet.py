@@ -48,8 +48,10 @@ def _grid_formats(sizes, unit: int, code: int, formats: dict, path: str) -> dict
 
 
 def _grid(value: dict, path: str) -> list:
-    if value.keys() - {"rowHeights", "columnWidths", "cells", "language"}:
+    if value.keys() - {"rowHeights", "columnWidths", "defaultColumnWidth", "cells", "language"}:
         raise ValueError(f"{path}: unsupported grid property")
+    if "defaultColumnWidth" in value and value["defaultColumnWidth"] != "auto":
+        raise ValueError(f"{path}.defaultColumnWidth: expected auto")
     language = value.get("language", "ru")
     if not isinstance(language, str) or not language or "\0" in language:
         raise ValueError(f"{path}.language: expected a language identifier")
@@ -82,6 +84,8 @@ def _grid(value: dict, path: str) -> list:
             last_column = max(last_column, c)
     doc = empty_spreadsheet()
     doc[3] = [lang, lang, 1, 1, lang, lang, lang, 1]
+    if "defaultColumnWidth" in value:
+        doc[4] = [0]
     # Version 8 spreadsheet layout: format definitions, sparse columns, then rows.
     doc[43:44] = [len(formats), *[list(key) for key in formats]]
     doc[17] = max(row_numbers, default=-1) + 1
