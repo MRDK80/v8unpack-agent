@@ -4,15 +4,17 @@ import json
 import re
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, replace
+from math import isfinite
 from pathlib import Path
 
-from .bindings import Binding, BindingResolver
+from .bindings import Binding, BindingResolver, resolve_column_member
 from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
 from .generated_types import MetadataExport
 from .platform_actions import standard_action
 from .spreadsheet import read_document
-from .table_providers import table_provider
-from .type_patterns import Domain, MetadataRoot, owner_domain, parse_domain
+from .static_table_columns import ScreenColumn
+from .table_providers import ColumnProvider, column_provider, table_provider
+from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
 from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
 
 
@@ -54,6 +56,7 @@ class Control:
     editor_type: Domain | None = None
     open_button: bool | None = None
     columns: tuple[Column, ...] = ()
+    static_columns: tuple[ScreenColumn, ...] | None = None
     events: tuple[tuple[str, str], ...] = ()
     binding: Binding | None = None
     option: list | None = None
@@ -322,6 +325,86 @@ def _columns(value, handlers: set[str], path: str, root: MetadataRoot) -> tuple[
     return tuple(result)
 
 
+_VALUE_LIST_SELECTORS = {"значение": 0, "представление": 1, "пометка": 2, "картинка": 3}
+_SCREEN_FLAGS = {"readOnly": False, "visible": True, "enabled": True, "systemColumn": False}
+_SCREEN_SELECTOR_KEYS = ("data", "checkData", "pictureData")
+
+
+def _screen_selector(value, provider: ColumnProvider, domain: Domain,
+                     root: MetadataExport | None, path: str) -> tuple[str | tuple[str, ...], Domain | None]:
+    if provider == "named":
+        return "" if value is None else _name(value, path), None
+    if value is None:
+        return ("-1",), None
+    if provider == "valueList":
+        if isinstance(value, str):
+            value = _VALUE_LIST_SELECTORS.get(value.casefold())
+        if type(value) is not int or value not in {-1, 0, 1, 2, 3}:
+            raise ValueError(f"{path}: expected a value-list member or selector")
+        return (str(value),), None
+    return resolve_column_member(value, domain, root, path)
+
+
+def _screen_width(item: dict, path: str) -> tuple[int, str]:
+    width = item["width"]
+    if type(width) is not int or width < -1 or (width == -1 and "pixelWidth" not in item):
+        raise ValueError(f"{path}.width: expected a nonnegative integer, or -1 with pixelWidth")
+    pixels = item.get("pixelWidth", 7 * width)
+    if type(pixels) not in {int, float} or pixels < 0 or (type(pixels) is float and not isfinite(pixels)):
+        raise ValueError(f"{path}.pixelWidth: expected a finite nonnegative number")
+    return width, str(pixels)
+
+
+def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
+                    root: MetadataExport | None, path: str) -> tuple[ScreenColumn, ...]:
+    provider = column_provider(domain)
+    data_types = {column.name.casefold(): column.type for column in columns}
+    seen: set[str] = set()
+    result = []
+    for index, col in enumerate(_array(value, path)):
+        loc = f"{path}[{index}]"
+        item = _object(
+            col, {"name", "title", "width"}, loc,
+            optional=frozenset({"pixelWidth", "valueType", "editorType", *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
+        )
+        name = _text(item["name"], loc + ".name")
+        if any(ord(symbol) < 32 for symbol in name) or name.casefold() in seen:
+            raise ValueError(f"{loc}.name: expected a unique single-line column name")
+        seen.add(name.casefold())
+        title = item["title"]
+        if not isinstance(title, str) or "\0" in title:
+            raise ValueError(f"{loc}.title: expected a string without NUL")
+        width, pixels = _screen_width(item, loc)
+        flags = {key: item.get(key, default) for key, default in _SCREEN_FLAGS.items()}
+        for key, flag in flags.items():
+            if type(flag) is not bool:
+                raise ValueError(f"{loc}.{key}: expected a boolean")
+        if flags["systemColumn"] and provider != "list":
+            raise ValueError(f"{loc}.systemColumn: requires a metadata list")
+
+        data, inferred = _screen_selector(item.get("data"), provider, domain, root, loc + ".data")
+        if isinstance(data, str):
+            inferred = data_types.get(data.casefold())
+        selectors = (data, *(
+            _screen_selector(item.get(key), provider, domain, root, loc + "." + key)[0]
+            for key in _SCREEN_SELECTOR_KEYS[1:]
+        ))
+        value_type = parse_domain(item["valueType"], root, loc + ".valueType") if "valueType" in item else inferred
+        editor_type = value_type
+        if "editorType" in item:
+            setting = item["editorType"]
+            editor_type = parse_domain(setting, root, loc + ".editorType") if setting is not None else None
+        elif editor_type is None and not flags["systemColumn"]:
+            editor_type = (ValueType("string"),)
+        if value_type is None:
+            value_type = editor_type or ()
+        result.append(ScreenColumn(
+            name, title, width, pixels, selectors, value_type, editor_type,
+            flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
+        ))
+    return tuple(result)
+
+
 def _events(
     value, supported: frozenset[str], path: str, handlers: set[str] | None = None,
 ) -> tuple[tuple[str, str], ...]:
@@ -390,7 +473,7 @@ def _control(
     if kind == "field":
         optional.update({"editorType", "openButton"})
     if kind == "table":
-        optional.add("columns")
+        optional.update({"columns", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
     if kind in {"indicator", "trackBar"}:
@@ -470,10 +553,15 @@ def _control(
             if "columns" in item
             else ()
         )
+        static_columns = (
+            _static_columns(item["staticColumns"], domain, columns, metadata_root, path + ".staticColumns")
+            if "staticColumns" in item else None
+        )
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, columns=columns, events=events,
+            static_columns=static_columns,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None

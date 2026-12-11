@@ -158,6 +158,12 @@ def _step(step, domain: Domain | None, export: MetadataExport | None, path: str)
     return ("0", _uuid(child.get("uuid"), path)), _member_type(child, export, path)
 
 
+def resolve_column_member(value, domain: Domain, export: MetadataExport | None,
+                          path: str) -> tuple[tuple[str, ...], Domain | None]:
+    """Resolve a single member of the table's row type or an explicit selector."""
+    return _step(value, domain, export, path)
+
+
 class BindingResolver:
     def __init__(self, attributes: dict[str, Domain], export: MetadataExport | None, pages):
         self.attributes = attributes

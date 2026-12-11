@@ -37,7 +37,9 @@ from .layout_records import (
     table_record,
 )
 from .page_keys import page_key, recover_page_keys
+from .static_table_columns import set_static_columns
 from .table_columns import module_with_tables
+from .table_providers import column_provider
 from .type_patterns import MetadataRoot, wire_pattern
 from .widgets import WIDGETS, widget_record
 
@@ -118,6 +120,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 tables[control.name.casefold()] = element_id
                 assert binding.domain is not None
                 raw = table_record(placement, control.name, element_id, binding.domain)
+                if control.static_columns is not None:
+                    set_static_columns(raw, control.static_columns, column_provider(binding.domain), button_style)
             elif control.kind == "label":
                 node["type"] = "Label"
                 raw = label_record(
