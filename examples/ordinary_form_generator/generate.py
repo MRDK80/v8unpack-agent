@@ -26,6 +26,7 @@ from examples.ordinary_form_hello.create_from_scratch import (
     write_source,
 )
 
+from .availability import set_enabled
 from .bindings import Binding
 from .description import Control, Description, Page, load_description, walk_controls
 from .events import set_events, set_form_events
@@ -192,6 +193,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             raw[2][2] = [1, [0, STANDARD_ACTION_ID, control.standard_action]]
         if control.read_only is not None:
             set_read_only(raw, control.kind, control.read_only)
+        if control.enabled is not None:
+            set_enabled(raw, control.kind, control.enabled)
         entry["raw"] = raw
         records[key] = entry
         return node
