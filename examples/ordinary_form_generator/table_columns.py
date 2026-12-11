@@ -78,11 +78,10 @@ def _change_action(column: str, handler: str) -> str:
 
 
 def _screen_settings(control: Control) -> list[str]:
-    lines = [
-        f"    ТаблицаФормы = ЭлементыФормы[{quoted(control.name)}];",
-        "    ТаблицаФормы.ТолькоПросмотр = Ложь;",
-        "    ТаблицаФормы.ИзменятьСоставСтрок = Истина;",
-    ]
+    lines = [f"    ТаблицаФормы = ЭлементыФормы[{quoted(control.name)}];"]
+    if control.read_only is None:
+        lines.append("    ТаблицаФормы.ТолькоПросмотр = Ложь;")
+    lines.append("    ТаблицаФормы.ИзменятьСоставСтрок = Истина;")
     if control.static_columns is not None:
         handlers = {col.name.casefold(): col.on_change for col in control.columns if col.on_change}
         for screen in control.static_columns:

@@ -15,6 +15,7 @@ from .spreadsheet import read_document
 from .static_table_columns import ScreenColumn
 from .table_providers import ColumnProvider, column_provider, table_provider
 from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
+from .view_mode import READ_ONLY_KINDS
 from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
 
 
@@ -73,6 +74,7 @@ class Control:
     auto_fill: bool = False
     action_source: int | str = 0
     tab_order: int | None = None
+    read_only: bool | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -467,6 +469,8 @@ def _control(
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
         raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
     optional = set() if cell_placement else {"anchors", "tabOrder"}
+    if kind in READ_ONLY_KINDS:
+        optional.add("readOnly")
     if kind in SUPPORTED_EVENTS:
         optional.add("events")
     if kind == "tableField":
@@ -499,6 +503,9 @@ def _control(
     tab_order = item.get("tabOrder")
     if "tabOrder" in item and (type(tab_order) is not int or tab_order == 0 or not -(2**31) <= tab_order < 2**31):
         raise ValueError(f"{path}.tabOrder: expected a nonzero signed 32-bit integer")
+    read_only = item.get("readOnly")
+    if "readOnly" in item and type(read_only) is not bool:
+        raise ValueError(f"{path}.readOnly: expected true or false")
     rect = None
     anchors: tuple[Anchor, ...] = ()
     if not cell_placement:
@@ -565,14 +572,15 @@ def _control(
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, columns=columns, events=events,
-            static_columns=static_columns, tab_order=tab_order,
+            static_columns=static_columns, tab_order=tab_order, read_only=read_only,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
         children = tuple(_sheet_control(child, resolver, handlers, names, f"{path}.controls[{i}]",
                                         metadata_root, source_dir, i)
                          for i, child in enumerate(_array(item.get("controls", []), path + ".controls")))
-        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, document=document, sheet_controls=children)
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, read_only=read_only,
+                       document=document, sheet_controls=children)
     if kind == "separator":
         orientation = item.get("orientation", "auto")
         if not isinstance(orientation, str) or orientation not in SEPARATOR_ORIENTATION:
@@ -587,7 +595,7 @@ def _control(
                 raise ValueError(f"{path}: standardAction conflicts with events.onClick")
             action = standard_action(item["standardAction"], path + ".standardAction")
         return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order,
-                       events=events, standard_action=action)
+                       events=events, standard_action=action, read_only=read_only)
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")
