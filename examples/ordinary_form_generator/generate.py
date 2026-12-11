@@ -41,6 +41,7 @@ from .static_table_columns import set_static_columns
 from .table_columns import module_with_tables
 from .table_providers import column_provider
 from .type_patterns import MetadataRoot, wire_pattern
+from .view_mode import set_read_only
 from .widgets import WIDGETS, widget_record
 
 
@@ -189,6 +190,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             set_events(raw, control.kind, control.events)
         if control.standard_action is not None:
             raw[2][2] = [1, [0, STANDARD_ACTION_ID, control.standard_action]]
+        if control.read_only is not None:
+            set_read_only(raw, control.kind, control.read_only)
         entry["raw"] = raw
         records[key] = entry
         return node
