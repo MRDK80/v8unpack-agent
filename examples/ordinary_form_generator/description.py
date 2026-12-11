@@ -72,6 +72,7 @@ class Control:
     standard_action: list | None = None
     auto_fill: bool = False
     action_source: int | str = 0
+    tab_order: int | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -465,7 +466,7 @@ def _control(
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
         raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
-    optional = set() if cell_placement else {"anchors"}
+    optional = set() if cell_placement else {"anchors", "tabOrder"}
     if kind in SUPPORTED_EVENTS:
         optional.add("events")
     if kind == "tableField":
@@ -495,6 +496,9 @@ def _control(
         required.add("rect")
     item = _object(value, required, path, optional=frozenset(optional))
     name = _name(item["name"], path + ".name", names)
+    tab_order = item.get("tabOrder")
+    if "tabOrder" in item and (type(tab_order) is not int or tab_order == 0 or not -(2**31) <= tab_order < 2**31):
+        raise ValueError(f"{path}.tabOrder: expected a nonzero signed 32-bit integer")
     rect = None
     anchors: tuple[Anchor, ...] = ()
     if not cell_placement:
@@ -511,7 +515,7 @@ def _control(
         binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
         if binding and (not binding.domain or len(binding.domain) != 1 or binding.domain[0].kind != "number"):
             raise ValueError(f"{path}.attribute: {kind} requires number")
-        return Control(name, kind, rect, anchors=anchors, binding=binding, minimum=minimum,
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, binding=binding, minimum=minimum,
                        maximum=maximum, step=step, page_step=page_step)
     if kind == "radioBtn":
         binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
@@ -519,8 +523,8 @@ def _control(
         if not isinstance(group_start, bool):
             raise ValueError(f"{path}.groupStart: expected a boolean")
         return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
-                       anchors=anchors, binding=binding, option=radio_option(item.get("value"), metadata_root, path + ".value"),
-                       group_start=group_start)
+                       anchors=anchors, tab_order=tab_order, binding=binding,
+                       option=radio_option(item.get("value"), metadata_root, path + ".value"), group_start=group_start)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
         if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
@@ -561,19 +565,19 @@ def _control(
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, columns=columns, events=events,
-            static_columns=static_columns,
+            static_columns=static_columns, tab_order=tab_order,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
         children = tuple(_sheet_control(child, resolver, handlers, names, f"{path}.controls[{i}]",
                                         metadata_root, source_dir, i)
                          for i, child in enumerate(_array(item.get("controls", []), path + ".controls")))
-        return Control(name, kind, rect, anchors=anchors, document=document, sheet_controls=children)
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, document=document, sheet_controls=children)
     if kind == "separator":
         orientation = item.get("orientation", "auto")
         if not isinstance(orientation, str) or orientation not in SEPARATOR_ORIENTATION:
             raise ValueError(f"{path}.orientation: expected auto, vertical or horizontal")
-        return Control(name, kind, rect, anchors=anchors, orientation=orientation)
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, orientation=orientation)
     if kind in WIDGETS:
         title = _caption(item.get("title", ""), path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
@@ -582,20 +586,22 @@ def _control(
             if any(event == "onClick" for event, _ in events):
                 raise ValueError(f"{path}: standardAction conflicts with events.onClick")
             action = standard_action(item["standardAction"], path + ".standardAction")
-        return Control(name, kind, rect, title=title, anchors=anchors, events=events, standard_action=action)
+        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order,
+                       events=events, standard_action=action)
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")
-        return Control(name, kind, rect, title=title, anchors=anchors)
+        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
-        return Control(name, kind, rect, pages=pages, anchors=anchors)
+        return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order)
     commands = _commands(item["commands"], handlers, path + ".commands")
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
-    return Control(name, kind, rect, commands=commands, anchors=anchors, auto_fill=auto_fill, action_source=source)
+    return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order,
+                   auto_fill=auto_fill, action_source=source)
 
 
 def load_description(source: Path, metadata_root: MetadataRoot = None) -> Description:

@@ -224,6 +224,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 assert control.rect is not None
                 placement = position(*control.rect)
                 placement[-5] = index
+                if control.tab_order is not None:
+                    # Use the fixed tail of v8 placement, after the variable-length anchors.
+                    placement[-3] = control.tab_order
                 children.append((control, element_id, placement))
                 nodes.append(make_control(control, element_id, placement, key_name, path, key, records))
         if len(pages) > 1:
