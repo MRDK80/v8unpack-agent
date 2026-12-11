@@ -221,7 +221,10 @@
             195,
             602,
             217
-          ]
+          ],
+          "events": {
+            "onChange": "RefreshRelationships"
+          }
         },
         {
           "name": "Events",
@@ -252,5 +255,8 @@
       ]
     }
   ],
-  "module": "counterparty.bsl"
+  "module": "counterparty.bsl",
+  "events": {
+    "onOpen": "RefreshAfterOpen"
+  }
 }

@@ -102,6 +102,13 @@ def test_counterparty_epf_preserves_head_labels_and_contact_types(tmp_path):
     assert controls["Card/Events"]["prop"] == "Contacts"
     assert controls["Card/EventOwnerField"]["prop"] == "EventOwner"
     assert attributes["EventOwner"] == attributes["Head"]
+    owner_events = controls["Card/EventOwnerField"]["raw"][2][4]
+    assert owner_events[1][2][1] == '"RefreshRelationships"'
+    assert "Процедура RefreshAfterOpen()" in module
+    assert 'УстановитьПараметр("Контрагент", EventOwner)' in module
+    for register in ("СтадииВзаимоотношенийСПокупателями", "ABCКлассификацияПокупателей",
+                     "ИсточникИнформацииПриОбращении", "НадежностьПоставщиков"):
+        assert f"РегистрСведений.{register}.СрезПоследних(" in module
     assert 'Новый ОписаниеТипов("СправочникСсылка.КонтактныеЛицаКонтрагентов")' in module
     assert 'УстановитьДействие("НачалоВыбора", Новый Действие("BeginContactChoice"))' in module
     assert 'УстановитьДействие("ОкончаниеВводаТекста", Новый Действие("ResolveContactInput"))' in module
