@@ -98,9 +98,13 @@ def input_field_style(style):
     ]
 
 
-def field_record(style, placement, name, element_id, pattern, *, open_button=None, choice_button=None):
+def field_record(style, placement, name, element_id, pattern, *, open_button=None, choice_button=None, mask=""):
     """Build the input-field record with the declared value pattern."""
     style = input_field_style(style)
+    # The field appearance and its text-format object both carry the mask.
+    # The ordinary client reads and applies the text-format value.
+    mask_wire = quoted(mask)
+    style[21] = mask_wire
     undefined = ['"U"']
     if any(atom[0] == '"#"' for atom in pattern[1:]):
         style[7], style[8], style[10], style[17] = "1", str(int(len(pattern) > 2)), "1", "4"
@@ -120,7 +124,7 @@ def field_record(style, placement, name, element_id, pattern, *, open_button=Non
         "1",
         [
             "9a7643d2-19e9-45e2-8893-280bc9195a97",
-            ["4", undefined, undefined, "0", '""', "0", "0"],
+            ["4", undefined, undefined, "0", mask_wire, "0", "0"],
         ],
     ]
     config = [
