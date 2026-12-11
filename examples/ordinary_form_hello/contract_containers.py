@@ -44,7 +44,7 @@ def command_bar(style, element_id):
         position(8, 160, 392, 187),
         "ContractCommands",
         element_id,
-        [("PrintNumber", "Print number", "PrintContractNumber")],
+        [("PrintNumber", "Print number", "PrintContractNumber", 0)],
     )
 
 
@@ -54,7 +54,7 @@ def command_bar_record(style, placement, name, element_id, commands, *, auto_fil
     menu_type = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
     actions = []
     items = []
-    for item_id, (item_name, title, action) in enumerate(commands, start=1):
+    for item_id, (item_name, title, action, display) in enumerate(commands, start=1):
         command_id = str(uuid4())
         caption = localized(title) if title else [1, 0]
         if isinstance(action, str):
@@ -66,7 +66,7 @@ def command_bar_record(style, placement, name, element_id, commands, *, auto_fil
         else:
             definition = [6, command_id, 1, STANDARD_ACTION_ID, action, 0]
         actions.append(definition)
-        item = [8, quoted(item_name), 0, 1, caption, 1, bar_id, item_id, "1e2", 0, 0, 1, 0, 1, 0, 0]
+        item = [8, quoted(item_name), 0, 1, caption, 1, bar_id, item_id, "1e2", 0, display, 1, 0, 1, 0, 0]
         items.extend([command_id, item])
     menu = [5, menu_type, 4, 0, len(actions), *items, [0 if auto_fill else -1, 0, [0]]]
     commands = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, 1, menu]

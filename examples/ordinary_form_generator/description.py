@@ -28,6 +28,7 @@ class Command:
     name: str
     title: str
     action: str | list
+    display: int = 0
 
 
 @dataclass(frozen=True)
@@ -242,23 +243,30 @@ _PROCEDURE = re.compile(
 )
 
 
+_COMMAND_DISPLAY = {"auto": 0, "text": 1, "image": 2, "textAndImage": 3}
+
+
 def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
     seen: set[str] = set()
     commands = []
     for index, item in enumerate(_array(value, path)):
         location = f"{path}[{index}]"
-        item = _object(item, {"name", "title"}, location, optional=frozenset({"handler", "standardAction"}))
+        item = _object(item, {"name", "title"}, location, optional=frozenset({"display", "handler", "standardAction"}))
         name = _name(item["name"], location + ".name", seen)
         title = _caption(item["title"], location + ".title")
+        presentation = item.get("display", "auto")
+        if not isinstance(presentation, str) or presentation not in _COMMAND_DISPLAY:
+            raise ValueError(f"{location}.display: expected auto, text, image or textAndImage")
         if ("handler" in item) == ("standardAction" in item):
             raise ValueError(f"{location}: specify exactly one of handler and standardAction")
+        action: str | list
         if "handler" in item:
             action = _name(item["handler"], location + ".handler")
             if action.casefold() not in handlers:
                 raise ValueError(f"{location}.handler: procedure {action!r} missing from BSL module")
-            commands.append(Command(name, title, action))
         else:
-            commands.append(Command(name, title, standard_action(item["standardAction"], location + ".standardAction")))
+            action = standard_action(item["standardAction"], location + ".standardAction")
+        commands.append(Command(name, title, action, _COMMAND_DISPLAY[presentation]))
     return tuple(commands)
 
 

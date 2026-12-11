@@ -160,7 +160,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             )
         elif control.kind == "commandPanel":
             node["type"] = "CommandPanel"
-            commands = [(cmd.name, cmd.title, cmd.action) for cmd in control.commands]
+            commands = [(cmd.name, cmd.title, cmd.action, cmd.display) for cmd in control.commands]
             source = control.action_source
             if isinstance(source, str):
                 source = int(identifiers[source.casefold()])
