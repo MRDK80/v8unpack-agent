@@ -269,7 +269,7 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
                            optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle"}))
         else:
             raise ValueError(f"{location}.kind: expected action, submenu or separator")
-        name = _name(item["name"], location + ".name", seen)
+        name = _name(item["name"], location + ".name", None if kind == "separator" else seen)
         title = _command_caption(item.get("title", ""), location + ".title")
         presentation = item.get("display", "auto")
         if not isinstance(presentation, str) or presentation not in _COMMAND_DISPLAY:

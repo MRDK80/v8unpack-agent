@@ -54,6 +54,29 @@ def test_menu_order_and_child_links_survive_extraction(tmp_path):
                 assert definition[3] == _SEPARATOR
 
 
+def test_repeated_separator_names_keep_distinct_positions_and_actions(tmp_path):
+    divider = {"kind": "separator", "name": "Divider"}
+    leaf = {"name": "Divider", "title": "Run", "handler": "Follow"}
+    commands = [{"kind": "submenu", "name": "More", "title": "More", "commands": [divider, leaf, divider]}]
+    artifact = generate(_source(tmp_path, commands), tmp_path / "out")
+    form = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    section = json.loads(form.read_bytes())["data"]["Main/Bar"]["raw"][2][1][7]
+    definitions = {d[1]: d for d in section[5:9]}
+    submenu = section[-1]
+    assert [(item[1], item[9]) for item in submenu[6:-1:2]] == [('"Divider"', "2"), ('"Divider"', "0"), ('"Divider"', "2")]
+    first, middle, last = submenu[5:-1:2]
+    assert len({first, middle, last}) == 3
+    assert definitions[first][3] == definitions[last][3] == _SEPARATOR
+    assert definitions[middle][4][:2] == ["3", '"Follow"']
+
+
+def test_duplicate_executable_menu_names_still_fail(tmp_path):
+    leaf = {"name": "Run", "title": "Run", "handler": "Follow"}
+    with pytest.raises(ValueError, match="duplicate name 'Run'"):
+        generate(_source(tmp_path, [leaf, leaf]), tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
 @pytest.mark.parametrize(("item", "error"), [
     ({"kind": "separator", "name": "Cut", "handler": "Follow"}, "unsupported keys: handler"),
     ({"kind": "submenu", "name": "More", "title": "More"}, "missing keys: commands"),
