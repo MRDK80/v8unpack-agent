@@ -73,6 +73,17 @@ def test_provider_events_do_not_replace_common_events(tmp_path, family, owner, d
     assert table == baseline
 
 
+def test_table_actions_can_explicitly_retain_an_unresolved_procedure(tmp_path):
+    source = _description(tmp_path, "valueTree", {
+        "onChoice": "Pick",
+        "onRowOutput": {"unresolved": "Missing"},
+        "onBeforeExpand": {"unresolved": "OldExpand"},
+    })
+    table = _unpack(generate(source, tmp_path / "out"))
+    assert _action_codes(table[2][4]) == [("34", _ACTION, '"Pick"'), ("47", _ACTION, '"Missing"')]
+    assert _action_codes(table[2][3][1][3]) == [("10000", _ACTION, '"OldExpand"')]
+
+
 @pytest.mark.parametrize(("domain", "events", "error"), [
     ("valueTable", {"onBeforeExpand": "Before"}, r"\.events.*onBeforeExpand"),
     ("valueTree", {"onBeforeSetDeletionMark": "Before"}, r"\.events.*onBeforeSetDeletionMark"),

@@ -723,14 +723,20 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
 
 def _events(
     value, supported: frozenset[str], path: str, handlers: set[str] | None = None,
+    *, allow_unresolved: bool = False,
 ) -> tuple[tuple[str, str], ...]:
     events = _object(value, set(), path, optional=supported)
     result = []
     for event, target in events.items():
         location = f"{path}.{event}"
-        name = _name(target, location)
-        if handlers is not None and name.casefold() not in handlers:
-            raise ValueError(f"{location}: procedure {name!r} missing from BSL module")
+        unresolved = allow_unresolved and isinstance(target, dict)
+        if unresolved:
+            retained = _object(target, {"unresolved"}, location)
+            name = _name(retained["unresolved"], location + ".unresolved")
+        else:
+            name = _name(target, location)
+            if handlers is not None and name.casefold() not in handlers:
+                raise ValueError(f"{location}: procedure {name!r} missing from BSL module")
         result.append((event, name))
     return tuple(result)
 
@@ -986,7 +992,9 @@ def _control(
         events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
             supported = table_event_keys(domain) if kind == "table" else SUPPORTED_EVENTS[kind]
-            events = _events(item["events"], supported, path + ".events", handlers)
+            events = _events(
+                item["events"], supported, path + ".events", handlers, allow_unresolved=kind == "table",
+            )
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
