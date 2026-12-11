@@ -3,11 +3,18 @@
   "title": "Counterparty relationships",
   "size": [
     630,
-    380
+    408
   ],
   "attributes": [
     {
       "name": "Head",
+      "type": {
+        "kind": "reference",
+        "name": "CatalogRef.Контрагенты"
+      }
+    },
+    {
+      "name": "EventOwner",
       "type": {
         "kind": "reference",
         "name": "CatalogRef.Контрагенты"
@@ -195,26 +202,45 @@
           "attribute": "Origin"
         },
         {
+          "name": "EventOwnerCaption",
+          "title": "Event counterparty",
+          "rect": [
+            10,
+            195,
+            168,
+            217
+          ],
+          "kind": "label"
+        },
+        {
+          "name": "EventOwnerField",
+          "kind": "field",
+          "attribute": "EventOwner",
+          "rect": [
+            172,
+            195,
+            602,
+            217
+          ]
+        },
+        {
           "name": "Events",
           "kind": "table",
           "attribute": "Contacts",
           "rect": [
             10,
-            200,
+            226,
             602,
-            350
+            376
           ],
           "columns": [
             {
               "name": "Contact",
               "title": "Contact person",
-              "type": [
-                "string",
-                {
-                  "kind": "reference",
-                  "name": "CatalogRef.КонтактныеЛицаКонтрагентов"
-                }
-              ]
+              "type": {
+                "kind": "reference",
+                "name": "CatalogRef.КонтактныеЛицаКонтрагентов"
+              }
             },
             {
               "name": "Note",
