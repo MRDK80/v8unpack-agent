@@ -88,6 +88,24 @@ def test_invalid_column_editor_options_are_rejected(tmp_path, options, error):
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.parametrize(("options", "encoded"), [
+    ({}, "1"), ({"checkMarkStyle": 0}, "0"), ({"checkMarkStyle": 1}, "1"), ({"checkMarkStyle": 2}, "2"),
+])
+def test_check_mark_style_preserves_checkbox_binding(tmp_path, options, encoded):
+    source = _source(tmp_path, [_column(data="Label", checkData="Marked", **options)])
+    block, _ = _recovered(generate(source, tmp_path / "out"))
+    column = block[1][1]
+    assert column[1][1][25] == encoded
+    assert column[2:4] == ['"Label"', '"Marked"']
+
+
+@pytest.mark.parametrize("invalid", [None, True, "1", -1, 3])
+def test_check_mark_style_rejects_non_native_codes(tmp_path, invalid):
+    source = _source(tmp_path, [_column(checkMarkStyle=invalid)])
+    with pytest.raises(ValueError, match=r"checkMarkStyle: expected 0, 1 or 2"):
+        generate(source, tmp_path / "out")
+
+
 def test_typed_data_initializer_keeps_native_columns_and_does_not_replace_rows(tmp_path):
     module = """// @DeclaredTables
 

@@ -45,6 +45,7 @@ class ScreenColumn:
     editor_events: tuple[tuple[str, str], ...] = ()
     show_hierarchy: bool = False
     row_pictures: list | None = None
+    check_mark_style: int = 1
 
 
 def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
@@ -80,7 +81,7 @@ def _column_header(column: ScreenColumn, position: int, style: list) -> list:
         16, localized(column.title) if column.title else [1, 0], [1, 0], [1, 0],
         column.pixel_width, position, -1, -1, -1, flags, picture, column.row_pictures or picture, picture, 16, 16,
         "d2314b5d-8da4-4e0f-822b-45e7500eae09", color, color, color, color, color, color,
-        font, font, font, 1, 0, 0, 4, 0, quoted(column.name), [""], column.width, 0,
+        font, font, font, column.check_mark_style, 0, 0, 4, 0, quoted(column.name), [""], column.width, 0,
         [1, 0], pattern, 0, 1,
     ]
     if column.editor_type is None:

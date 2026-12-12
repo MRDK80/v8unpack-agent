@@ -653,7 +653,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices",
-                                "events", "rowPictures",
+                                "events", "rowPictures", "checkMarkStyle",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
         name = _text(item["name"], loc + ".name")
@@ -664,6 +664,9 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         if not isinstance(title, str) or "\0" in title:
             raise ValueError(f"{loc}.title: expected a string without NUL")
         width, pixels = _screen_width(item, loc)
+        check_mark_style = item.get("checkMarkStyle", 1)
+        if type(check_mark_style) is not int or check_mark_style not in (0, 1, 2):
+            raise ValueError(f"{loc}.checkMarkStyle: expected 0, 1 or 2")
         flags = {key: item.get(key, default) for key, default in _SCREEN_FLAGS.items()}
         for key, flag in flags.items():
             if type(flag) is not bool:
@@ -713,6 +716,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
             editor_kind=editor_kind, editor_choices=editor_choices, editor_events=editor_events,
             show_hierarchy=flags["showHierarchy"], row_pictures=row_pictures,
+            check_mark_style=check_mark_style,
         ))
     return tuple(result)
 
