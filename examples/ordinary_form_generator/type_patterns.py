@@ -16,8 +16,10 @@ _TYPES = {"string": "S", "number": "N", "date": "D", "boolean": "B", "reference"
 _LENGTH = {"fixed": 0, "variable": 1}
 _SIGN = {"any": 0, "nonnegative": 1}
 _DATE = {"datetime": (), "date": ('"D"',), "time": ('"T"',)}
+SORT_DIRECTION_UUID = "8acd280e-c29c-4543-8be7-7f78cad52c06"
 _PLATFORM_IDS = {name: uid for uid, name in PLATFORM_REFERENCE_TYPES.items()}
-_KNOWN_PLATFORM_IDS = PLATFORM_REFERENCE_TYPES.keys() | PLATFORM_TYPES_WITHOUT_XDTO_NAME
+_PLATFORM_IDS.update({"ent:SortDirection": SORT_DIRECTION_UUID, "sortDirection": SORT_DIRECTION_UUID})
+_KNOWN_PLATFORM_IDS = {*_PLATFORM_IDS.values(), *PLATFORM_TYPES_WITHOUT_XDTO_NAME}
 _COLLECTION_NAMES = {"valueTable": "v8:ValueTable", "valueList": "v8:ValueListType", "valueTree": "v8:ValueTree"}
 VALUE_TABLE_UUID = _PLATFORM_IDS["v8:ValueTable"]
 
