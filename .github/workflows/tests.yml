@@ -28,7 +28,7 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[test]"
 
-      - name: Install pytest-xdist (Windows pilot)
+      - name: Install pytest-xdist (Windows)
         if: runner.os == 'Windows'
         run: pip install pytest-xdist==3.8.0
 
@@ -36,7 +36,7 @@ jobs:
         if: runner.os != 'Windows'
         run: pytest --tb=short
 
-      - name: Run tests (Windows parallel pilot)
+      - name: Run tests (Windows parallel)
         if: runner.os == 'Windows'
         run: pytest --tb=short --durations=20 -n 2 --dist loadfile
 
