@@ -9,7 +9,12 @@ from math import isfinite
 from pathlib import Path
 from uuid import UUID
 
-from examples.ordinary_form_hello.contract_containers import Command
+from examples.ordinary_form_hello.contract_containers import (
+    AUTO_ACTIONS_MENU_ID,
+    DEFAULT_MENU_NAMESPACE,
+    ROOT_MENU_ID,
+    Command,
+)
 
 from .action_source_transfer import resolve_action_sources
 from .availability import ENABLED_KINDS
@@ -253,7 +258,14 @@ _PROCEDURE = re.compile(
 _COMMAND_DISPLAY = {"auto": 0, "text": 1, "image": 2, "textAndImage": 3}
 
 
-def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
+def _commands(
+    value, handlers: set[str], path: str, *, auto_fill: bool = False,
+    menu_definitions: dict[tuple[str, int], tuple[str, tuple[Command, ...]] | None] | None = None,
+) -> tuple[Command, ...]:
+    if menu_definitions is None:
+        menu_definitions = {(DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID): None}
+        if auto_fill:
+            menu_definitions[DEFAULT_MENU_NAMESPACE, AUTO_ACTIONS_MENU_ID] = None
     seen: set[str] = set()
     commands = []
     for index, item in enumerate(_array(value, path)):
@@ -261,7 +273,8 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
         kind = item.get("kind", "action") if isinstance(item, dict) else "action"
         common = {"kind", "display"}
         if kind == "submenu":
-            item = _object(item, {"name", "title", "commands"}, location, optional=frozenset(common))
+            item = _object(item, {"name", "title", "commands"}, location,
+                           optional=frozenset(common | {"menuId", "menuNamespace"}))
         elif kind == "separator":
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
@@ -279,8 +292,41 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
             commands.append(Command(name, title, display=display, kind=kind))
             continue
         if kind == "submenu":
-            children = _commands(item["commands"], handlers, location + ".commands")
-            commands.append(Command(name, title, display=display, kind=kind, commands=children))
+            menu_id = item.get("menuId")
+            namespace = DEFAULT_MENU_NAMESPACE
+            if "menuNamespace" in item:
+                if "menuId" not in item:
+                    raise ValueError(f"{location}.menuNamespace: requires an explicit menuId")
+                declared = item["menuNamespace"]
+                if not isinstance(declared, str):
+                    raise ValueError(f"{location}.menuNamespace: expected a UUID")
+                try:
+                    namespace = str(UUID(declared))
+                except ValueError as exc:
+                    raise ValueError(f"{location}.menuNamespace: expected a UUID") from exc
+            child_path = location + ".commands"
+            if "menuId" in item:
+                if type(menu_id) is not int or not 1 <= menu_id <= 2**31 - 1:
+                    raise ValueError(f"{location}.menuId: expected a positive 32-bit menu number")
+                key = namespace, menu_id
+                declaration = json.dumps(item["commands"], ensure_ascii=False, sort_keys=True)
+                if key in menu_definitions:
+                    previous = menu_definitions[key]
+                    if previous is None:
+                        raise ValueError(f"{location}.menuId: expected a free number for an explicit submenu")
+                    if declaration != previous[0]:
+                        raise ValueError(f"{location}.commands: conflicting contents for the same submenu")
+                    children = previous[1]
+                else:
+                    menu_definitions[key] = None
+                    children = _commands(item["commands"], handlers, child_path,
+                                         menu_definitions=menu_definitions)
+                    menu_definitions[key] = declaration, children
+            else:
+                children = _commands(item["commands"], handlers, child_path,
+                                     menu_definitions=menu_definitions)
+            commands.append(Command(name, title, display=display, kind=kind, commands=children,
+                                    menu_id=menu_id, menu_namespace=namespace))
             continue
         if ("handler" in item) == ("standardAction" in item):
             raise ValueError(f"{location}: specify exactly one of handler and standardAction")
@@ -702,10 +748,10 @@ def _control(
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
         return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order, enabled=enabled)
-    commands = _commands(item["commands"], handlers, path + ".commands")
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
+    commands = _commands(item["commands"], handlers, path + ".commands", auto_fill=auto_fill)
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
     return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
                    auto_fill=auto_fill, action_source=source)

@@ -8,7 +8,10 @@ from examples.ordinary_form_hello.create_from_scratch import quoted
 
 STANDARD_ACTION_ID = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
 _BSL_ACTION_ID = "e1692cc2-605b-4535-84dd-28440238746c"
-_MENU_ID = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
+DEFAULT_MENU_NAMESPACE = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
+ROOT_MENU_ID = 4
+AUTO_ACTIONS_MENU_ID = 55
+_MENU_ID = DEFAULT_MENU_NAMESPACE
 _SUBMENU_ACTION_ID = "c93a51ed-b2d1-47f1-948d-38373f8710af"
 _SEPARATOR_ACTION_ID = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
 _SEPARATOR_STYLE_ID = "9d0a2e40-b978-11d4-84b6-008048da06df"
@@ -24,6 +27,8 @@ class Command:
     commands: tuple["Command", ...] = ()
     override_title: bool = True
     action_title: str | dict[str, str] | None = None
+    menu_id: int | None = None
+    menu_namespace: str = DEFAULT_MENU_NAMESPACE
 
 
 def position(left, top, right, bottom):
@@ -74,9 +79,25 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
     bar_id = str(uuid4())
     actions: list[list] = []
     menus: list[list] = []
+    written_menus: set[tuple[str, int]] = set()
+    allocated = {(DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID)}
+    if auto_fill:
+        allocated.add((DEFAULT_MENU_NAMESPACE, AUTO_ACTIONS_MENU_ID))
 
-    def add_menu(entries: tuple[Command, ...], menu_id: int, autofill: bool) -> None:
-        menu = [5, _MENU_ID, menu_id, 0, len(entries)]
+    def reserve_ids(entries: tuple[Command, ...]) -> None:
+        for command in entries:
+            if command.menu_id is not None:
+                allocated.add((command.menu_namespace, command.menu_id))
+            reserve_ids(command.commands)
+
+    reserve_ids(commands)
+
+    def add_menu(entries: tuple[Command, ...], namespace: str, menu_id: int, autofill: bool) -> None:
+        key = namespace, menu_id
+        if key in written_menus:
+            return
+        written_menus.add(key)
+        menu = [5, namespace, menu_id, 0, len(entries)]
         menus.append(menu)
         for command in entries:
             command_id = str(uuid4())
@@ -86,8 +107,15 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
             child_id = None
             if command.kind == "submenu":
                 role = 1
-                child_id = 4 + len(menus)
-                payload = [4, _MENU_ID, child_id, [1, 99, _MENU_ID, menu_id, 1], 0, 0]
+                child_namespace = command.menu_namespace
+                if command.menu_id is not None:
+                    child_id = command.menu_id
+                else:
+                    child_id = ROOT_MENU_ID + len(menus)
+                    while (child_namespace, child_id) in allocated:
+                        child_id += 1
+                    allocated.add((child_namespace, child_id))
+                payload = [4, child_namespace, child_id, [1, 99, namespace, menu_id, 1], 0, 0]
                 definition = [6, command_id, 1, _SUBMENU_ACTION_ID, payload, 0]
             elif command.kind == "separator":
                 role = 2
@@ -107,10 +135,10 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
             actions.append(definition)
             menu.extend([command_id, item])
             if child_id is not None:
-                add_menu(command.commands, child_id, False)
+                add_menu(command.commands, child_namespace, child_id, False)
         menu.append([0 if autofill else -1, 0, [0]])
 
-    add_menu(commands, 4, bool(auto_fill))
+    add_menu(commands, DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID, bool(auto_fill))
     command_records = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, len(menus), *menus]
     # The style and placement match a horizontal bar with custom actions.
     style = deepcopy(style)
