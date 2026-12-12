@@ -55,6 +55,9 @@ from .type_patterns import MetadataRoot, wire_pattern
 from .view_mode import set_read_only
 from .widgets import WIDGETS, widget_record
 
+# The root panel keeps the initial control ID before the fixed nine-item tail.
+_INITIAL_FOCUS_SLOT = -10
+
 
 def _read(path: Path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -190,7 +193,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             raw = command_bar_record(
                 root_panel[1][1][0], placement, control.name, element_id, control.commands,
                 auto_fill=control.auto_fill, action_source=source, button_alignment=control.button_alignment,
-                button_frame_flags=control.button_frame_flags,
+                button_frame_flags=control.button_frame_flags, secondary=control.secondary,
             )
         else:
             node["type"] = "Panel"
@@ -283,6 +286,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         "", description.pages, width, height, root_panel[1][1], root_panel[2], data,
         tab_display=description.tab_display,
     )
+    if description.initial_focus is not None:
+        root_panel[1][1][_INITIAL_FOCUS_SLOT] = identifiers[description.initial_focus.casefold()]
     elements["data"] = data
     if description.main_attribute is None:
         layout[2][0] = [-1]
