@@ -49,6 +49,15 @@ def set_catalog_hierarchical_view(raw: list, value: bool) -> None:
     raw[2][3][1][3] = int(value)
 
 
+def supports_reorder_rows(domain: Domain) -> bool:
+    return _family(domain) in {"valueList", "valueTree"}
+
+
+def set_reorder_rows(raw: list, value: bool) -> None:
+    """Set ChangeRowOrder for a value list or value tree table provider."""
+    raw[2][3][1][2] = int(value)
+
+
 ColumnProvider = Literal["named", "valueList", "section", "list"]
 
 

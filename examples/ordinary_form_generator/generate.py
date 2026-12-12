@@ -41,7 +41,11 @@ from .layout_records import (
 from .page_keys import page_key, recover_page_keys
 from .static_table_columns import set_static_columns
 from .table_columns import module_with_tables
-from .table_providers import column_provider, set_catalog_hierarchical_view
+from .table_providers import (
+    column_provider,
+    set_catalog_hierarchical_view,
+    set_reorder_rows,
+)
 from .type_patterns import MetadataRoot, wire_pattern
 from .view_mode import set_read_only
 from .widgets import WIDGETS, widget_record
@@ -125,6 +129,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 raw = table_record(placement, control.name, element_id, binding.domain)
                 if control.hierarchical_view is not None:
                     set_catalog_hierarchical_view(raw, control.hierarchical_view)
+                if control.reorder_rows is not None:
+                    set_reorder_rows(raw, control.reorder_rows)
                 if control.static_columns is not None:
                     set_static_columns(raw, control.static_columns, column_provider(binding.domain), button_style)
             elif control.kind == "label":

@@ -30,6 +30,7 @@ from .table_providers import (
     ColumnProvider,
     catalog_list,
     column_provider,
+    supports_reorder_rows,
     table_provider,
 )
 from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
@@ -97,6 +98,7 @@ class Control:
     choices: ChoiceList | None = None
     hierarchical_view: bool | None = None
     choice_mode: bool | None = None
+    reorder_rows: bool | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -703,7 +705,7 @@ def _control(
     if kind == "field":
         optional.update({"choiceButton", "editorType", "mask", "multiline", "openButton"})
     if kind == "table":
-        optional.update({"choiceMode", "columns", "hierarchicalView", "staticColumns"})
+        optional.update({"choiceMode", "columns", "hierarchicalView", "reorderRows", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
     if kind in {"indicator", "trackBar"}:
@@ -775,6 +777,9 @@ def _control(
         choice_mode = _optional_boolean(item, "choiceMode", path)
         if (hierarchical_view is not None or choice_mode is not None) and not catalog_list(domain):
             raise ValueError(f"{path}: hierarchicalView and choiceMode require a CatalogList provider")
+        reorder_rows = _optional_boolean(item, "reorderRows", path)
+        if reorder_rows is not None and not supports_reorder_rows(domain):
+            raise ValueError(f"{path}.reorderRows: requires a valueList or valueTree provider")
         if "columns" in item and not is_value_table:
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
@@ -818,6 +823,7 @@ def _control(
             static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,
             hierarchical_view=hierarchical_view, choice_mode=choice_mode,
+            reorder_rows=reorder_rows,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
