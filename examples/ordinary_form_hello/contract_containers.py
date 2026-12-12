@@ -74,7 +74,7 @@ def command_bar(style, element_id):
 
 
 def command_bar_record(style, placement, name, element_id, commands: tuple[Command, ...], *,
-                       auto_fill=False, action_source=0):
+                       auto_fill=False, action_source=0, button_alignment=2):
     """Make actions and menu entries in declaration order, linked by UUID."""
     commands = tuple(
         command if isinstance(command, Command) else Command(
@@ -157,7 +157,7 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
         9,
         2,
         int(auto_fill),
-        2,
+        button_alignment,
         0,
         1,
         command_records,
