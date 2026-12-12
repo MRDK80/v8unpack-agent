@@ -83,6 +83,7 @@ class Control:
     auto_fill: bool = False
     action_source: int | str = 0
     tab_order: int | None = None
+    tab_display: int | None = None
     read_only: bool | None = None
     enabled: bool | None = None
 
@@ -129,6 +130,7 @@ class Description:
     main_attribute: str | None = _SERVICE_ATTRIBUTE
     service_attribute: str = _SERVICE_ATTRIBUTE
     events: tuple[tuple[str, str], ...] = ()
+    tab_display: int | None = None
 
 
 def _object(
@@ -347,6 +349,28 @@ def _commands(
             action_title = _command_caption(item["actionTitle"], location + ".actionTitle")
         commands.append(Command(name, title, action, display, override_title=override_title, action_title=action_title))
     return tuple(commands)
+
+
+_TAB_DISPLAY = {
+    "hidden": 0,
+    "top": 1,
+    "bottom": 2,
+    "leftVertical": 3,
+    "rightVertical": 4,
+    "leftHorizontal": 5,
+    "rightHorizontal": 6,
+    "topScrollable": 7,
+    "topMultiline": 8,
+}
+
+
+def _tab_display(item: dict, path: str) -> int | None:
+    if "tabDisplay" not in item:
+        return None
+    setting = item["tabDisplay"]
+    if not isinstance(setting, str) or setting not in _TAB_DISPLAY:
+        raise ValueError(f"{path}.tabDisplay: expected one of {', '.join(_TAB_DISPLAY)}")
+    return _TAB_DISPLAY[setting]
 
 
 def _action_source(value, path: str) -> int | str:
@@ -603,6 +627,8 @@ def _control(
         optional.add("enabled")
     if kind in SUPPORTED_EVENTS:
         optional.add("events")
+    if kind == "panel":
+        optional.add("tabDisplay")
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
@@ -747,7 +773,8 @@ def _control(
                        tab_order=tab_order, enabled=enabled, font=font)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
-        return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order, enabled=enabled)
+        return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order,
+                       enabled=enabled, tab_display=_tab_display(item, path))
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
@@ -768,7 +795,7 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "events"}),
+        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -828,4 +855,5 @@ def load_description(
             target = controls.get(action_source.casefold())
             if target is None or target.kind not in {"table", "fieldHtml"}:
                 raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
-    return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events)
+    return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
+                       tab_display=_tab_display(document, "description"))
