@@ -34,6 +34,8 @@ def position(left, top, right, bottom):
 
 
 def localized(text):
+    if isinstance(text, dict):
+        return [1, len(text), *([quoted(language), quoted(caption)] for language, caption in text.items())]
     return [1, 2, ['"en"', quoted(text)], ['"ru"', quoted(text)]]
 
 
@@ -54,19 +56,24 @@ def command_bar_record(style, placement, name, element_id, commands, *, auto_fil
     menu_type = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
     actions = []
     items = []
-    for item_id, (item_name, title, action, display) in enumerate(commands, start=1):
+    for item_id, command in enumerate(commands, start=1):
+        item_name, title, action, display = command[:4]
+        override_title, action_title = command[4:] if len(command) == 6 else (True, None)
         command_id = str(uuid4())
         caption = localized(title) if title else [1, 0]
         if isinstance(action, str):
             handler = quoted(action)
             picture = [4, 0, [0], '""', -1, -1, 1, 0, '""']
-            presentation = [1, handler, caption, caption, caption, picture, [0, 0, 0]]
+            action_caption = caption
+            if action_title is not None:
+                action_caption = localized(action_title) if action_title else [1, 0]
+            presentation = [1, handler, action_caption, caption, caption, picture, [0, 0, 0]]
             definition = [7, command_id, 1, "e1692cc2-605b-4535-84dd-28440238746c",
                           [3, handler, presentation], 0, 0]
         else:
             definition = [6, command_id, 1, STANDARD_ACTION_ID, action, 0]
         actions.append(definition)
-        item = [8, quoted(item_name), 0, 1, caption, 1, bar_id, item_id, "1e2", 0, display, 1, 0, 1, 0, 0]
+        item = [8, quoted(item_name), 0, 1, caption, int(override_title), bar_id, item_id, "1e2", 0, display, 1, 0, 1, 0, 0]
         items.extend([command_id, item])
     menu = [5, menu_type, 4, 0, len(actions), *items, [0 if auto_fill else -1, 0, [0]]]
     commands = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, 1, menu]

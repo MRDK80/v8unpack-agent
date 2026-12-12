@@ -27,9 +27,11 @@ from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
 @dataclass(frozen=True)
 class Command:
     name: str
-    title: str
+    title: str | dict[str, str]
     action: str | list
     display: int = 0
+    override_title: bool = True
+    action_title: str | dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,18 @@ def _caption(value, path: str) -> str:
     return "" if value == "" else _text(value, path)
 
 
+def _command_caption(value, path: str) -> str | dict[str, str]:
+    if not isinstance(value, dict):
+        return _caption(value, path)
+    captions = {}
+    for language, text in value.items():
+        language = _text(language, path + ".language")
+        if not isinstance(text, str) or "\0" in text:
+            raise ValueError(f"{path}.{language}: expected a string without NUL")
+        captions[language] = text
+    return captions
+
+
 def _control_font(value, path: str) -> ControlFont:
     switches = ("bold", "italic", "underline", "strikeout")
     item = _object(value, set(), path, optional=frozenset({"name", "size", "styleItem", *switches}))
@@ -252,9 +266,10 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
     commands = []
     for index, item in enumerate(_array(value, path)):
         location = f"{path}[{index}]"
-        item = _object(item, {"name", "title"}, location, optional=frozenset({"display", "handler", "standardAction"}))
+        item = _object(item, {"name", "title"}, location,
+                       optional=frozenset({"display", "handler", "standardAction", "overrideTitle", "actionTitle"}))
         name = _name(item["name"], location + ".name", seen)
-        title = _caption(item["title"], location + ".title")
+        title = _command_caption(item["title"], location + ".title")
         presentation = item.get("display", "auto")
         if not isinstance(presentation, str) or presentation not in _COMMAND_DISPLAY:
             raise ValueError(f"{location}.display: expected auto, text, image or textAndImage")
@@ -267,7 +282,15 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
                 raise ValueError(f"{location}.handler: procedure {action!r} missing from BSL module")
         else:
             action = standard_action(item["standardAction"], location + ".standardAction")
-        commands.append(Command(name, title, action, _COMMAND_DISPLAY[presentation]))
+        override_title = item.get("overrideTitle", True)
+        if type(override_title) is not bool:
+            raise ValueError(f"{location}.overrideTitle: expected true or false")
+        action_title = None
+        if "actionTitle" in item:
+            if not isinstance(action, str):
+                raise ValueError(f"{location}.actionTitle: requires a BSL handler")
+            action_title = _command_caption(item["actionTitle"], location + ".actionTitle")
+        commands.append(Command(name, title, action, _COMMAND_DISPLAY[presentation], override_title, action_title))
     return tuple(commands)
 
 
