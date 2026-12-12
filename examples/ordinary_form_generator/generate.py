@@ -196,6 +196,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             set_read_only(raw, control.kind, control.read_only)
         if control.enabled is not None:
             set_enabled(raw, control.kind, control.enabled)
+        if control.font is not None:
+            appearance = raw[2][2][0][0] if control.kind == "field" else raw[2][1][0]
+            appearance[4] = control.font.wire()
         entry["raw"] = raw
         records[key] = entry
         return node

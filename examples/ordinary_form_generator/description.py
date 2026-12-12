@@ -4,11 +4,14 @@ import json
 import re
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from math import isfinite
 from pathlib import Path
+from uuid import UUID
 
 from .availability import ENABLED_KINDS
 from .bindings import Binding, BindingResolver, resolve_column_member
+from .control_font import ControlFont
 from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
 from .generated_types import MetadataExport
 from .platform_actions import standard_action
@@ -60,6 +63,7 @@ class Control:
     choice_button: bool | None = None
     mask: str = ""
     multiline: bool = False
+    font: ControlFont | None = None
     columns: tuple[Column, ...] = ()
     static_columns: tuple[ScreenColumn, ...] | None = None
     events: tuple[tuple[str, str], ...] = ()
@@ -154,6 +158,36 @@ def _text(value, path: str) -> str:
 
 def _caption(value, path: str) -> str:
     return "" if value == "" else _text(value, path)
+
+
+def _control_font(value, path: str) -> ControlFont:
+    switches = ("bold", "italic", "underline", "strikeout")
+    item = _object(value, set(), path, optional=frozenset({"name", "size", "styleItem", *switches}))
+    overrides = {name: item[name] for name in switches if name in item}
+    for name, enabled in overrides.items():
+        if type(enabled) is not bool:
+            raise ValueError(f"{path}.{name}: expected a boolean")
+    family = _text(item["name"], path + ".name") if "name" in item else None
+    size_tenths = None
+    if "size" in item:
+        size = item["size"]
+        scaled = Decimal(str(size)) * 10 if type(size) in (float, int) else Decimal("NaN")
+        if not scaled.is_finite() or not 0 < scaled < 2**31 or scaled != scaled.to_integral_value():
+            raise ValueError(f"{path}.size: expected a positive size in tenths of a point")
+        size_tenths = int(scaled)
+    style_item: int | str | None = None
+    if "styleItem" in item:
+        reference = item["styleItem"]
+        if type(reference) is int and -(2**31) <= reference < 0:
+            style_item = reference
+        elif isinstance(reference, str):
+            try:
+                style_item = str(UUID(reference))
+            except ValueError:
+                raise ValueError(f"{path}.styleItem: expected a negative built-in identifier or UUID") from None
+        else:
+            raise ValueError(f"{path}.styleItem: expected a negative built-in identifier or UUID")
+    return ControlFont(name=family, size_tenths=size_tenths, style_item=style_item, **overrides)
 
 
 def _name(value, path: str, seen: set[str] | None = None) -> str:
@@ -474,6 +508,8 @@ def _control(
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
         raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
     optional = set() if cell_placement else {"anchors", "tabOrder"}
+    if kind in {"field", "group", "label"}:
+        optional.add("font")
     if kind in READ_ONLY_KINDS:
         optional.add("readOnly")
     if kind in ENABLED_KINDS:
@@ -510,6 +546,7 @@ def _control(
     tab_order = item.get("tabOrder")
     if "tabOrder" in item and (type(tab_order) is not int or tab_order == 0 or not -(2**31) <= tab_order < 2**31):
         raise ValueError(f"{path}.tabOrder: expected a nonzero signed 32-bit integer")
+    font = _control_font(item["font"], path + ".font") if "font" in item else None
     read_only = item.get("readOnly")
     if "readOnly" in item and type(read_only) is not bool:
         raise ValueError(f"{path}.readOnly: expected true or false")
@@ -591,7 +628,7 @@ def _control(
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
-            multiline=multiline, columns=columns, events=events,
+            multiline=multiline, font=font, columns=columns, events=events,
             static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
         )
     if kind == "tableField":
@@ -619,7 +656,8 @@ def _control(
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")
-        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled)
+        return Control(name, kind, rect, title=title, anchors=anchors,
+                       tab_order=tab_order, enabled=enabled, font=font)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
         return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order, enabled=enabled)
