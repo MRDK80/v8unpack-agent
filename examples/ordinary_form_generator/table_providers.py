@@ -1,5 +1,6 @@
 """Ordinary table data providers for value tables and named metadata collections."""
 
+from dataclasses import dataclass
 from typing import Literal
 
 from .report_builder import REPORT_BUILDER_PROVIDERS
@@ -28,6 +29,20 @@ _PROVIDERS = {
     "TaskList": ["6438f3ff-436d-4690-a134-d62bf247035b", [3, 1, 1, [0], 0, [3, 1, [0, 1]], 0]],
     **REPORT_BUILDER_PROVIDERS,
 }
+
+
+@dataclass(frozen=True)
+class CatalogTreeLink:
+    control: str | None
+    selector: int | None = None
+    path: tuple[tuple[int, ...], ...] = ()
+
+    def wire(self, identifiers: dict[str, str]) -> list:
+        if self.selector is not None:
+            assert self.control is not None
+            target_id = int(identifiers[self.control.casefold()])
+            return [1, "1fd7d9d4-0172-40e8-a7c6-b17e872d8c75", [1, target_id, self.selector]]
+        return [0, "c866d8e7-76ff-4334-9d02-144f1efe5e1d", [2, len(self.path), *map(list, self.path)]]
 
 
 def table_provider_family(domain: Domain) -> str:

@@ -150,6 +150,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     set_list_edit_mode(raw, family, control.edit_mode)
                 if control.dialog_edit_command is not None:
                     set_dialog_edit_command(raw, family, control.dialog_edit_command)
+                if control.tree_links:
+                    links = [link.wire(identifiers) for link in control.tree_links]
+                    raw[2][3][1][9] = [1, len(links), *links]
                 if control.static_columns is not None:
                     set_static_columns(raw, control.static_columns, column_provider(binding.domain), button_style)
             elif control.kind == "label":
