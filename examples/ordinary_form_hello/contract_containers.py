@@ -1,11 +1,34 @@
 """Generate a nested contract panel and a command bar for a 0-27 research form."""
 
 from copy import deepcopy
+from dataclasses import dataclass
 from uuid import uuid4
 
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
 STANDARD_ACTION_ID = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
+_BSL_ACTION_ID = "e1692cc2-605b-4535-84dd-28440238746c"
+DEFAULT_MENU_NAMESPACE = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
+ROOT_MENU_ID = 4
+AUTO_ACTIONS_MENU_ID = 55
+_MENU_ID = DEFAULT_MENU_NAMESPACE
+_SUBMENU_ACTION_ID = "c93a51ed-b2d1-47f1-948d-38373f8710af"
+_SEPARATOR_ACTION_ID = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
+_SEPARATOR_STYLE_ID = "9d0a2e40-b978-11d4-84b6-008048da06df"
+
+
+@dataclass(frozen=True)
+class Command:
+    name: str
+    title: str | dict[str, str]
+    action: str | list | None = None
+    display: int = 0
+    kind: str = "action"
+    commands: tuple["Command", ...] = ()
+    override_title: bool = True
+    action_title: str | dict[str, str] | None = None
+    menu_id: int | None = None
+    menu_namespace: str = DEFAULT_MENU_NAMESPACE
 
 
 def position(left, top, right, bottom):
@@ -46,37 +69,85 @@ def command_bar(style, element_id):
         position(8, 160, 392, 187),
         "ContractCommands",
         element_id,
-        [("PrintNumber", "Print number", "PrintContractNumber", 0)],
+        (Command("PrintNumber", "Print number", "PrintContractNumber"),),
     )
 
 
-def command_bar_record(style, placement, name, element_id, commands, *, auto_fill=False, action_source=0):
+def command_bar_record(style, placement, name, element_id, commands: tuple[Command, ...], *,
+                       auto_fill=False, action_source=0):
     """Make actions and menu entries in declaration order, linked by UUID."""
+    commands = tuple(
+        command if isinstance(command, Command) else Command(
+            *command[:4],
+            override_title=command[4] if len(command) == 6 else True,
+            action_title=command[5] if len(command) == 6 else None,
+        )
+        for command in commands
+    )
     bar_id = str(uuid4())
-    menu_type = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
-    actions = []
-    items = []
-    for item_id, command in enumerate(commands, start=1):
-        item_name, title, action, display = command[:4]
-        override_title, action_title = command[4:] if len(command) == 6 else (True, None)
-        command_id = str(uuid4())
-        caption = localized(title) if title else [1, 0]
-        if isinstance(action, str):
-            handler = quoted(action)
-            picture = [4, 0, [0], '""', -1, -1, 1, 0, '""']
-            action_caption = caption
-            if action_title is not None:
-                action_caption = localized(action_title) if action_title else [1, 0]
-            presentation = [1, handler, action_caption, caption, caption, picture, [0, 0, 0]]
-            definition = [7, command_id, 1, "e1692cc2-605b-4535-84dd-28440238746c",
-                          [3, handler, presentation], 0, 0]
-        else:
-            definition = [6, command_id, 1, STANDARD_ACTION_ID, action, 0]
-        actions.append(definition)
-        item = [8, quoted(item_name), 0, 1, caption, int(override_title), bar_id, item_id, "1e2", 0, display, 1, 0, 1, 0, 0]
-        items.extend([command_id, item])
-    menu = [5, menu_type, 4, 0, len(actions), *items, [0 if auto_fill else -1, 0, [0]]]
-    commands = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, 1, menu]
+    actions: list[list] = []
+    menus: list[list] = []
+    written_menus: set[tuple[str, int]] = set()
+    allocated = {(DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID)}
+    if auto_fill:
+        allocated.add((DEFAULT_MENU_NAMESPACE, AUTO_ACTIONS_MENU_ID))
+
+    def reserve_ids(entries: tuple[Command, ...]) -> None:
+        for command in entries:
+            if command.menu_id is not None:
+                allocated.add((command.menu_namespace, command.menu_id))
+            reserve_ids(command.commands)
+
+    reserve_ids(commands)
+
+    def add_menu(entries: tuple[Command, ...], namespace: str, menu_id: int, autofill: bool) -> None:
+        key = namespace, menu_id
+        if key in written_menus:
+            return
+        written_menus.add(key)
+        menu = [5, namespace, menu_id, 0, len(entries)]
+        menus.append(menu)
+        for command in entries:
+            command_id = str(uuid4())
+            item_id = len(actions) + 1
+            caption = localized(command.title) if command.title else [1, 0]
+            role = 0
+            child_id = None
+            if command.kind == "submenu":
+                role = 1
+                child_namespace = command.menu_namespace
+                if command.menu_id is not None:
+                    child_id = command.menu_id
+                else:
+                    child_id = ROOT_MENU_ID + len(menus)
+                    while (child_namespace, child_id) in allocated:
+                        child_id += 1
+                    allocated.add((child_namespace, child_id))
+                payload = [4, child_namespace, child_id, [1, 99, namespace, menu_id, 1], 0, 0]
+                definition = [6, command_id, 1, _SUBMENU_ACTION_ID, payload, 0]
+            elif command.kind == "separator":
+                role = 2
+                definition = [6, command_id, 1, _SEPARATOR_ACTION_ID, [1, _SEPARATOR_STYLE_ID, 0], 0]
+            elif isinstance(command.action, str):
+                handler = quoted(command.action)
+                picture = [4, 0, [0], '""', -1, -1, 1, 0, '""']
+                action_caption = caption
+                if command.action_title is not None:
+                    action_caption = localized(command.action_title) if command.action_title else [1, 0]
+                presentation = [1, handler, action_caption, caption, caption, picture, [0, 0, 0]]
+                definition = [7, command_id, 1, _BSL_ACTION_ID, [3, handler, presentation], 0, 0]
+            else:
+                definition = [6, command_id, 1, STANDARD_ACTION_ID, command.action, 0]
+            item = [8, quoted(command.name), 0, 1, caption, int(role != 2 and command.override_title), bar_id, item_id, "1e2",
+                    role, command.display, 1, 0, 1, 0, 0]
+            actions.append(definition)
+            menu.extend([command_id, item])
+            if child_id is not None:
+                add_menu(command.commands, child_namespace, child_id, False)
+        menu.append([0 if autofill else -1, 0, [0]])
+
+    add_menu(commands, DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID, bool(auto_fill))
+    command_records = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, len(menus), *menus]
     # The style and placement match a horizontal bar with custom actions.
     style = deepcopy(style)
     style[9] = [3, 4, [0]]
@@ -89,8 +160,8 @@ def command_bar_record(style, placement, name, element_id, commands, *, auto_fil
         2,
         0,
         1,
-        commands,
-        menu_type,
+        command_records,
+        _MENU_ID,
         4,
         "9d0a2e40-b978-11d4-84b6-008048da06df" if auto_fill else "99f41f27-42ec-4568-b813-3c76fe526d07",
         0 if auto_fill else 1,
