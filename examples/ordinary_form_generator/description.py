@@ -643,7 +643,7 @@ def _screen_width(item: dict, path: str) -> tuple[int, str]:
 
 
 def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers: set[str],
-                    root: MetadataExport | None, path: str) -> tuple[ScreenColumn, ...]:
+                    root: MetadataExport | None, path: str, source_dir: Path) -> tuple[ScreenColumn, ...]:
     provider = column_provider(domain)
     data_types = {column.name.casefold(): column.type for column in columns}
     seen: set[str] = set()
@@ -653,7 +653,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices",
-                                "events",
+                                "events", "rowPictures",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
         name = _text(item["name"], loc + ".name")
@@ -699,6 +699,10 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             editor_type = (ValueType("string"),)
         if value_type is None:
             value_type = editor_type or ()
+        row_pictures = (
+            read_picture(item["rowPictures"], source_dir, root, loc + ".rowPictures")
+            if "rowPictures" in item else None
+        )
         editor_events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
             if editor_type is None:
@@ -708,7 +712,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             name, title, width, pixels, selectors, value_type, editor_type,
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
             editor_kind=editor_kind, editor_choices=editor_choices, editor_events=editor_events,
-            show_hierarchy=flags["showHierarchy"],
+            show_hierarchy=flags["showHierarchy"], row_pictures=row_pictures,
         ))
     return tuple(result)
 
@@ -971,7 +975,8 @@ def _control(
             else ()
         )
         static_columns = (
-            _static_columns(item["staticColumns"], domain, columns, handlers, metadata_root, path + ".staticColumns")
+            _static_columns(item["staticColumns"], domain, columns, handlers, metadata_root, path + ".staticColumns",
+                            source_dir)
             if "staticColumns" in item else None
         )
         events: tuple[tuple[str, str], ...] = ()

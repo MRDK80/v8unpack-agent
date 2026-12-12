@@ -196,3 +196,27 @@ def test_invalid_static_column_fails_before_build(tmp_path, columns, error):
     with pytest.raises(ValueError, match=error):
         generate(_source(tmp_path, columns), tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_row_picture_sheet_is_independent_of_picture_data(tmp_path):
+    bmp = bytes.fromhex(
+        "424d3a00000000000000360000002800000001000000010000000100180000000000"
+        "04000000000000000000000000000000000000000033ff00"
+    )
+    (tmp_path / "rows.bmp").write_bytes(bmp)
+    pictures = {"file": "rows.bmp", "transparentPixel": [0, 0]}
+    columns = [
+        _column(name="Decorated", pictureData="Index", rowPictures=pictures),
+        _column(name="Unbound", rowPictures=pictures),
+        _column(name="Control", pictureData="Index"),
+    ]
+    block, _ = _recovered(generate(_source(tmp_path, columns), tmp_path / "out"))
+    decorated, unbound, unchanged = (record[1] for record in block[1:])
+    assert decorated[4] == unchanged[4] == '"Index"'
+    assert unbound[4] == '""'
+    row_pictures = decorated[1][1][11]
+    assert unbound[1][1][11] == row_pictures
+    assert row_pictures[0:2] == ["4", "3"]
+    assert row_pictures[4:7] == ["0", "0", "1"]
+    assert b64decode(row_pictures[7][0][0].removeprefix("#base64:")) == bmp
+    assert unchanged[1][1][11][1] == "0"
