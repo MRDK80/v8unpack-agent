@@ -59,6 +59,7 @@ class Control:
     open_button: bool | None = None
     choice_button: bool | None = None
     mask: str = ""
+    multiline: bool = False
     columns: tuple[Column, ...] = ()
     static_columns: tuple[ScreenColumn, ...] | None = None
     events: tuple[tuple[str, str], ...] = ()
@@ -482,7 +483,7 @@ def _control(
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
-        optional.update({"choiceButton", "editorType", "mask", "openButton"})
+        optional.update({"choiceButton", "editorType", "mask", "multiline", "openButton"})
     if kind == "table":
         optional.update({"columns", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
@@ -573,6 +574,9 @@ def _control(
         mask = item.get("mask", "")
         if not isinstance(mask, str) or "\0" in mask:
             raise ValueError(f"{path}.mask: expected a string without NUL")
+        multiline = item.get("multiline", False)
+        if type(multiline) is not bool:
+            raise ValueError(f"{path}.multiline: expected a boolean")
         title = _text(item["title"], path + ".title") if kind in {"checkBox", "label"} else ""
         columns = (
             _columns(item["columns"], handlers, path + ".columns", metadata_root)
@@ -587,7 +591,7 @@ def _control(
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
-            columns=columns, events=events,
+            multiline=multiline, columns=columns, events=events,
             static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
         )
     if kind == "tableField":
