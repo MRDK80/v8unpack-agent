@@ -100,7 +100,11 @@ def test_counterparty_epf_preserves_head_labels_and_contact_types(tmp_path):
         assert attributes[attribute][1][0] == '"S"'
         assert attributes[attribute][2][0] == '"#"'
     assert controls["Card/Events"]["prop"] == "Contacts"
-    assert 'Новый ОписаниеТипов("Строка,СправочникСсылка.КонтактныеЛицаКонтрагентов")' in module
+    assert controls["Card/EventOwnerField"]["prop"] == "EventOwner"
+    assert attributes["EventOwner"] == attributes["Head"]
+    assert 'Новый ОписаниеТипов("СправочникСсылка.КонтактныеЛицаКонтрагентов")' in module
+    assert 'УстановитьДействие("НачалоВыбора", Новый Действие("BeginContactChoice"))' in module
+    assert 'УстановитьДействие("ОкончаниеВводаТекста", Новый Действие("ResolveContactInput"))' in module
 
 
 def test_receipt_epf_preserves_table_binding_and_recalculation(tmp_path):
