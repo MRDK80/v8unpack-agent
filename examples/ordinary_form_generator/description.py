@@ -9,6 +9,8 @@ from math import isfinite
 from pathlib import Path
 from uuid import UUID
 
+from examples.ordinary_form_hello.contract_containers import Command
+
 from .action_source_transfer import resolve_action_sources
 from .availability import ENABLED_KINDS
 from .bindings import Binding, BindingResolver, resolve_column_member
@@ -22,16 +24,6 @@ from .table_providers import ColumnProvider, column_provider, table_provider
 from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
 from .view_mode import READ_ONLY_KINDS
 from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
-
-
-@dataclass(frozen=True)
-class Command:
-    name: str
-    title: str | dict[str, str]
-    action: str | list
-    display: int = 0
-    override_title: bool = True
-    action_title: str | dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -266,13 +258,30 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
     commands = []
     for index, item in enumerate(_array(value, path)):
         location = f"{path}[{index}]"
-        item = _object(item, {"name", "title"}, location,
-                       optional=frozenset({"display", "handler", "standardAction", "overrideTitle", "actionTitle"}))
+        kind = item.get("kind", "action") if isinstance(item, dict) else "action"
+        common = {"kind", "display"}
+        if kind == "submenu":
+            item = _object(item, {"name", "title", "commands"}, location, optional=frozenset(common))
+        elif kind == "separator":
+            item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
+        elif kind == "action":
+            item = _object(item, {"name", "title"}, location,
+                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle"}))
+        else:
+            raise ValueError(f"{location}.kind: expected action, submenu or separator")
         name = _name(item["name"], location + ".name", seen)
-        title = _command_caption(item["title"], location + ".title")
+        title = _command_caption(item.get("title", ""), location + ".title")
         presentation = item.get("display", "auto")
         if not isinstance(presentation, str) or presentation not in _COMMAND_DISPLAY:
             raise ValueError(f"{location}.display: expected auto, text, image or textAndImage")
+        display = _COMMAND_DISPLAY[presentation]
+        if kind == "separator":
+            commands.append(Command(name, title, display=display, kind=kind))
+            continue
+        if kind == "submenu":
+            children = _commands(item["commands"], handlers, location + ".commands")
+            commands.append(Command(name, title, display=display, kind=kind, commands=children))
+            continue
         if ("handler" in item) == ("standardAction" in item):
             raise ValueError(f"{location}: specify exactly one of handler and standardAction")
         action: str | list
@@ -290,7 +299,7 @@ def _commands(value, handlers: set[str], path: str) -> tuple[Command, ...]:
             if not isinstance(action, str):
                 raise ValueError(f"{location}.actionTitle: requires a BSL handler")
             action_title = _command_caption(item["actionTitle"], location + ".actionTitle")
-        commands.append(Command(name, title, action, _COMMAND_DISPLAY[presentation], override_title, action_title))
+        commands.append(Command(name, title, action, display, override_title=override_title, action_title=action_title))
     return tuple(commands)
 
 

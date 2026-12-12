@@ -161,15 +161,11 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             )
         elif control.kind == "commandPanel":
             node["type"] = "CommandPanel"
-            commands = [
-                (cmd.name, cmd.title, cmd.action, cmd.display, cmd.override_title, cmd.action_title)
-                for cmd in control.commands
-            ]
             source = control.action_source
             if isinstance(source, str):
                 source = int(identifiers[source.casefold()])
             raw = command_bar_record(
-                root_panel[1][1][0], placement, control.name, element_id, commands,
+                root_panel[1][1][0], placement, control.name, element_id, control.commands,
                 auto_fill=control.auto_fill, action_source=source,
             )
         else:
