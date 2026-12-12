@@ -6,6 +6,7 @@ from xml.etree import ElementTree
 
 from .generated_types import MetadataExport, UnknownGeneratedType
 from .type_patterns import (
+    CONSTANTS_SET_UUID,
     Domain,
     UnsupportedMetadataType,
     ValueType,
@@ -108,6 +109,19 @@ def _standard_domain(name: str, node: ElementTree.Element, owner: str, export: M
 def _step(step, domain: Domain | None, export: MetadataExport | None, path: str):
     if type(step) is int:
         return (str(step),), None
+    if domain == (ValueType("platform", (CONSTANTS_SET_UUID,)),):
+        if isinstance(step, str) and step.isidentifier():
+            if export is None:
+                raise ValueError(f"{path}: a named constant requires --metadata-root")
+            constant = export.constant(step, path)
+            if constant is None:
+                raise ValueError(f"{path}: unknown constant {step!r}")
+            return ("0", _uuid(constant.get("uuid"), path)), _member_type(constant, export, path)
+        if isinstance(step, dict) and step.keys() == {"uuid"}:
+            uid = _uuid(step["uuid"], path)
+            constant = export.constant(uid, path) if export is not None else None
+            return ("0", uid), _member_type(constant, export, path) if constant is not None and export is not None else None
+        raise ValueError(f"{path}: expected a constant name or UUID")
     owner = None
     type_name = ""
     if domain and len(domain) == 1 and domain[0].reference and export:
@@ -243,6 +257,8 @@ class BindingResolver:
             parents.append(context)
             if len(context) == 1 and domain:
                 domain = tuple(item for item in domain if item.atom()[1:2] == [context[0]])
+            elif context == (CONSTANTS_SET_UUID,):
+                domain = (ValueType("platform", (CONSTANTS_SET_UUID,)),)
             selector, domain = _step(step, domain, self.export, f"{path}.path[{index}]")
             resolved.append(selector)
         if "type" in value:

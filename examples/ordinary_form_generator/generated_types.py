@@ -24,9 +24,10 @@ class MetadataExport:
         self._objects: dict[str, ElementTree.Element] = {}
 
     @cached_property
-    def _index(self) -> tuple[dict[str, set[tuple[str, str]]], dict[str, list[Path]]]:
+    def _index(self) -> tuple[dict[str, set[tuple[str, str]]], dict[str, list[Path]], dict[str, list[str]]]:
         declarations: dict[str, set[tuple[str, str]]] = defaultdict(set)
         owners: dict[str, list[Path]] = defaultdict(list)
+        constants: dict[str, list[str]] = defaultdict(list)
         if not self.root.is_dir():
             raise ValueError(f"--metadata-root: expected a directory, got {self.root}")
         for file in chain(sorted(self.root.glob("*.xml")), sorted(self.root.glob("*/*.xml"))):
@@ -39,11 +40,16 @@ class MetadataExport:
                 continue
             owner = f"{obj.tag.split('}')[-1]}.{name}"
             owners[owner].append(file)
+            if owner.startswith("Constant."):
+                constants[name.casefold()].append(owner)
+                uid = obj.get("uuid", "").lower()
+                if uid:
+                    constants[uid].append(owner)
             for entry in obj.findall(".//{*}InternalInfo/{*}GeneratedType"):
                 declared_name = entry.get("name")
                 if declared_name:
                     declarations[declared_name].add((owner, entry.findtext("{*}TypeId", "")))
-        return declarations, owners
+        return declarations, owners, constants
 
     def type_id(self, name, owner, path: str) -> str:
         name = _qualified(name, path)
@@ -66,6 +72,12 @@ class MetadataExport:
     def type_owner(self, name: str, uid: str) -> str | None:
         owners = {owner for owner, type_id in self._index[0].get(name, ()) if type_id.lower() == uid.lower()}
         return next(iter(owners)) if len(owners) == 1 else None
+
+    def constant(self, selector: str, path: str) -> ElementTree.Element | None:
+        owners = self._index[2].get(selector.casefold(), [])
+        if len(owners) > 1:
+            raise ValueError(f"{path}: ambiguous constant {selector!r}")
+        return self.owner_object(owners[0], path) if owners else None
 
     def owner_object(self, owner, path: str) -> ElementTree.Element:
         owner = _qualified(owner, path)
