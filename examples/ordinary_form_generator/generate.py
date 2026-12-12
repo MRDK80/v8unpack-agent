@@ -2,6 +2,7 @@
 
 import json
 from argparse import ArgumentParser
+from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -266,9 +267,11 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
 
 
 
-def generate(source: Path, output: Path, metadata_root: MetadataRoot = None) -> Path:
+def generate(
+    source: Path, output: Path, metadata_root: MetadataRoot = None, *, native_controls: Mapping[int, str] | None = None,
+) -> Path:
     """Generate an EPF and verify the ordinary form after re-extraction."""
-    description = load_description(source, metadata_root)
+    description = load_description(source, metadata_root, native_controls=native_controls)
     module = module_with_tables(description)
     root = write_source(output)
     folder = root / "Form" / "MainForm"
