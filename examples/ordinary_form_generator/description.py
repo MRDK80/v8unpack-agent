@@ -284,7 +284,7 @@ def _commands(
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
             item = _object(item, {"name", "title"}, location,
-                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle"}))
+                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle", "tooltip"}))
         else:
             raise ValueError(f"{location}.kind: expected action, submenu or separator")
         name = _name(item["name"], location + ".name", None if kind == "separator" else seen)
@@ -350,7 +350,13 @@ def _commands(
             if not isinstance(action, str):
                 raise ValueError(f"{location}.actionTitle: requires a BSL handler")
             action_title = _command_caption(item["actionTitle"], location + ".actionTitle")
-        commands.append(Command(name, title, action, display, override_title=override_title, action_title=action_title))
+        tooltip = None
+        if "tooltip" in item:
+            if not isinstance(action, str):
+                raise ValueError(f"{location}.tooltip: requires a BSL handler")
+            tooltip = _command_caption(item["tooltip"], location + ".tooltip")
+        commands.append(Command(name, title, action, display, override_title=override_title,
+                                action_title=action_title, tooltip=tooltip))
     return tuple(commands)
 
 

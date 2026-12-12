@@ -90,11 +90,35 @@ def test_command_panel_frame_flags_survive_reextraction_without_changing_actions
     assert all(state[7][5][4][1] == '"Handle"' for state in states)
 
 
+def test_command_tooltip_is_independent_of_visible_text(tmp_path):
+    source = _write_source(tmp_path, [_panel("Mixed", 4, commands=[
+        {"name": "Text", "title": "Apply", "handler": "Handle", "tooltip": {"ru": "Применить настройки"}},
+        {"name": "Empty", "title": "Clear", "handler": "Handle", "tooltip": ""},
+        {"name": "Default", "title": "Help", "handler": "Handle"},
+    ])])
+    artifact = generate(source, tmp_path / "out")
+    repeat = artifact.parent / "repeat/Form/MainForm"
+    recovered = json.loads((repeat / "Form.elem.json").read_bytes())["data"]
+    table = recovered["Main/Mixed"]["raw"][2][1][7]
+    text, empty, default = table[5:8]
+    assert [definition[5] for definition in (text, empty, default)] == ["2", "2", "0"]
+    assert [definition[6] for definition in (text, empty, default)] == [
+        ["1", "1", ['"ru"', '"Применить настройки"']], ["1", "0"], "0",
+    ]
+    assert [definition[-1] for definition in (text, empty, default)] == ["0", "0", "0"]
+    menu = table[-1]
+    assert [menu[index][4][2][1] for index in (6, 8, 10)] == ['"Apply"', '"Clear"', '"Help"']
+    assert default[4][2][3] == menu[10][4]
+
+
 @pytest.mark.parametrize(("control", "error"), [
     (_panel("NoAction", 4, commands=[{"name": "Close", "title": ""}]), "exactly one"),
     (_panel("TwoActions", 4, commands=[
         {"name": "Close", "title": "", "handler": "Handle", "standardAction": CLOSE},
     ]), "exactly one"),
+    (_panel("StandardTooltip", 4, commands=[
+        {"name": "Close", "title": "", "standardAction": CLOSE, "tooltip": "Exit"},
+    ]), "requires a BSL handler"),
     (_panel("BadSource", 4, autoFill=True, actionSource={"control": "Absent"}), "named table"),
     (_panel("BadAuto", 4, autoFill=1), "expected a boolean"),
     (_panel("BadFrame", 4, buttonFrameFlags=3), "buttonFrameFlags: expected 4, 5, 6 or 7"),
