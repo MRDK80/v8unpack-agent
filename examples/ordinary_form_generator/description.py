@@ -82,6 +82,7 @@ class Control:
     standard_action: list | None = None
     auto_fill: bool = False
     button_alignment: int = 2
+    button_frame_flags: int = 7
     action_source: int | str = 0
     tab_order: int | None = None
     tab_display: int | None = None
@@ -283,10 +284,12 @@ def _commands(
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
             item = _object(item, {"name", "title"}, location,
-                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle"}))
+                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle", "tooltip", "key"}))
         else:
             raise ValueError(f"{location}.kind: expected action, submenu or separator")
-        name = _name(item["name"], location + ".name", None if kind == "separator" else seen)
+        name = _name(item["name"], location + ".name", None if kind == "separator" or "key" in item else seen)
+        if "key" in item:
+            _name(item["key"], location + ".key", seen)
         title = _command_caption(item.get("title", ""), location + ".title")
         presentation = item.get("display", "auto")
         if not isinstance(presentation, str) or presentation not in _COMMAND_DISPLAY:
@@ -349,7 +352,13 @@ def _commands(
             if not isinstance(action, str):
                 raise ValueError(f"{location}.actionTitle: requires a BSL handler")
             action_title = _command_caption(item["actionTitle"], location + ".actionTitle")
-        commands.append(Command(name, title, action, display, override_title=override_title, action_title=action_title))
+        tooltip = None
+        if "tooltip" in item:
+            if not isinstance(action, str):
+                raise ValueError(f"{location}.tooltip: requires a BSL handler")
+            tooltip = _command_caption(item["tooltip"], location + ".tooltip")
+        commands.append(Command(name, title, action, display, override_title=override_title,
+                                action_title=action_title, tooltip=tooltip))
     return tuple(commands)
 
 
@@ -650,7 +659,7 @@ def _control(
     if kind == "button":
         optional.add("standardAction")
     if kind == "commandPanel":
-        optional.update({"autoFill", "actionSource", "buttonAlignment"})
+        optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags"})
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
     required = {"kind", "name"} | _CONTROL_KEYS[kind]
@@ -785,8 +794,12 @@ def _control(
     alignment = item.get("buttonAlignment", "right")
     if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
         raise ValueError(f"{path}.buttonAlignment: expected left, center or right")
+    frame_flags = item.get("buttonFrameFlags", 7)
+    if type(frame_flags) is not int or frame_flags not in (4, 5, 6, 7):
+        raise ValueError(f"{path}.buttonFrameFlags: expected 4, 5, 6 or 7")
     return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
-                   auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment])
+                   auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment],
+                   button_frame_flags=frame_flags)
 
 
 def load_description(

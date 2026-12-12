@@ -29,6 +29,7 @@ class Command:
     action_title: str | dict[str, str] | None = None
     menu_id: int | None = None
     menu_namespace: str = DEFAULT_MENU_NAMESPACE
+    tooltip: str | dict[str, str] | None = None
 
 
 def position(left, top, right, bottom):
@@ -74,7 +75,7 @@ def command_bar(style, element_id):
 
 
 def command_bar_record(style, placement, name, element_id, commands: tuple[Command, ...], *,
-                       auto_fill=False, action_source=0, button_alignment=2):
+                       auto_fill=False, action_source=0, button_alignment=2, button_frame_flags=7):
     """Make actions and menu entries in declaration order, linked by UUID."""
     commands = tuple(
         command if isinstance(command, Command) else Command(
@@ -136,6 +137,9 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
                     action_caption = localized(command.action_title) if command.action_title else [1, 0]
                 presentation = [1, handler, action_caption, caption, caption, picture, [0, 0, 0]]
                 definition = [7, command_id, 1, _BSL_ACTION_ID, [3, handler, presentation], 0, 0]
+                if command.tooltip is not None:
+                    definition[5] = 2  # Use the explicit tooltip, including an empty one.
+                    definition.insert(6, localized(command.tooltip) if command.tooltip else [1, 0])
             else:
                 definition = [6, command_id, 1, STANDARD_ACTION_ID, command.action, 0]
             item = [8, quoted(command.name), 0, 1, caption, int(role != 2 and command.override_title), bar_id, item_id, "1e2",
@@ -151,7 +155,7 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
     # The style and placement match a horizontal bar with custom actions.
     style = deepcopy(style)
     style[9] = [3, 4, [0]]
-    style[11] = [3, 0, [0], 7, 1, 0, "00000000-0000-0000-0000-000000000000"]
+    style[11] = [3, 0, [0], button_frame_flags, 1, 0, "00000000-0000-0000-0000-000000000000"]
     properties = [
         style,
         9,
