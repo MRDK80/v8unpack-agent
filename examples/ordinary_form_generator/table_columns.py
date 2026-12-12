@@ -7,10 +7,11 @@ from examples.ordinary_form_hello.create_from_scratch import quoted
 from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
 
 from .description import Control, Description
-from .type_patterns import Domain
+from .type_patterns import SORT_DIRECTION_UUID, Domain
 
 _PRIMITIVES = {"number": "Число", "string": "Строка", "date": "Дата", "boolean": "Булево"}
 _PLATFORM_BSL = {
+    SORT_DIRECTION_UUID: "НаправлениеСортировки",
     "0dda99d9-ae9f-43d2-b7ac-44f3fb0d4059": "ПостроительОтчета",
     "v8:UUID": "УникальныйИдентификатор", "v8:StandardPeriod": "СтандартныйПериод",
     "v8:ValueStorage": "ХранилищеЗначения", "cfg:AnyIBRef": "ЛюбаяСсылка",
