@@ -30,6 +30,7 @@ class Command:
     menu_id: int | None = None
     menu_namespace: str = DEFAULT_MENU_NAMESPACE
     tooltip: str | dict[str, str] | None = None
+    picture: list | None = None
 
 
 def position(left, top, right, bottom):
@@ -136,10 +137,15 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
                 if command.action_title is not None:
                     action_caption = localized(command.action_title) if command.action_title else [1, 0]
                 presentation = [1, handler, action_caption, caption, caption, picture, [0, 0, 0]]
-                definition = [7, command_id, 1, _BSL_ACTION_ID, [3, handler, presentation], 0, 0]
+                flags = 0
+                overrides = []
                 if command.tooltip is not None:
-                    definition[5] = 2  # Use the explicit tooltip, including an empty one.
-                    definition.insert(6, localized(command.tooltip) if command.tooltip else [1, 0])
+                    flags |= 2  # Use the explicit tooltip, including an empty one.
+                    overrides.append(localized(command.tooltip) if command.tooltip else [1, 0])
+                if command.picture is not None:
+                    flags |= 1
+                    overrides.append(command.picture)
+                definition = [7, command_id, 1, _BSL_ACTION_ID, [3, handler, presentation], flags, *overrides, 0]
             else:
                 definition = [6, command_id, 1, STANDARD_ACTION_ID, command.action, 0]
             item = [8, quoted(command.name), 0, 1, caption, int(role != 2 and command.override_title), bar_id, item_id, "1e2",

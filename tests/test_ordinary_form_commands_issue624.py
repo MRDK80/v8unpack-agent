@@ -111,6 +111,25 @@ def test_command_tooltip_is_independent_of_visible_text(tmp_path):
     assert default[4][2][3] == menu[10][4]
 
 
+def test_bsl_command_picture_and_tooltip_survive_inside_submenu(tmp_path):
+    source = _write_source(tmp_path, [_panel("Menu", 4, commands=[
+        {"kind": "submenu", "name": "More", "title": "More", "commands": [
+            {"name": "Run", "title": "Run", "handler": "Handle", "tooltip": "Select an item",
+             "picture": {"pictureId": "00000000-0000-4000-8000-000000000001"}},
+        ]},
+        {"name": "Image", "title": "Image", "handler": "Handle", "picture": {"standardId": -9}},
+    ])])
+    artifact = generate(source, tmp_path / "out")
+    repeat = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    records = json.loads(repeat.read_bytes())["data"]["Main/Menu"]["raw"][2][1][7]
+    linked, built_in = records[6:8]
+    assert linked[5:7] == ["3", ["1", "2", ['"en"', '"Select an item"'], ['"ru"', '"Select an item"']]]
+    assert linked[7][:3] == ["4", "1", ["0", "00000000-0000-4000-8000-000000000001"]]
+    assert built_in[5] == "1"
+    assert built_in[6][:3] == ["4", "1", ["-9"]]
+    assert linked[-1] == built_in[-1] == "0"
+
+
 @pytest.mark.parametrize(("control", "error"), [
     (_panel("NoAction", 4, commands=[{"name": "Close", "title": ""}]), "exactly one"),
     (_panel("TwoActions", 4, commands=[
@@ -119,6 +138,9 @@ def test_command_tooltip_is_independent_of_visible_text(tmp_path):
     (_panel("StandardTooltip", 4, commands=[
         {"name": "Close", "title": "", "standardAction": CLOSE, "tooltip": "Exit"},
     ]), "requires a BSL handler"),
+    (_panel("StandardPicture", 4, commands=[
+        {"name": "Close", "title": "", "standardAction": CLOSE, "picture": {"standardId": -9}},
+    ]), "picture: requires a BSL handler"),
     (_panel("BadSource", 4, autoFill=True, actionSource={"control": "Absent"}), "named table"),
     (_panel("BadAuto", 4, autoFill=1), "expected a boolean"),
     (_panel("BadFrame", 4, buttonFrameFlags=3), "buttonFrameFlags: expected 4, 5, 6 or 7"),

@@ -333,7 +333,7 @@ _LABEL_PICTURE_POSITIONS = {"left": 1, "top": 2, "right": 3}
 
 
 def _commands(
-    value, handlers: set[str], path: str, *, auto_fill: bool = False,
+    value, handlers: set[str], path: str, source_dir: Path, metadata_root: MetadataExport | None, *, auto_fill: bool = False,
     menu_definitions: dict[tuple[str, int], tuple[str, tuple[Command, ...]] | None] | None = None,
 ) -> tuple[Command, ...]:
     if menu_definitions is None:
@@ -353,7 +353,8 @@ def _commands(
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
             item = _object(item, {"name", "title"}, location,
-                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle", "tooltip", "key"}))
+                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle",
+                                                       "tooltip", "key", "actionTitle", "picture"}))
         else:
             raise ValueError(f"{location}.kind: expected action, submenu or separator")
         name = _name(item["name"], location + ".name", None if kind == "separator" or "key" in item else seen)
@@ -395,11 +396,11 @@ def _commands(
                     children = previous[1]
                 else:
                     menu_definitions[key] = None
-                    children = _commands(item["commands"], handlers, child_path,
+                    children = _commands(item["commands"], handlers, child_path, source_dir, metadata_root,
                                          menu_definitions=menu_definitions)
                     menu_definitions[key] = declaration, children
             else:
-                children = _commands(item["commands"], handlers, child_path,
+                children = _commands(item["commands"], handlers, child_path, source_dir, metadata_root,
                                      menu_definitions=menu_definitions)
             commands.append(Command(name, title, display=display, kind=kind, commands=children,
                                     menu_id=menu_id, menu_namespace=namespace))
@@ -426,8 +427,13 @@ def _commands(
             if not isinstance(action, str):
                 raise ValueError(f"{location}.tooltip: requires a BSL handler")
             tooltip = _command_caption(item["tooltip"], location + ".tooltip")
+        picture = None
+        if "picture" in item:
+            if not isinstance(action, str):
+                raise ValueError(f"{location}.picture: requires a BSL handler")
+            picture = read_picture(item["picture"], source_dir, metadata_root, location + ".picture")
         commands.append(Command(name, title, action, display, override_title=override_title,
-                                action_title=action_title, tooltip=tooltip))
+                                action_title=action_title, tooltip=tooltip, picture=picture))
     return tuple(commands)
 
 
@@ -919,7 +925,8 @@ def _control(
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
-    commands = _commands(item["commands"], handlers, path + ".commands", auto_fill=auto_fill)
+    commands = _commands(item["commands"], handlers, path + ".commands", source_dir, metadata_root,
+                         auto_fill=auto_fill)
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
     alignment = item.get("buttonAlignment", "right")
     if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
