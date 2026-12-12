@@ -2,13 +2,14 @@
 
 import json
 import re
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import isfinite
 from pathlib import Path
 from uuid import UUID
 
+from .action_source_transfer import resolve_action_sources
 from .availability import ENABLED_KINDS
 from .bindings import Binding, BindingResolver, resolve_column_member
 from .control_font import ControlFont
@@ -678,10 +679,15 @@ def _control(
                    auto_fill=auto_fill, action_source=source)
 
 
-def load_description(source: Path, metadata_root: MetadataRoot = None) -> Description:
+def load_description(
+    source: Path, metadata_root: MetadataRoot = None, *, native_controls: Mapping[int, str] | None = None,
+) -> Description:
     """Read and validate the description and its local BSL module before building."""
+    raw = json.loads(source.read_text(encoding="utf-8-sig"))
+    if native_controls is not None:
+        raw = resolve_action_sources(raw, native_controls)
     document = _object(
-        json.loads(source.read_text(encoding="utf-8-sig")),
+        raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
         optional=frozenset({"owner", "mainAttribute", "events"}),
