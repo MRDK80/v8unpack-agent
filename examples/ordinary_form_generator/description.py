@@ -284,10 +284,12 @@ def _commands(
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
             item = _object(item, {"name", "title"}, location,
-                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle", "tooltip"}))
+                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle", "tooltip", "key"}))
         else:
             raise ValueError(f"{location}.kind: expected action, submenu or separator")
-        name = _name(item["name"], location + ".name", None if kind == "separator" else seen)
+        name = _name(item["name"], location + ".name", None if kind == "separator" or "key" in item else seen)
+        if "key" in item:
+            _name(item["key"], location + ".key", seen)
         title = _command_caption(item.get("title", ""), location + ".title")
         presentation = item.get("display", "auto")
         if not isinstance(presentation, str) or presentation not in _COMMAND_DISPLAY:
