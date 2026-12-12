@@ -123,3 +123,13 @@ def test_receipt_epf_preserves_table_binding_and_recalculation(tmp_path):
         assert f'Колонки.{column}.ЭлементУправления.УстановитьДействие("ПриИзменении",' in module
     assert "Колонки.Amount.ТолькоПросмотр = Истина;" in module
     assert "РежимЗаписиДокумента.Запись" in module
+
+
+def test_receipt_post_command_can_be_invoked_from_the_epf(tmp_path):
+    controls, _, module = _build("record_receipt", tmp_path)
+    panel_commands = controls["Card/Actions"]["raw"][2][1][7]
+    action_count = int(panel_commands[4])
+    handlers = {action[4][1] for action in panel_commands[5:5 + action_count]}
+    assert {'"SaveReceipt"', '"PostReceipt"'} <= handlers
+    assert "Процедура LoadSavedReceipt(Ссылка) Экспорт" in module
+    assert "Документ.Записать(РежимЗаписиДокумента.Проведение, РежимПроведенияДокумента.Неоперативный)" in module

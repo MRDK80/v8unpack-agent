@@ -37,6 +37,11 @@
               "handler": "SaveReceipt"
             },
             {
+              "name": "Post",
+              "title": "Post saved receipt",
+              "handler": "PostReceipt"
+            },
+            {
               "name": "Native",
               "title": "Open native form",
               "handler": "OpenNative"
