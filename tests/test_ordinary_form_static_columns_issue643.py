@@ -86,6 +86,58 @@ def test_invalid_column_editor_options_are_rejected(tmp_path, options, error):
     with pytest.raises(ValueError, match=error):
         generate(source, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+def test_standalone_catalog_table_keeps_provider_and_columns_without_binding(tmp_path):
+    owner = tmp_path / "Catalogs" / "Sample.xml"
+    owner.parent.mkdir()
+    owner.write_text(f"""<MetaDataObject>
+      <Catalog><InternalInfo><GeneratedType name="CatalogList.Sample">
+        <TypeId>{_TYPE}</TypeId>
+      </GeneratedType></InternalInfo><Properties><Name>Sample</Name></Properties>
+      <ChildObjects><Attribute uuid="{_MEMBER}"><Properties><Name>Marked</Name></Properties></Attribute></ChildObjects>
+      </Catalog>
+    </MetaDataObject>""", encoding="utf-8")
+    source = _source(tmp_path, [
+        _column(name="Icon", title="", systemColumn=True, editorType=None),
+        _column(name="Code", data=-2, valueType="string"),
+        _column(name="Description", data=-3, valueType="string"),
+        _column(name="Score", data={"uuid": _MEMBER}, valueType="number"),
+        _column(name="Mark", checkData={"uuid": _MEMBER}, editorType=None),
+    ], provider="CatalogList.Sample")
+    document = json.loads(source.read_text(encoding="utf-8"))
+    document["attributes"].clear()
+    document["pages"][0]["controls"][0].pop("attribute")
+    source.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+
+    artifact = generate(source, tmp_path / "out", metadata_root=tmp_path)
+    form = artifact.parent / "repeat/Form/MainForm"
+    elements = json.loads((form / "Form.elem.json").read_bytes())
+    entry = elements["data"]["Main/Grid"]
+    assert not entry.get("prop")
+    assert [prop["name"] for prop in elements["props"]] == ["ОбработкаОбъект"]
+    raw = entry["raw"]
+    assert raw[2][1] == ['"Pattern"', ['"#"', _TYPE]]
+    assert raw[2][3][0] == "99f52caa-7b96-4bd4-a649-aedbd230a555"
+    block, module = _recovered(artifact)
+    assert block[0] == "5"
+    assert all(record[0] == _LIST for record in block[1:])
+    assert block[4][1][1][2] == ["0", _MEMBER]
+    assert block[5][1][1][3] == ["0", _MEMBER]
+    assert module == MODULE
+
+
+@pytest.mark.parametrize(("provider", "bound", "error"), [
+    ("CatalogList.Sample", True, "exactly one of attribute and provider"),
+    ("valueTable", False, "expected CatalogList"),
+    (None, False, "expected CatalogList"),
+])
+def test_standalone_table_requires_explicit_catalog_provider(tmp_path, provider, bound, error):
+    source = _source(tmp_path, [_column()], provider=provider)
+    if not bound:
+        description = json.loads(source.read_text(encoding="utf-8"))
+        description["pages"][0]["controls"][0].pop("attribute")
+        source.write_text(json.dumps(description), encoding="utf-8")
+    with pytest.raises(ValueError, match=error):
+        generate(source, tmp_path / "out")
 
 
 @pytest.mark.parametrize(("options", "encoded"), [

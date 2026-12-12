@@ -94,6 +94,7 @@ class Control:
     columns: tuple[Column, ...] = ()
     static_columns: tuple[ScreenColumn, ...] | None = None
     available_fields: str | None = None
+    table_provider_domain: Domain | None = None
     events: tuple[tuple[str, str], ...] = ()
     binding: Binding | None = None
     option: list | None = None
@@ -393,7 +394,7 @@ _CONTROL_KEYS = {
     "field": {"attribute"},
     "label": {"title"},
     "group": {"title"},
-    "table": {"attribute"},
+    "table": set(),
     "checkBox": {"attribute", "title"},
     "selectField": set(),
     "panel": {"pages"},
@@ -854,7 +855,8 @@ def _control(
         optional.update({"attribute", "openButton"})
     if kind == "table":
         optional.update({
-            "availableFields", "changeRowComposition", "choiceMode", "columns", "dialogEditCommand", "editMode", "events",
+            "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
+            "dialogEditCommand", "editMode", "events",
             "hierarchicalView", "reorderRows", "staticColumns", "tree", "treeLink",
         })
     if kind == "label" or kind in DATA_WIDGETS:
@@ -945,12 +947,18 @@ def _control(
                        read_only=read_only, events=select_events, open_button=open_button, visible=visible,
                        choices=_select_choices(item["choices"], metadata_root, path + ".choices")
                        if "choices" in item else None)
+    if kind == "table" and ("attribute" in item) == ("provider" in item):
+        raise ValueError(f"{path}: expected exactly one of attribute and provider")
     if kind in _BOUND_KINDS or "attribute" in item:
-        binding = resolver.resolve(item["attribute"], path + ".attribute")
-        if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
-            raise ValueError(f"{path}.attribute.type: specify the terminal domain")
-        domain = binding.domain or ()
-        if binding.segments and "columns" in item:
+        binding = None
+        if kind == "table" and "provider" in item:
+            domain = resolver.standalone_provider(item["provider"], path + ".provider")
+        else:
+            binding = resolver.resolve(item["attribute"], path + ".attribute")
+            if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
+                raise ValueError(f"{path}.attribute.type: specify the terminal domain")
+            domain = binding.domain or ()
+        if binding is not None and binding.segments and "columns" in item:
             raise ValueError(f"{path}.columns: initialization requires a direct valueTable attribute")
         is_value_table = len(domain) == 1 and domain[0].kind == "valueTable"
         if kind == "table" and table_provider(domain) is None:
@@ -1050,10 +1058,12 @@ def _control(
                 allow_unresolved=kind in {"table", "field"},
             )
         return Control(
-            name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
+            name, kind, rect, attribute=(binding.root or "") if binding else "", binding=binding,
+            title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
             choice_from_list=choice_from_list, multiline=multiline, font=font, columns=columns, events=events,
-            static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
+            static_columns=static_columns, table_provider_domain=domain if kind == "table" else None,
+            tab_order=tab_order, enabled=enabled, read_only=read_only,
             available_fields=available_fields,
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,
             hierarchical_view=hierarchical_view, choice_mode=choice_mode,
