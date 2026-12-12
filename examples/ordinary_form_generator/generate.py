@@ -186,7 +186,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 left, top, right, bottom = control.rect
                 panel_width, panel_height = right - left, bottom - top
             node["child"] = make_pages(
-                f"{key}/", control.pages, panel_width, panel_height, panel[1], raw[-1], records
+                f"{key}/", control.pages, panel_width, panel_height, panel[1], raw[-1], records,
+                tab_display=control.tab_display,
             )
         if control.events:
             set_events(raw, control.kind, control.events)
@@ -211,6 +212,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         panel_style: list,
         child_record: list,
         records: dict,
+        *, tab_display: int | None,
     ) -> list[dict]:
         records[parent + "-pages-"] = [page_key(page.name, i) for i, page in enumerate(pages)]
         nodes = []
@@ -243,12 +245,17 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             panel_style[9] = 1
             panel_style[8][1] = 0
             panel_style[17:17] = [4294967295] * (len(pages) - 1)
+        if tab_display is not None:
+            panel_style[9] = tab_display
         if not nodes:
             child_record[:] = [0]
         attach_edges(panel_style, children)
         return nodes
 
-    elements["tree"] = make_pages("", description.pages, width, height, root_panel[1][1], root_panel[2], data)
+    elements["tree"] = make_pages(
+        "", description.pages, width, height, root_panel[1][1], root_panel[2], data,
+        tab_display=description.tab_display,
+    )
     elements["data"] = data
     if description.main_attribute is None:
         layout[2][0] = [-1]
