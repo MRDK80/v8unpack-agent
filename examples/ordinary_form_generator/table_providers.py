@@ -39,6 +39,16 @@ def table_provider(domain: Domain) -> list | None:
     return _PROVIDERS.get(family)
 
 
+def catalog_list(domain: Domain) -> bool:
+    """Whether the table is bound to a catalog list."""
+    return _family(domain) == "CatalogList"
+
+
+def set_catalog_hierarchical_view(raw: list, value: bool) -> None:
+    """Set the stored HierarchicalView flag on a CatalogList provider."""
+    raw[2][3][1][3] = int(value)
+
+
 ColumnProvider = Literal["named", "valueList", "section", "list"]
 
 
