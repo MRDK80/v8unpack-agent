@@ -1,15 +1,20 @@
 """Group, table and edge records for ordinary forms."""
 
+from __future__ import annotations
+
 from copy import deepcopy
+from typing import TYPE_CHECKING
 
 from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.contract_field import input_field_style
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
-from .description import Control
 from .selection_choices import ChoiceList
 from .table_providers import table_provider
 from .type_patterns import Domain, wire_pattern
+
+if TYPE_CHECKING:
+    from .description import Control
 
 _EDGE_CODES = {"top": 0, "bottom": 1, "left": 2, "right": 3}
 

@@ -12,10 +12,11 @@ from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.contract_field import field_record
 from examples.ordinary_form_hello.create_from_scratch import quoted, wire
 
+from .layout_records import check_box_record, select_field_record
+from .selection_choices import ChoiceList
 from .table_providers import ColumnProvider
 from .type_patterns import Domain, wire_pattern
 
-_INPUT_FIELD = "381ed624-9217-4e63-85db-c4c3cb87daae"
 _NO_EDITOR = "00000000-0000-0000-0000-000000000000"
 _EDITOR_STREAM = bytes.fromhex("0201534b6ff4888dc14ea0d5ebb6bda0a70d")
 _LIST_COLUMN = "48a6ebc3-fcc8-4f8f-b399-459fb32aa46b"
@@ -38,10 +39,22 @@ class ScreenColumn:
     visible: bool
     enabled: bool
     system_column: bool
+    editor_kind: str = "field"
+    editor_choices: ChoiceList | None = None
 
 
-def _editor_configuration(style: list, pattern: list) -> list:
-    config = field_record(style, [], "", "0", pattern)[2]
+def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
+    if column.editor_kind == "checkBox":
+        raw = check_box_record(style, [], "", "0", "")
+    elif column.editor_kind == "selectField":
+        raw = select_field_record(style, [], "", "0", column.editor_choices)
+    else:
+        assert column.editor_type is not None
+        raw = field_record(style, [], "", "0", wire_pattern(column.editor_type))
+    return raw[0], raw[2]
+
+
+def _editor_configuration(config: list) -> list:
     text = JsonContainerDecoder().encode_object(wire(config))
     payload = text.replace("\n", "\r\n").encode("utf-8-sig")
     framed = len(payload).to_bytes(8, "little") + payload
@@ -65,7 +78,8 @@ def _column_header(column: ScreenColumn, position: int, style: list) -> list:
     ]
     if column.editor_type is None:
         return [*header, _NO_EDITOR]
-    return [*header, _INPUT_FIELD, _editor_configuration(style, wire_pattern(column.editor_type))]
+    editor_class, config = _column_editor(column, style)
+    return [*header, editor_class, _editor_configuration(config)]
 
 
 def _column_record(column: ScreenColumn, position: int, provider: ColumnProvider, style: list) -> list:

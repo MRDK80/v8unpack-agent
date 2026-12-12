@@ -554,7 +554,8 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
         loc = f"{path}[{index}]"
         item = _object(
             col, {"name", "title", "width"}, loc,
-            optional=frozenset({"pixelWidth", "valueType", "editorType", *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
+            optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices",
+                                *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
         name = _text(item["name"], loc + ".name")
         if any(ord(symbol) < 32 for symbol in name) or name.casefold() in seen:
@@ -579,8 +580,20 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
             for key in _SCREEN_SELECTOR_KEYS[1:]
         ))
         value_type = parse_domain(item["valueType"], root, loc + ".valueType") if "valueType" in item else inferred
+        editor_kind = item.get("editorKind", "field")
+        if editor_kind not in ("field", "checkBox", "selectField"):
+            raise ValueError(f"{loc}.editorKind: expected field, checkBox or selectField")
+        editor_choices = None
+        if "editorChoices" in item:
+            if editor_kind != "selectField":
+                raise ValueError(f"{loc}.editorChoices: requires a selectField editor")
+            editor_choices = _select_choices(item["editorChoices"], root, loc + ".editorChoices")
         editor_type = value_type
-        if "editorType" in item:
+        if editor_kind != "field":
+            if "editorType" in item and item["editorType"] != []:
+                raise ValueError(f"{loc}.editorType: use valueType for a checkBox or selectField editor")
+            editor_type = ()
+        elif "editorType" in item:
             setting = item["editorType"]
             editor_type = parse_domain(setting, root, loc + ".editorType") if setting is not None else None
         elif editor_type is None and not flags["systemColumn"]:
@@ -590,6 +603,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
         result.append(ScreenColumn(
             name, title, width, pixels, selectors, value_type, editor_type,
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
+            editor_kind=editor_kind, editor_choices=editor_choices,
         ))
     return tuple(result)
 
