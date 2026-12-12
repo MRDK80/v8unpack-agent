@@ -29,7 +29,7 @@ def _set_edge_index(record: list, start: int, index: list[list[list]]) -> None:
 
 def attach_edges(panel_style: list, children: list[tuple[Control, str, list]]) -> None:
     """Resolve links after assigning IDs; index dependants on each target edge."""
-    ids = {control.name.casefold(): element_id for control, element_id, _ in children}
+    ids = {control.identifier.casefold(): element_id for control, element_id, _ in children}
     indices: dict[str, list[list[list]]] = {target: [[], [], [], []] for target in ids.values()}
     page_edges: list[list[list]] = [[], [], [], []]
     for control, element_id, placement in children:

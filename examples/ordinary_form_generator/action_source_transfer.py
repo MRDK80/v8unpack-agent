@@ -1,8 +1,9 @@
 """Translate native command panel source IDs before loading a description.
 
 ``native_controls`` must contain every element from the original form, not
-just elements selected for transfer. Otherwise an omitted target could look
-like a dangling reference.
+just elements selected for transfer. For a transferred element with a
+declared key, map the original ID to that key. Otherwise an omitted
+target could look like a dangling reference.
 """
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -31,7 +32,9 @@ def resolve_action_sources(
 
     nodes = list(walk(control for page in result.get("pages", []) for control in page.get("controls", [])))
     for node in nodes:
-        controls[node["name"].casefold()] = node["kind"]
+        identifier = node.get("key", node.get("name"))
+        if isinstance(identifier, str):
+            controls[identifier.casefold()] = node["kind"]
     for node in nodes:
         if node["kind"] != "commandPanel":
             continue

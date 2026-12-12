@@ -135,6 +135,11 @@ class Control:
     image_size_mode: int = 0
     tooltip: str | dict[str, str] | None = None
     owner_filter: str = ""
+    key: str | None = None
+
+    @property
+    def identifier(self) -> str:
+        return self.key or self.name
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -587,13 +592,15 @@ def _pages(
         pages.append(Page(name, title, controls))
     if not pages:
         raise ValueError(f"{path}: at least one page is required")
-    sibling_names = {control.name.casefold() for page in pages for control in page.controls}
+    sibling_keys = {control.identifier.casefold() for page in pages for control in page.controls}
     for page_index, page in enumerate(pages):
+        runtime_names: set[str] = set()
         for index, control in enumerate(page.controls):
+            location = f"{path}[{page_index}].controls[{index}]"
+            _name(control.name, location + ".name", runtime_names)
             for anchor in control.anchors:
-                if anchor.control and anchor.control.casefold() not in sibling_names:
-                    location = f"{path}[{page_index}].controls[{index}].anchors.{anchor.edge}"
-                    raise ValueError(f"{location}: unknown control {anchor.control!r} in this panel")
+                if anchor.control and anchor.control.casefold() not in sibling_keys:
+                    raise ValueError(f"{location}.anchors.{anchor.edge}: unknown control {anchor.control!r} in this panel")
     return tuple(pages)
 
 
@@ -840,7 +847,7 @@ def _control(
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
         raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
-    optional = set() if cell_placement else {"anchors", "tabOrder", "visible"}
+    optional = {"key"} if cell_placement else {"key", "anchors", "tabOrder", "visible"}
     if kind in {"field", "group", "label"}:
         optional.add("font")
     if kind in READ_ONLY_KINDS:
@@ -897,7 +904,8 @@ def _control(
     if not cell_placement:
         required.add("rect")
     item = _object(value, required, path, optional=frozenset(optional))
-    name = _name(item["name"], path + ".name", names)
+    name = _name(item["name"], path + ".name", None if "key" in item else names)
+    key = _name(item["key"], path + ".key", names) if "key" in item else None
     picture_position = item.get("picturePosition", "left")
     if not isinstance(picture_position, str) or picture_position not in _LABEL_PICTURE_POSITIONS:
         raise ValueError(f"{path}.picturePosition: expected left, top or right")
@@ -925,7 +933,7 @@ def _control(
     if not cell_placement:
         left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
         rect = (left, top, right, bottom)
-        anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
+        anchors = _anchors(item.get("anchors", {}), path + ".anchors", key or name, rect)
     if kind in {"indicator", "trackBar"}:
         minimum, maximum = item.get("minimum", 0), item.get("maximum", 100)
         step, page_step = item.get("step", 1), item.get("pageStep", 10)
@@ -936,7 +944,7 @@ def _control(
         binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
         if binding and (not binding.domain or len(binding.domain) != 1 or binding.domain[0].kind != "number"):
             raise ValueError(f"{path}.attribute: {kind} requires number")
-        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding, minimum=minimum,
+        return Control(name, kind, rect, key=key, anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding, minimum=minimum,
                        maximum=maximum, step=step, page_step=page_step, visible=visible)
     if kind == "radioBtn":
         binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
@@ -944,7 +952,7 @@ def _control(
         if not isinstance(group_start, bool):
             raise ValueError(f"{path}.groupStart: expected a boolean")
         radio_events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
-        return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
+        return Control(name, kind, rect, key=key, title=_caption(item.get("title", ""), path + ".title"),
                        anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding,
                        option=option_value(item.get("value"), metadata_root, path + ".value"),
                        group_start=group_start, events=radio_events, visible=visible)
@@ -953,7 +961,7 @@ def _control(
         if "openButton" in item and type(open_button) is not bool:
             raise ValueError(f"{path}.openButton: expected a boolean")
         select_events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
-        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled,
+        return Control(name, kind, rect, key=key, anchors=anchors, tab_order=tab_order, enabled=enabled,
                        read_only=read_only, events=select_events, open_button=open_button, visible=visible,
                        choices=_select_choices(item["choices"], metadata_root, path + ".choices")
                        if "choices" in item else None)
@@ -1090,7 +1098,7 @@ def _control(
         ):
             raise ValueError(f"{path}.ownerFilter: expected a CatalogList table")
         return Control(
-            name, kind, rect, attribute=(binding.root or "") if binding else "", binding=binding,
+            name, kind, rect, key=key, attribute=(binding.root or "") if binding else "", binding=binding,
             title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
             choice_from_list=choice_from_list, multiline=multiline, font=font, columns=columns, events=events,
@@ -1118,13 +1126,16 @@ def _control(
         children = tuple(_sheet_control(child, resolver, handlers, names, f"{path}.controls[{i}]",
                                         metadata_root, source_dir, i)
                          for i, child in enumerate(_array(item.get("controls", []), path + ".controls")))
-        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, read_only=read_only,
+        runtime_names: set[str] = set()
+        for index, child in enumerate(children):
+            _name(child.control.name, f"{path}.controls[{index}].name", runtime_names)
+        return Control(name, kind, rect, key=key, anchors=anchors, tab_order=tab_order, enabled=enabled, read_only=read_only,
                        document=document, sheet_controls=children, events=events, visible=visible)
     if kind == "separator":
         orientation = item.get("orientation", "auto")
         if not isinstance(orientation, str) or orientation not in SEPARATOR_ORIENTATION:
             raise ValueError(f"{path}.orientation: expected auto, vertical or horizontal")
-        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, orientation=orientation,
+        return Control(name, kind, rect, key=key, anchors=anchors, tab_order=tab_order, enabled=enabled, orientation=orientation,
                        visible=visible)
     if kind in WIDGETS:
         title = _caption(item.get("title", ""), path + ".title")
@@ -1138,20 +1149,20 @@ def _control(
             if any(event == "onClick" for event, _ in events):
                 raise ValueError(f"{path}: standardAction conflicts with events.onClick")
             action = standard_action(item["standardAction"], path + ".standardAction")
-        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
+        return Control(name, kind, rect, key=key, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
                        events=events, standard_action=action, read_only=read_only, picture=picture,
                        border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode])
     if kind in {"label", "group"}:
         title = _blank_control_caption(item["title"], path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
-        return Control(name, kind, rect, title=title, anchors=anchors,
+        return Control(name, kind, rect, key=key, title=title, anchors=anchors,
                        tab_order=tab_order, enabled=enabled, font=font, picture=picture,
                        picture_position=position_code, events=events, hyperlink=hyperlink, visible=visible,
                        tooltip=tooltip)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
-        return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order,
+        return Control(name, kind, rect, key=key, pages=pages, anchors=anchors, tab_order=tab_order,
                        enabled=enabled, tab_display=_tab_display(item, path), events=events, visible=visible)
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
@@ -1168,7 +1179,7 @@ def _control(
     secondary = item.get("secondary", False)
     if type(secondary) is not bool:
         raise ValueError(f"{path}.secondary: expected true or false")
-    return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
+    return Control(name, kind, rect, key=key, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
                    auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment],
                    button_frame_flags=frame_flags, secondary=secondary, visible=visible)
 
@@ -1258,7 +1269,7 @@ def load_description(
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
     resolver = BindingResolver(attributes, export, document["pages"])
     pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export, source.parent)
-    controls = {control.name.casefold(): control for control in walk_controls(
+    controls = {control.identifier.casefold(): control for control in walk_controls(
         control for page in pages for control in page.controls
     )}
     initial_focus = None
