@@ -73,6 +73,23 @@ def test_standard_commands_and_auto_fill_survive_reextraction(tmp_path):
     assert standalone[2][2] == ["1", ["0", STANDARD_GUID, payload]]
 
 
+def test_command_panel_frame_flags_survive_reextraction_without_changing_actions(tmp_path):
+    source = _write_source(tmp_path, [
+        _panel(f"Bar{index}", 4 + 30 * index, **options, commands=[
+            {"name": "Run", "title": "Run", "handler": "Handle"},
+        ])
+        for index, options in enumerate(({}, {"buttonFrameFlags": 4}, {"buttonFrameFlags": 5},
+                                         {"buttonFrameFlags": 6}, {"buttonFrameFlags": 7}))
+    ])
+    artifact = generate(source, tmp_path / "out")
+    repeat = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    data = json.loads(repeat.read_bytes())["data"]
+    states = [data[f"Main/Bar{index}"]["raw"][2][1] for index in range(5)]
+    assert [state[0][11][3] for state in states] == ["7", "4", "5", "6", "7"]
+    assert [state[4] for state in states] == ["2"] * 5
+    assert all(state[7][5][4][1] == '"Handle"' for state in states)
+
+
 @pytest.mark.parametrize(("control", "error"), [
     (_panel("NoAction", 4, commands=[{"name": "Close", "title": ""}]), "exactly one"),
     (_panel("TwoActions", 4, commands=[
@@ -80,6 +97,7 @@ def test_standard_commands_and_auto_fill_survive_reextraction(tmp_path):
     ]), "exactly one"),
     (_panel("BadSource", 4, autoFill=True, actionSource={"control": "Absent"}), "named table"),
     (_panel("BadAuto", 4, autoFill=1), "expected a boolean"),
+    (_panel("BadFrame", 4, buttonFrameFlags=3), "buttonFrameFlags: expected 4, 5, 6 or 7"),
     ({"name": "Invalid", "kind": "button", "rect": [4, 4, 80, 29],
       "standardAction": [6, True, *CLOSE[2:]]}, "32-bit integer"),
     ({"name": "Both", "kind": "button", "rect": [4, 4, 80, 29],

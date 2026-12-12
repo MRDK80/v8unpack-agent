@@ -82,6 +82,7 @@ class Control:
     standard_action: list | None = None
     auto_fill: bool = False
     button_alignment: int = 2
+    button_frame_flags: int = 7
     action_source: int | str = 0
     tab_order: int | None = None
     tab_display: int | None = None
@@ -650,7 +651,7 @@ def _control(
     if kind == "button":
         optional.add("standardAction")
     if kind == "commandPanel":
-        optional.update({"autoFill", "actionSource", "buttonAlignment"})
+        optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags"})
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
     required = {"kind", "name"} | _CONTROL_KEYS[kind]
@@ -785,8 +786,12 @@ def _control(
     alignment = item.get("buttonAlignment", "right")
     if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
         raise ValueError(f"{path}.buttonAlignment: expected left, center or right")
+    frame_flags = item.get("buttonFrameFlags", 7)
+    if type(frame_flags) is not int or frame_flags not in (4, 5, 6, 7):
+        raise ValueError(f"{path}.buttonFrameFlags: expected 4, 5, 6 or 7")
     return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
-                   auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment])
+                   auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment],
+                   button_frame_flags=frame_flags)
 
 
 def load_description(

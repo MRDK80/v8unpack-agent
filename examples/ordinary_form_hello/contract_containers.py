@@ -74,7 +74,7 @@ def command_bar(style, element_id):
 
 
 def command_bar_record(style, placement, name, element_id, commands: tuple[Command, ...], *,
-                       auto_fill=False, action_source=0, button_alignment=2):
+                       auto_fill=False, action_source=0, button_alignment=2, button_frame_flags=7):
     """Make actions and menu entries in declaration order, linked by UUID."""
     commands = tuple(
         command if isinstance(command, Command) else Command(
@@ -151,7 +151,7 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
     # The style and placement match a horizontal bar with custom actions.
     style = deepcopy(style)
     style[9] = [3, 4, [0]]
-    style[11] = [3, 0, [0], 7, 1, 0, "00000000-0000-0000-0000-000000000000"]
+    style[11] = [3, 0, [0], button_frame_flags, 1, 0, "00000000-0000-0000-0000-000000000000"]
     properties = [
         style,
         9,
