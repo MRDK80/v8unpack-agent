@@ -57,6 +57,7 @@ class Control:
     anchors: tuple[Anchor, ...] = ()
     editor_type: Domain | None = None
     open_button: bool | None = None
+    choice_button: bool | None = None
     columns: tuple[Column, ...] = ()
     static_columns: tuple[ScreenColumn, ...] | None = None
     events: tuple[tuple[str, str], ...] = ()
@@ -480,7 +481,7 @@ def _control(
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
-        optional.update({"editorType", "openButton"})
+        optional.update({"choiceButton", "editorType", "openButton"})
     if kind == "table":
         optional.update({"columns", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
@@ -565,6 +566,9 @@ def _control(
         open_button = item.get("openButton")
         if "openButton" in item and type(open_button) is not bool:
             raise ValueError(f"{path}.openButton: expected a boolean")
+        choice_button = item.get("choiceButton")
+        if "choiceButton" in item and type(choice_button) is not bool:
+            raise ValueError(f"{path}.choiceButton: expected a boolean")
         title = _text(item["title"], path + ".title") if kind in {"checkBox", "label"} else ""
         columns = (
             _columns(item["columns"], handlers, path + ".columns", metadata_root)
@@ -578,7 +582,7 @@ def _control(
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
-            editor_type=editor_type, open_button=open_button, columns=columns, events=events,
+            editor_type=editor_type, open_button=open_button, choice_button=choice_button, columns=columns, events=events,
             static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
         )
     if kind == "tableField":
