@@ -34,6 +34,7 @@ from examples.ordinary_form_hello.create_from_scratch import (
 from .availability import set_enabled
 from .bindings import Binding
 from .business_process_context import with_business_process_context
+from .characteristic_plan_context import with_characteristic_plan_context
 from .description import Control, Description, Page, load_description, walk_controls
 from .document_catalog_context import (
     factory_object_module,
@@ -387,8 +388,10 @@ def generate(
     )
     description, module = with_business_process_context(description, module)
     description, module = with_document_catalog_context(description, module)
+    module, object_module = with_characteristic_plan_context(description, module)
     root = write_source(output)
-    object_module = factory_object_module(description)
+    if object_module is None:
+        object_module = factory_object_module(description)
     if object_module is not None:
         (root / "ExternalDataProcessor.obj.bsl").write_text(object_module, encoding="utf-8")
         processor = _read(root / "ExternalDataProcessor.json")
