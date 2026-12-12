@@ -1,0 +1,864 @@
+"""Input schema for the synthetic ordinary-form generator."""
+
+import json
+import re
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from math import isfinite
+from pathlib import Path
+from uuid import UUID
+
+from examples.ordinary_form_hello.contract_containers import (
+    AUTO_ACTIONS_MENU_ID,
+    DEFAULT_MENU_NAMESPACE,
+    ROOT_MENU_ID,
+    Command,
+)
+
+from .action_source_transfer import resolve_action_sources
+from .availability import ENABLED_KINDS
+from .bindings import Binding, BindingResolver, resolve_column_member
+from .control_font import ControlFont
+from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
+from .generated_types import MetadataExport
+from .platform_actions import standard_action
+from .spreadsheet import read_document
+from .static_table_columns import ScreenColumn
+from .table_providers import ColumnProvider, column_provider, table_provider
+from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
+from .view_mode import READ_ONLY_KINDS
+from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
+
+
+@dataclass(frozen=True)
+class Anchor:
+    edge: str
+    target_edge: str
+    offset: int
+    control: str | None
+    slot: int
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    title: str
+    type: Domain
+    read_only: bool
+    on_change: str
+
+
+@dataclass(frozen=True)
+class Control:
+    name: str
+    kind: str
+    rect: tuple[int, int, int, int] | None
+    attribute: str = ""
+    title: str = ""
+    commands: tuple[Command, ...] = ()
+    pages: tuple["Page", ...] = ()
+    anchors: tuple[Anchor, ...] = ()
+    editor_type: Domain | None = None
+    open_button: bool | None = None
+    choice_button: bool | None = None
+    mask: str = ""
+    multiline: bool = False
+    font: ControlFont | None = None
+    columns: tuple[Column, ...] = ()
+    static_columns: tuple[ScreenColumn, ...] | None = None
+    events: tuple[tuple[str, str], ...] = ()
+    binding: Binding | None = None
+    option: list | None = None
+    group_start: bool = False
+    minimum: int = 0
+    maximum: int = 100
+    step: int = 1
+    page_step: int = 10
+    orientation: str = "auto"
+    page_size: tuple[int, int] | None = None
+    document: list | None = None
+    sheet_controls: tuple["SheetControl", ...] = ()
+    standard_action: list | None = None
+    auto_fill: bool = False
+    button_alignment: int = 2
+    action_source: int | str = 0
+    tab_order: int | None = None
+    tab_display: int | None = None
+    read_only: bool | None = None
+    enabled: bool | None = None
+
+
+def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
+    for control in controls:
+        yield control
+        for page in control.pages:
+            yield from walk_controls(page.controls)
+        yield from walk_controls(child.control for child in control.sheet_controls)
+
+
+@dataclass(frozen=True)
+class SheetControl:
+    control: Control
+    start: tuple[int, ...]
+    end: tuple[int, ...]
+    embedded: bool
+    visible: bool
+    parameters: tuple[int, ...]
+
+    def placement(self) -> list:
+        return [3, *self.start, *self.end, int(self.embedded), int(self.visible), *self.parameters]
+
+
+@dataclass(frozen=True)
+class Page:
+    name: str
+    title: str
+    controls: tuple[Control, ...]
+
+
+_SERVICE_ATTRIBUTE = "ОбработкаОбъект"
+
+
+@dataclass(frozen=True)
+class Description:
+    title: str
+    width: int
+    height: int
+    attributes: dict[str, Domain]
+    pages: tuple[Page, ...]
+    module: str
+    main_attribute: str | None = _SERVICE_ATTRIBUTE
+    service_attribute: str = _SERVICE_ATTRIBUTE
+    events: tuple[tuple[str, str], ...] = ()
+    tab_display: int | None = None
+
+
+def _object(
+    value, required: set[str], path: str, *, optional: frozenset[str] = frozenset()
+) -> dict:
+    if not isinstance(value, dict):
+        raise TypeError(f"{path}: expected an object")
+    missing = required - value.keys()
+    unexpected = value.keys() - required - optional
+    if missing:
+        raise ValueError(f"{path}: missing keys: {', '.join(sorted(missing))}")
+    if unexpected:
+        raise ValueError(f"{path}: unsupported keys: {', '.join(sorted(unexpected))}")
+    return value
+
+
+def _array(value, path: str) -> list:
+    if not isinstance(value, list):
+        raise TypeError(f"{path}: expected an array")
+    return value
+
+
+def _text(value, path: str) -> str:
+    if not isinstance(value, str) or not value.strip() or "\0" in value:
+        raise ValueError(f"{path}: expected a non-empty string")
+    return value
+
+
+def _caption(value, path: str) -> str:
+    return "" if value == "" else _text(value, path)
+
+
+def _command_caption(value, path: str) -> str | dict[str, str]:
+    if not isinstance(value, dict):
+        return _caption(value, path)
+    captions = {}
+    for language, text in value.items():
+        language = _text(language, path + ".language")
+        if not isinstance(text, str) or "\0" in text:
+            raise ValueError(f"{path}.{language}: expected a string without NUL")
+        captions[language] = text
+    return captions
+
+
+def _control_font(value, path: str) -> ControlFont:
+    switches = ("bold", "italic", "underline", "strikeout")
+    item = _object(value, set(), path, optional=frozenset({"name", "size", "styleItem", *switches}))
+    overrides = {name: item[name] for name in switches if name in item}
+    for name, enabled in overrides.items():
+        if type(enabled) is not bool:
+            raise ValueError(f"{path}.{name}: expected a boolean")
+    family = _text(item["name"], path + ".name") if "name" in item else None
+    size_tenths = None
+    if "size" in item:
+        size = item["size"]
+        scaled = Decimal(str(size)) * 10 if type(size) in (float, int) else Decimal("NaN")
+        if not scaled.is_finite() or not 0 < scaled < 2**31 or scaled != scaled.to_integral_value():
+            raise ValueError(f"{path}.size: expected a positive size in tenths of a point")
+        size_tenths = int(scaled)
+    style_item: int | str | None = None
+    if "styleItem" in item:
+        reference = item["styleItem"]
+        if type(reference) is int and -(2**31) <= reference < 0:
+            style_item = reference
+        elif isinstance(reference, str):
+            try:
+                style_item = str(UUID(reference))
+            except ValueError:
+                raise ValueError(f"{path}.styleItem: expected a negative built-in identifier or UUID") from None
+        else:
+            raise ValueError(f"{path}.styleItem: expected a negative built-in identifier or UUID")
+    return ControlFont(name=family, size_tenths=size_tenths, style_item=style_item, **overrides)
+
+
+def _name(value, path: str, seen: set[str] | None = None) -> str:
+    if not isinstance(value, str) or not value.isidentifier():
+        raise ValueError(f"{path}: expected an identifier")
+    if seen is not None:
+        key = value.casefold()
+        if key in seen:
+            raise ValueError(f"{path}: duplicate name {value!r}")
+        seen.add(key)
+    return value
+
+
+def _attribute_name(value, names: Collection[str], path: str, *, missing: str) -> str:
+    name = _name(value, path)
+    if name in names:
+        return name
+    for declared in names:
+        if declared.casefold() == name.casefold():
+            return declared
+    raise ValueError(f"{path}: {missing} attribute {name!r}")
+
+
+def _coordinates(value, count: int, path: str) -> list[int]:
+    array = _array(value, path)
+    if len(array) != count or any(type(n) is not int or n < 0 for n in array):
+        raise ValueError(f"{path}: expected {count} nonnegative integers")
+    return array
+
+
+_EDGES = {"left": "x", "right": "x", "top": "y", "bottom": "y"}
+# Opposite side and the coordinate indices used to keep the original extent.
+_OPPOSITE_EDGE = {
+    "left": ("right", 0, 2), "right": ("left", 2, 0),
+    "top": ("bottom", 1, 3), "bottom": ("top", 3, 1),
+}
+_BOUND_KINDS = {"field", "table", "checkBox", "selectField"}
+
+_CONTROL_KEYS = {
+    **{kind: set() for kind in WIDGETS},
+    "field": {"attribute"},
+    "label": {"title"},
+    "group": {"title"},
+    "table": {"attribute"},
+    "checkBox": {"attribute", "title"},
+    "selectField": {"attribute"},
+    "panel": {"pages"},
+    "commandPanel": {"commands"},
+}
+_PROCEDURE = re.compile(
+    r"^\s*(?:Процедура|Procedure)\s+(\w+)\s*\(", re.MULTILINE | re.IGNORECASE
+)
+
+
+_COMMAND_DISPLAY = {"auto": 0, "text": 1, "image": 2, "textAndImage": 3}
+_BUTTON_ALIGNMENT = {"left": 0, "center": 1, "right": 2}
+
+
+def _commands(
+    value, handlers: set[str], path: str, *, auto_fill: bool = False,
+    menu_definitions: dict[tuple[str, int], tuple[str, tuple[Command, ...]] | None] | None = None,
+) -> tuple[Command, ...]:
+    if menu_definitions is None:
+        menu_definitions = {(DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID): None}
+        if auto_fill:
+            menu_definitions[DEFAULT_MENU_NAMESPACE, AUTO_ACTIONS_MENU_ID] = None
+    seen: set[str] = set()
+    commands = []
+    for index, item in enumerate(_array(value, path)):
+        location = f"{path}[{index}]"
+        kind = item.get("kind", "action") if isinstance(item, dict) else "action"
+        common = {"kind", "display"}
+        if kind == "submenu":
+            item = _object(item, {"name", "title", "commands"}, location,
+                           optional=frozenset(common | {"menuId", "menuNamespace"}))
+        elif kind == "separator":
+            item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
+        elif kind == "action":
+            item = _object(item, {"name", "title"}, location,
+                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle"}))
+        else:
+            raise ValueError(f"{location}.kind: expected action, submenu or separator")
+        name = _name(item["name"], location + ".name", None if kind == "separator" else seen)
+        title = _command_caption(item.get("title", ""), location + ".title")
+        presentation = item.get("display", "auto")
+        if not isinstance(presentation, str) or presentation not in _COMMAND_DISPLAY:
+            raise ValueError(f"{location}.display: expected auto, text, image or textAndImage")
+        display = _COMMAND_DISPLAY[presentation]
+        if kind == "separator":
+            commands.append(Command(name, title, display=display, kind=kind))
+            continue
+        if kind == "submenu":
+            menu_id = item.get("menuId")
+            namespace = DEFAULT_MENU_NAMESPACE
+            if "menuNamespace" in item:
+                if "menuId" not in item:
+                    raise ValueError(f"{location}.menuNamespace: requires an explicit menuId")
+                declared = item["menuNamespace"]
+                if not isinstance(declared, str):
+                    raise ValueError(f"{location}.menuNamespace: expected a UUID")
+                try:
+                    namespace = str(UUID(declared))
+                except ValueError as exc:
+                    raise ValueError(f"{location}.menuNamespace: expected a UUID") from exc
+            child_path = location + ".commands"
+            if "menuId" in item:
+                if type(menu_id) is not int or not 1 <= menu_id <= 2**31 - 1:
+                    raise ValueError(f"{location}.menuId: expected a positive 32-bit menu number")
+                key = namespace, menu_id
+                declaration = json.dumps(item["commands"], ensure_ascii=False, sort_keys=True)
+                if key in menu_definitions:
+                    previous = menu_definitions[key]
+                    if previous is None:
+                        raise ValueError(f"{location}.menuId: expected a free number for an explicit submenu")
+                    if declaration != previous[0]:
+                        raise ValueError(f"{location}.commands: conflicting contents for the same submenu")
+                    children = previous[1]
+                else:
+                    menu_definitions[key] = None
+                    children = _commands(item["commands"], handlers, child_path,
+                                         menu_definitions=menu_definitions)
+                    menu_definitions[key] = declaration, children
+            else:
+                children = _commands(item["commands"], handlers, child_path,
+                                     menu_definitions=menu_definitions)
+            commands.append(Command(name, title, display=display, kind=kind, commands=children,
+                                    menu_id=menu_id, menu_namespace=namespace))
+            continue
+        if ("handler" in item) == ("standardAction" in item):
+            raise ValueError(f"{location}: specify exactly one of handler and standardAction")
+        action: str | list
+        if "handler" in item:
+            action = _name(item["handler"], location + ".handler")
+            if action.casefold() not in handlers:
+                raise ValueError(f"{location}.handler: procedure {action!r} missing from BSL module")
+        else:
+            action = standard_action(item["standardAction"], location + ".standardAction")
+        override_title = item.get("overrideTitle", True)
+        if type(override_title) is not bool:
+            raise ValueError(f"{location}.overrideTitle: expected true or false")
+        action_title = None
+        if "actionTitle" in item:
+            if not isinstance(action, str):
+                raise ValueError(f"{location}.actionTitle: requires a BSL handler")
+            action_title = _command_caption(item["actionTitle"], location + ".actionTitle")
+        commands.append(Command(name, title, action, display, override_title=override_title, action_title=action_title))
+    return tuple(commands)
+
+
+_TAB_DISPLAY = {
+    "hidden": 0,
+    "top": 1,
+    "bottom": 2,
+    "leftVertical": 3,
+    "rightVertical": 4,
+    "leftHorizontal": 5,
+    "rightHorizontal": 6,
+    "topScrollable": 7,
+    "topMultiline": 8,
+}
+
+
+def _tab_display(item: dict, path: str) -> int | None:
+    if "tabDisplay" not in item:
+        return None
+    setting = item["tabDisplay"]
+    if not isinstance(setting, str) or setting not in _TAB_DISPLAY:
+        raise ValueError(f"{path}.tabDisplay: expected one of {', '.join(_TAB_DISPLAY)}")
+    return _TAB_DISPLAY[setting]
+
+
+def _action_source(value, path: str) -> int | str:
+    if value == "form":
+        return 0
+    if value is None:
+        return 4294967295
+    source = _object(value, {"control"}, path)
+    return _name(source["control"], path + ".control")
+
+
+def _pages(
+    value,
+    resolver: BindingResolver,
+    handlers: set[str],
+    control_names: set[str],
+    path: str,
+    metadata_root: MetadataExport | None,
+    source_dir: Path,
+    *, in_sheet: bool = False,
+) -> tuple[Page, ...]:
+    seen: set[str] = set()
+    pages = []
+    for index, page in enumerate(_array(value, path)):
+        location = f"{path}[{index}]"
+        page = _object(page, {"name", "title", "controls"}, location)
+        name = "" if page["name"] == "" else _name(page["name"], location + ".name", seen)
+        title = _caption(page["title"], location + ".title")
+        controls = tuple(
+            _control(
+                item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root, source_dir,
+                in_sheet=in_sheet,
+            )
+            for i, item in enumerate(_array(page["controls"], location + ".controls"))
+        )
+        pages.append(Page(name, title, controls))
+    if not pages:
+        raise ValueError(f"{path}: at least one page is required")
+    sibling_names = {control.name.casefold() for page in pages for control in page.controls}
+    for page_index, page in enumerate(pages):
+        for index, control in enumerate(page.controls):
+            for anchor in control.anchors:
+                if anchor.control and anchor.control.casefold() not in sibling_names:
+                    location = f"{path}[{page_index}].controls[{index}].anchors.{anchor.edge}"
+                    raise ValueError(f"{location}: unknown control {anchor.control!r} in this panel")
+    return tuple(pages)
+
+
+def _anchors(
+    value, path: str, name: str, rect: tuple[int, int, int, int]
+) -> tuple[Anchor, ...]:
+    anchors = []
+    declarations = _object(value, set(), path, optional=frozenset(_EDGES))
+    for edge, declaration in declarations.items():
+        location = f"{path}.{edge}"
+        if isinstance(declaration, list) and len(declaration) != 2:
+            raise ValueError(f"{location}: expected two link slots")
+        links = declaration if isinstance(declaration, list) else [declaration]
+        for slot, link in enumerate(links, start=1):
+            if link is None and isinstance(declaration, list):
+                continue
+            link = _object(link, {"edge", "offset"}, location, optional=frozenset({"control"}))
+            target_edge = link["edge"]
+            if not isinstance(target_edge, str) or _EDGES.get(target_edge) != _EDGES[edge]:
+                target = "control" if "control" in link else "page"
+                raise ValueError(f"{location}.edge: expected a {target} edge on the same axis")
+            offset = link["offset"]
+            if type(offset) is not int or not -32768 <= offset <= 32767:
+                raise ValueError(f"{location}.offset: expected a signed 16-bit integer")
+            control = _name(link["control"], location + ".control") if "control" in link else None
+            anchors.append(Anchor(edge, target_edge, offset, control, slot))
+            if isinstance(declaration, dict) and control and control.casefold() != name.casefold():
+                # With the opposite edge free, 1C may leave even the linked edge
+                # stationary. Keep the declared size when moving one edge.
+                opposite, start, end = _OPPOSITE_EDGE[edge]
+                if opposite not in declarations:
+                    anchors.append(Anchor(opposite, edge, rect[end] - rect[start], name, 1))
+    return tuple(anchors)
+
+
+def _columns(value, handlers: set[str], path: str, root: MetadataRoot) -> tuple[Column, ...]:
+    seen: set[str] = set()
+    result = []
+    for index, col in enumerate(_array(value, path)):
+        location = f"{path}[{index}]"
+        col = _object(
+            col, {"name", "title", "type"}, location, optional=frozenset({"readOnly", "onChange"})
+        )
+        name = _name(col["name"], location + ".name", seen)
+        title = _text(col["title"], location + ".title")
+        if any(ord(symbol) < 32 for symbol in title):
+            raise ValueError(f"{location}.title: expected a single-line caption")
+        domain = parse_domain(col["type"], root, location + ".type")
+        if not domain or domain[0].kind == "valueTable":
+            raise ValueError(f"{location}.type: expected a scalar column type")
+        read_only = col.get("readOnly", False)
+        if type(read_only) is not bool:
+            raise ValueError(f"{location}.readOnly: expected true or false")
+        on_change = _name(col["onChange"], location + ".onChange") if "onChange" in col else ""
+        if on_change and (read_only or on_change.casefold() not in handlers):
+            raise ValueError(f"{location}.onChange: expected an editable column and a BSL procedure")
+        result.append(Column(name, title, domain, read_only, on_change))
+    if not result:
+        raise ValueError(f"{path}: at least one column is required")
+    return tuple(result)
+
+
+_VALUE_LIST_SELECTORS = {"значение": 0, "представление": 1, "пометка": 2, "картинка": 3}
+_SCREEN_FLAGS = {"readOnly": False, "visible": True, "enabled": True, "systemColumn": False}
+_SCREEN_SELECTOR_KEYS = ("data", "checkData", "pictureData")
+
+
+def _screen_selector(value, provider: ColumnProvider, domain: Domain,
+                     root: MetadataExport | None, path: str) -> tuple[str | tuple[str, ...], Domain | None]:
+    if provider == "named":
+        return "" if value is None else _name(value, path), None
+    if value is None:
+        return ("-1",), None
+    if provider == "valueList":
+        if isinstance(value, str):
+            value = _VALUE_LIST_SELECTORS.get(value.casefold())
+        if type(value) is not int or value not in {-1, 0, 1, 2, 3}:
+            raise ValueError(f"{path}: expected a value-list member or selector")
+        return (str(value),), None
+    return resolve_column_member(value, domain, root, path)
+
+
+def _screen_width(item: dict, path: str) -> tuple[int, str]:
+    width = item["width"]
+    if type(width) is not int or width < -1 or (width == -1 and "pixelWidth" not in item):
+        raise ValueError(f"{path}.width: expected a nonnegative integer, or -1 with pixelWidth")
+    pixels = item.get("pixelWidth", 7 * width)
+    if type(pixels) not in {int, float} or pixels < 0 or (type(pixels) is float and not isfinite(pixels)):
+        raise ValueError(f"{path}.pixelWidth: expected a finite nonnegative number")
+    return width, str(pixels)
+
+
+def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
+                    root: MetadataExport | None, path: str) -> tuple[ScreenColumn, ...]:
+    provider = column_provider(domain)
+    data_types = {column.name.casefold(): column.type for column in columns}
+    seen: set[str] = set()
+    result = []
+    for index, col in enumerate(_array(value, path)):
+        loc = f"{path}[{index}]"
+        item = _object(
+            col, {"name", "title", "width"}, loc,
+            optional=frozenset({"pixelWidth", "valueType", "editorType", *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
+        )
+        name = _text(item["name"], loc + ".name")
+        if any(ord(symbol) < 32 for symbol in name) or name.casefold() in seen:
+            raise ValueError(f"{loc}.name: expected a unique single-line column name")
+        seen.add(name.casefold())
+        title = item["title"]
+        if not isinstance(title, str) or "\0" in title:
+            raise ValueError(f"{loc}.title: expected a string without NUL")
+        width, pixels = _screen_width(item, loc)
+        flags = {key: item.get(key, default) for key, default in _SCREEN_FLAGS.items()}
+        for key, flag in flags.items():
+            if type(flag) is not bool:
+                raise ValueError(f"{loc}.{key}: expected a boolean")
+        if flags["systemColumn"] and provider != "list":
+            raise ValueError(f"{loc}.systemColumn: requires a metadata list")
+
+        data, inferred = _screen_selector(item.get("data"), provider, domain, root, loc + ".data")
+        if isinstance(data, str):
+            inferred = data_types.get(data.casefold())
+        selectors = (data, *(
+            _screen_selector(item.get(key), provider, domain, root, loc + "." + key)[0]
+            for key in _SCREEN_SELECTOR_KEYS[1:]
+        ))
+        value_type = parse_domain(item["valueType"], root, loc + ".valueType") if "valueType" in item else inferred
+        editor_type = value_type
+        if "editorType" in item:
+            setting = item["editorType"]
+            editor_type = parse_domain(setting, root, loc + ".editorType") if setting is not None else None
+        elif editor_type is None and not flags["systemColumn"]:
+            editor_type = (ValueType("string"),)
+        if value_type is None:
+            value_type = editor_type or ()
+        result.append(ScreenColumn(
+            name, title, width, pixels, selectors, value_type, editor_type,
+            flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
+        ))
+    return tuple(result)
+
+
+def _events(
+    value, supported: frozenset[str], path: str, handlers: set[str] | None = None,
+) -> tuple[tuple[str, str], ...]:
+    events = _object(value, set(), path, optional=supported)
+    result = []
+    for event, target in events.items():
+        location = f"{path}.{event}"
+        name = _name(target, location)
+        if handlers is not None and name.casefold() not in handlers:
+            raise ValueError(f"{location}: procedure {name!r} missing from BSL module")
+        result.append((event, name))
+    return tuple(result)
+
+
+def _sheet_control(value, resolver, handlers, names, path, metadata_root, source_dir, index) -> SheetControl:
+    if not isinstance(value, dict) or "placement" not in value:
+        raise ValueError(f"{path}: expected a control with a spreadsheet placement")
+    item = value.copy()
+    if "rect" in item or "anchors" in item:
+        raise ValueError(f"{path}: document controls use placement instead of rect and anchors")
+    place = _object(item.pop("placement"), {"start", "end"}, path + ".placement",
+                    optional=frozenset({"embeddedInCell", "visible", "parameters"}))
+
+    def integers(key, default=None):
+        numbers = place.get(key, default)
+        if not isinstance(numbers, list) or len(numbers) != 4 or any(type(n) is not int for n in numbers):
+            raise ValueError(f"{path}.placement.{key}: expected four integers")
+        return tuple(numbers)
+
+    start, end = integers("start"), integers("end")
+    if min(*start[:2], *end[:2]) < 0:
+        raise ValueError(f"{path}.placement: cell row and column must be nonnegative")
+    embedded, visible = place.get("embeddedInCell", False), place.get("visible", True)
+    if type(embedded) is not bool or type(visible) is not bool:
+        raise ValueError(f"{path}.placement: expected boolean embeddedInCell and visible")
+    params = integers("parameters", [1, 0, 0, index + 1])
+    size = None
+    if item.get("kind") == "panel" or (item.get("kind") == "tableField" and "pageSize" in item):
+        width, height = _coordinates(item.pop("pageSize", None), 2, path + ".pageSize")
+        size = (width, height)
+    control = _control(item, resolver, handlers, names, path, metadata_root, source_dir,
+                       in_sheet=True, cell_placement=True)
+    if size is not None:
+        control = replace(control, page_size=size)
+    return SheetControl(control, start, end, embedded, visible, params)
+
+
+def _control(
+    value,
+    resolver: BindingResolver,
+    handlers: set[str],
+    names: set[str],
+    path: str,
+    metadata_root: MetadataExport | None,
+    source_dir: Path,
+    *, in_sheet: bool = False, cell_placement: bool = False,
+) -> Control:
+    kind = value.get("kind") if isinstance(value, dict) else None
+    if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
+        raise ValueError(f"{path}.kind: unsupported control kind {kind!r}")
+    optional = set() if cell_placement else {"anchors", "tabOrder"}
+    if kind in {"field", "group", "label"}:
+        optional.add("font")
+    if kind in READ_ONLY_KINDS:
+        optional.add("readOnly")
+    if kind in ENABLED_KINDS:
+        optional.add("enabled")
+    if kind in SUPPORTED_EVENTS:
+        optional.add("events")
+    if kind == "panel":
+        optional.add("tabDisplay")
+    if kind == "tableField":
+        optional.update({"document", "controls"})
+    if kind == "field":
+        optional.update({"choiceButton", "editorType", "mask", "multiline", "openButton"})
+    if kind == "table":
+        optional.update({"columns", "staticColumns"})
+    if kind == "label" or kind in DATA_WIDGETS:
+        optional.add("attribute")
+    if kind in {"indicator", "trackBar"}:
+        optional.update({"minimum", "maximum"})
+    if kind == "separator":
+        optional.add("orientation")
+    if kind == "trackBar":
+        optional.update({"step", "pageStep"})
+    if kind in {"button", "radioBtn"}:
+        optional.add("title")
+    if kind == "button":
+        optional.add("standardAction")
+    if kind == "commandPanel":
+        optional.update({"autoFill", "actionSource", "buttonAlignment"})
+    if kind == "radioBtn":
+        optional.update({"attribute", "value", "groupStart"})
+    required = {"kind", "name"} | _CONTROL_KEYS[kind]
+    if not cell_placement:
+        required.add("rect")
+    item = _object(value, required, path, optional=frozenset(optional))
+    name = _name(item["name"], path + ".name", names)
+    tab_order = item.get("tabOrder")
+    if "tabOrder" in item and (type(tab_order) is not int or tab_order == 0 or not -(2**31) <= tab_order < 2**31):
+        raise ValueError(f"{path}.tabOrder: expected a nonzero signed 32-bit integer")
+    font = _control_font(item["font"], path + ".font") if "font" in item else None
+    read_only = item.get("readOnly")
+    if "readOnly" in item and type(read_only) is not bool:
+        raise ValueError(f"{path}.readOnly: expected true or false")
+    enabled = item.get("enabled")
+    if "enabled" in item and type(enabled) is not bool:
+        raise ValueError(f"{path}.enabled: expected true or false")
+    rect = None
+    anchors: tuple[Anchor, ...] = ()
+    if not cell_placement:
+        left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
+        rect = (left, top, right, bottom)
+        anchors = _anchors(item.get("anchors", {}), path + ".anchors", name, rect)
+    if kind in {"indicator", "trackBar"}:
+        minimum, maximum = item.get("minimum", 0), item.get("maximum", 100)
+        step, page_step = item.get("step", 1), item.get("pageStep", 10)
+        if any(type(n) is not int for n in (minimum, maximum, step, page_step)) or maximum < minimum:
+            raise ValueError(f"{path}: expected an integer range with minimum <= maximum")
+        if step <= 0 or page_step <= 0:
+            raise ValueError(f"{path}: step and pageStep must be positive")
+        binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
+        if binding and (not binding.domain or len(binding.domain) != 1 or binding.domain[0].kind != "number"):
+            raise ValueError(f"{path}.attribute: {kind} requires number")
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding, minimum=minimum,
+                       maximum=maximum, step=step, page_step=page_step)
+    if kind == "radioBtn":
+        binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
+        group_start = item.get("groupStart", binding is not None)
+        if not isinstance(group_start, bool):
+            raise ValueError(f"{path}.groupStart: expected a boolean")
+        return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
+                       anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding,
+                       option=radio_option(item.get("value"), metadata_root, path + ".value"), group_start=group_start)
+    if kind in _BOUND_KINDS or "attribute" in item:
+        binding = resolver.resolve(item["attribute"], path + ".attribute")
+        if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
+            raise ValueError(f"{path}.attribute.type: specify the terminal domain")
+        domain = binding.domain or ()
+        if binding.segments and "columns" in item:
+            raise ValueError(f"{path}.columns: initialization requires a direct valueTable attribute")
+        is_value_table = len(domain) == 1 and domain[0].kind == "valueTable"
+        if kind == "table" and table_provider(domain) is None:
+            raise ValueError(f"{path}.attribute: no ordinary table provider for this type")
+        if "columns" in item and not is_value_table:
+            raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
+        if kind != "table" and is_value_table:
+            raise ValueError(f"{path}.attribute: valueTable requires a table control")
+        if kind in DATA_WIDGETS and (len(domain) != 1 or domain[0].kind != DATA_WIDGETS[kind]):
+            raise ValueError(f"{path}.attribute: {kind} requires {DATA_WIDGETS[kind]}")
+        if kind == "checkBox" and (len(domain) != 1 or domain[0].kind != "boolean"):
+            raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute")
+        editor_type: Domain | None = None
+        if "editorType" in item:
+            editor_type = parse_domain(item["editorType"], metadata_root, path + ".editorType")
+            if editor_type and editor_type[0].kind == "valueTable":
+                raise ValueError(f"{path}.editorType: expected a scalar type")
+        open_button = item.get("openButton")
+        if "openButton" in item and type(open_button) is not bool:
+            raise ValueError(f"{path}.openButton: expected a boolean")
+        choice_button = item.get("choiceButton")
+        if "choiceButton" in item and type(choice_button) is not bool:
+            raise ValueError(f"{path}.choiceButton: expected a boolean")
+        mask = item.get("mask", "")
+        if not isinstance(mask, str) or "\0" in mask:
+            raise ValueError(f"{path}.mask: expected a string without NUL")
+        multiline = item.get("multiline", False)
+        if type(multiline) is not bool:
+            raise ValueError(f"{path}.multiline: expected a boolean")
+        title = _text(item["title"], path + ".title") if kind in {"checkBox", "label"} else ""
+        columns = (
+            _columns(item["columns"], handlers, path + ".columns", metadata_root)
+            if "columns" in item
+            else ()
+        )
+        static_columns = (
+            _static_columns(item["staticColumns"], domain, columns, metadata_root, path + ".staticColumns")
+            if "staticColumns" in item else None
+        )
+        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
+        return Control(
+            name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
+            editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
+            multiline=multiline, font=font, columns=columns, events=events,
+            static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
+        )
+    if kind == "tableField":
+        document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
+        children = tuple(_sheet_control(child, resolver, handlers, names, f"{path}.controls[{i}]",
+                                        metadata_root, source_dir, i)
+                         for i, child in enumerate(_array(item.get("controls", []), path + ".controls")))
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, read_only=read_only,
+                       document=document, sheet_controls=children)
+    if kind == "separator":
+        orientation = item.get("orientation", "auto")
+        if not isinstance(orientation, str) or orientation not in SEPARATOR_ORIENTATION:
+            raise ValueError(f"{path}.orientation: expected auto, vertical or horizontal")
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, orientation=orientation)
+    if kind in WIDGETS:
+        title = _caption(item.get("title", ""), path + ".title")
+        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
+        action = None
+        if "standardAction" in item:
+            if any(event == "onClick" for event, _ in events):
+                raise ValueError(f"{path}: standardAction conflicts with events.onClick")
+            action = standard_action(item["standardAction"], path + ".standardAction")
+        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
+                       events=events, standard_action=action, read_only=read_only)
+    if kind in {"label", "group"}:
+        caption = _caption if kind == "group" and in_sheet else _text
+        title = caption(item["title"], path + ".title")
+        return Control(name, kind, rect, title=title, anchors=anchors,
+                       tab_order=tab_order, enabled=enabled, font=font)
+    if kind == "panel":
+        pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
+        return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order,
+                       enabled=enabled, tab_display=_tab_display(item, path))
+    auto_fill = item.get("autoFill", False)
+    if type(auto_fill) is not bool:
+        raise ValueError(f"{path}.autoFill: expected a boolean")
+    commands = _commands(item["commands"], handlers, path + ".commands", auto_fill=auto_fill)
+    source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
+    alignment = item.get("buttonAlignment", "right")
+    if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
+        raise ValueError(f"{path}.buttonAlignment: expected left, center or right")
+    return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
+                   auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment])
+
+
+def load_description(
+    source: Path, metadata_root: MetadataRoot = None, *, native_controls: Mapping[int, str] | None = None,
+) -> Description:
+    """Read and validate the description and its local BSL module before building."""
+    raw = json.loads(source.read_text(encoding="utf-8-sig"))
+    if native_controls is not None:
+        raw = resolve_action_sources(raw, native_controls)
+    document = _object(
+        raw,
+        {"version", "title", "size", "attributes", "pages", "module"},
+        "description",
+        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay"}),
+    )
+    if type(document["version"]) is not int or document["version"] != 1:
+        raise ValueError("description.version: expected schema version 1")
+    title = _caption(document["title"], "description.title")
+    width, height = _coordinates(document["size"], 2, "description.size")
+    if not width or not height:
+        raise ValueError("description.size: width and height must be positive")
+
+    export = MetadataExport(metadata_root) if isinstance(metadata_root, Path) else metadata_root
+    attributes: dict[str, Domain] = {}
+    owner = document.get("owner")
+    seen: set[str] = set()
+    for index, attr in enumerate(_array(document["attributes"], "description.attributes")):
+        path = f"description.attributes[{index}]"
+        attr = _object(attr, {"name", "type"}, path, optional=frozenset({"source"}))
+        name = _name(attr["name"], path + ".name", seen)
+        domain = parse_domain(attr["type"], export, path + ".type")
+        if "source" in attr:
+            if owner is None:
+                raise ValueError(f"{path}.source: description.owner is required")
+            expected = owner_domain(owner, attr["source"], export, path + ".source")
+            if set(domain) != set(expected):
+                raise ValueError(f"{path}.type: type does not match owner attribute {attr['source']!r}")
+        attributes[name] = domain
+
+    filename = _text(document["module"], "description.module")
+    if "/" in filename or "\\" in filename or ":" in filename or not filename.endswith(".bsl"):
+        raise ValueError("description.module: expected the name of a .bsl file alongside the JSON")
+    module = source.with_name(filename).read_text(encoding="utf-8-sig")
+    service_attribute = _SERVICE_ATTRIBUTE
+    if service_attribute.casefold() in seen:
+        # Preserve the source name for BSL and bindings. Give only the EPF
+        # service property a fresh name outside the source module's vocabulary.
+        occupied = seen | set(re.findall(r"\w+", module.casefold()))
+        base = "СлужебныйОбъектEPF"
+        service_attribute = base
+        suffix = 2
+        while service_attribute.casefold() in occupied:
+            service_attribute = f"{base}{suffix}"
+            suffix += 1
+    main_attribute = document.get("mainAttribute", service_attribute)
+    if main_attribute is not None:
+        main_attribute = _attribute_name(
+            main_attribute, (*attributes, service_attribute), "description.mainAttribute", missing="unknown"
+        )
+    # A native form may retain an action whose handler is absent from its module.
+    events = _events(document.get("events", {}), frozenset(FORM_EVENT_CODES), "description.events")
+    handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
+    resolver = BindingResolver(attributes, export, document["pages"])
+    pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export, source.parent)
+    controls = {control.name.casefold(): control for control in walk_controls(
+        control for page in pages for control in page.controls
+    )}
+    for control in controls.values():
+        action_source = control.action_source
+        if isinstance(action_source, str):
+            target = controls.get(action_source.casefold())
+            if target is None or target.kind not in {"table", "fieldHtml"}:
+                raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
+    return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
+                       tab_display=_tab_display(document, "description"))

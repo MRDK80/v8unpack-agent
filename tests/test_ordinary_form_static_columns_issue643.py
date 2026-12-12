@@ -1,0 +1,154 @@
+"""Screen columns round-trip separately from an ordinary table's data columns."""
+
+import json
+import zlib
+from base64 import b64decode
+
+import pytest
+
+from examples.ordinary_form_generator.generate import generate
+
+MODULE = "// Test form\n"
+_INPUT_FIELD = "381ed624-9217-4e63-85db-c4c3cb87daae"
+_NAMED = "737535a4-21e6-4971-8513-3e3173a9fedd"
+_VALUE_LIST = "fbacf851-e6ff-4107-9e08-4302dda1d14d"
+_SECTION = "c2cf1953-2796-4fe2-b78c-ff84140b124e"
+_LIST = "48a6ebc3-fcc8-4f8f-b399-459fb32aa46b"
+_ZERO = "00000000-0000-0000-0000-000000000000"
+_TYPE = "d5269a84-46c1-450c-bc43-0ead82bbfb88"
+_MEMBER = "17978d69-0000-477f-809b-1b4b97bf97e4"
+
+
+def _column(**fields):
+    return {"name": "Shown", "title": "Видимая колонка", "width": 35, **fields}
+
+
+def _source(folder, static_columns, *, domain="valueTable", module=MODULE, **extra):
+    control = {
+        "kind": "table", "name": "Grid", "attribute": "Rows", "rect": [10, 10, 390, 170],
+        "staticColumns": static_columns, **extra,
+    }
+    source = folder / "form.json"
+    source.write_text(json.dumps({
+        "version": 1, "title": "Таблица", "size": [400, 180], "module": "form.bsl",
+        "attributes": [{"name": "Rows", "type": domain}],
+        "pages": [{"name": "Main", "title": "", "controls": [control]}],
+    }, ensure_ascii=False), encoding="utf-8")
+    (folder / "form.bsl").write_text(module, encoding="utf-8")
+    return source
+
+
+def _recovered(artifact):
+    form = artifact.parent / "repeat/Form/MainForm"
+    grid = json.loads((form / "Form.elem.json").read_bytes())["data"]["Main/Grid"]["raw"]
+    return grid[2][2][1][23], (form / "Form.obj.bsl").read_text(encoding="utf-8-sig")
+
+
+def test_typed_data_initializer_keeps_native_columns_and_does_not_replace_rows(tmp_path):
+    module = """// @DeclaredTables
+
+Процедура Track(Элемент)
+КонецПроцедуры
+
+InitializeDeclaredTables();
+"""
+    description = _source(tmp_path, [
+        _column(name="Имя на экране", data="Key", checkData="Marked", pictureData="Badge"),
+        _column(name="Details", title="", width=-1, pixelWidth=189.5, data="Detail",
+                enabled=False, visible=False, readOnly=True, editorType=None, valueType="boolean"),
+    ], module=module, columns=[
+        {"name": "Key", "title": "Key in data", "type": "string", "onChange": "Track"},
+        {"name": "Detail", "title": "Detail in data", "type": "boolean"},
+    ])
+    raw, bsl = _recovered(generate(description, tmp_path / "out"))
+    count, (first_type, first), (second_type, second) = raw
+    assert (count, first_type, second_type) == ("2", _NAMED, _NAMED)
+    assert first[2:] == ['"Key"', '"Marked"', '"Badge"', "0"]
+    assert second[2:] == ['"Detail"', '""', '""', "0"]
+    first_props, second_props = first[1][1], second[1][1]
+    assert [first_props[i] for i in (4, 5, 30, 32, 38)] == ["245", "0", '"Имя на экране"', "35", _INPUT_FIELD]
+    assert [second_props[i] for i in (1, 4, 5, 9, 32, 35, 38)] == [
+        ["1", "0"], "189.5", "1", str(0xC01802), "-1", ['"Pattern"', ['"B"']], _ZERO,
+    ]
+    assert len(second_props) == 39
+    editor_b64 = first_props[39][0][0].removeprefix("#base64:")
+    editor = zlib.decompress(b64decode(editor_b64)[18:], -15)
+    assert int.from_bytes(editor[:8], "little") == len(editor) - 8
+    assert '{"Pattern",\r\n{"S"}' in editor[8:].decode("utf-8-sig")
+    assert 'Если ТипЗнч(Rows) <> Тип("ТаблицаЗначений") Тогда\n        Rows = Новый ТаблицаЗначений;' in bsl
+    assert 'Если Rows.Колонки.Найти("Key") = Неопределено Тогда' in bsl
+    assert "ТаблицаФормы.ТолькоПросмотр = Ложь;" in bsl
+    assert "ТаблицаФормы.ИзменятьСоставСтрок = Истина;" in bsl
+    assert "СоздатьКолонки" not in bsl
+    assert 'Колонки["Имя на экране"].ЭлементУправления.УстановитьДействие' in bsl
+
+
+@pytest.mark.parametrize(("domain", "column", "guid", "selectors"), [
+    ("valueTree", _column(data="NodeText"), _NAMED, ['"NodeText"', '""', '""', "0"]),
+    ("valueList", _column(data="Представление", checkData="Пометка", pictureData=3),
+     _VALUE_LIST, [["1"], ["2"], ["3"]]),
+])
+def test_prebound_providers_compile_columns_without_module_changes(tmp_path, domain, column, guid, selectors):
+    desc = _source(tmp_path, [column], domain=domain)
+    raw, module = _recovered(generate(desc, tmp_path / "out"))
+    assert module == MODULE
+    assert raw[0] == "1"
+    assert raw[1][0] == guid
+    assert raw[1][1][2:] == selectors
+
+
+@pytest.mark.parametrize(("family", "guid", "owner", "path", "member_node", "system"), [
+    ("InformationRegisterList", _LIST, "InformationRegister", "InformationRegisters/Rules.xml", "Dimension", True),
+    ("InformationRegisterRecordSet", _SECTION, "InformationRegister", "InformationRegisters/Rules.xml", "Resource", False),
+])
+def test_metadata_providers_resolve_named_members_and_explicit_selectors(
+    tmp_path, family, guid, owner, path, member_node, system,
+):
+    metadata = tmp_path / path
+    metadata.parent.mkdir()
+    metadata.write_text(f"""<MetaDataObject>
+      <{owner}><InternalInfo><GeneratedType name="{family}.Rules">
+        <TypeId>{_TYPE}</TypeId></GeneratedType></InternalInfo>
+        <Properties><Name>Rules</Name></Properties>
+        <ChildObjects><{member_node} uuid="{_MEMBER}"><Properties><Name>Count</Name>
+          <Type><Type>xs:decimal</Type></Type>
+        </Properties></{member_node}></ChildObjects>
+      </{owner}>
+    </MetaDataObject>""", encoding="utf-8")
+    columns = [
+        _column(data="Count", checkData={"uuid": _MEMBER}, pictureData=-2),
+        _column(name="Картинка", title="", width=5, systemColumn=system, editorType=None),
+    ]
+    desc = _source(tmp_path, columns, domain={"kind": "reference", "name": family + ".Rules"})
+    raw, module = _recovered(generate(desc, tmp_path / "out", tmp_path))
+    assert module == MODULE
+    assert raw[1][0] == raw[2][0] == guid
+    record = raw[1][1][1]
+    assert record[2:] == [["0", _MEMBER], ["0", _MEMBER], ["-2"]]
+    assert record[1][35] == ['"Pattern"', ['"N"']]
+    assert raw[2][1][1][2:] == [["-1"], ["-1"], ["-1"]]
+    assert raw[2][1][2:] == (["1"] if system else ["0", "0"])
+
+
+def test_whitespace_caption_survives_as_a_localized_header(tmp_path):
+    desc = _source(tmp_path, [_column(title=" "), _column(name="Empty", title="")])
+    raw, _ = _recovered(generate(desc, tmp_path / "out"))
+    actual = [record[1][1][1][1] for record in raw[1:]]
+    assert actual[0] == ["1", "2", ['"en"', '" "'], ['"ru"', '" "']]
+    assert actual[1] == ["1", "0"]
+
+
+@pytest.mark.parametrize(("columns", "error"), [
+    ([_column(width=True)], r"width: expected"),
+    ([_column(title="\0")], r"title: expected a string without NUL"),
+    ([_column(width=-1)], r"width: expected"),
+    ([_column(pixelWidth=float("inf"))], r"pixelWidth: expected"),
+    ([_column(data={"uuid": _MEMBER})], r"data: expected an identifier"),
+    ([_column(visible=0)], r"visible: expected a boolean"),
+    ([_column(systemColumn=True)], r"systemColumn: requires a metadata list"),
+    ([_column(), _column(name="SHOWN")], r"name: expected a unique"),
+])
+def test_invalid_static_column_fails_before_build(tmp_path, columns, error):
+    with pytest.raises(ValueError, match=error):
+        generate(_source(tmp_path, columns), tmp_path / "out")
+    assert not (tmp_path / "out").exists()

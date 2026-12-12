@@ -1,0 +1,253 @@
+"""Resolve nested ordinary-form data paths without depending on control or property IDs."""
+
+from dataclasses import dataclass
+from uuid import UUID
+from xml.etree import ElementTree
+
+from .generated_types import MetadataExport, UnknownGeneratedType
+from .type_patterns import (
+    Domain,
+    UnsupportedMetadataType,
+    ValueType,
+    parse_domain,
+    xml_type,
+)
+
+
+@dataclass(frozen=True)
+class Binding:
+    root: str | None
+    current_row: str | None
+    segments: tuple[tuple[str, ...], ...]
+    domain: Domain | None
+    parents: tuple[tuple[str, ...], ...]
+
+    def wire(self, attributes: dict[str, str], tables: dict[str, str]) -> list:
+        if self.current_row is not None:
+            prefix = [["-2"], [tables[self.current_row.casefold()]], ["0"]]
+        else:
+            assert self.root is not None
+            prefix = [[attributes[self.root]]]
+        parts = prefix + [list(segment) for segment in self.segments]
+        return [len(parts), *parts]
+
+
+def _uuid(value, path: str) -> str:
+    if isinstance(value, str):
+        try:
+            return str(UUID(value))
+        except ValueError:
+            pass
+    raise ValueError(f"{path}: expected a metadata UUID")
+
+
+def _member_type(node: ElementTree.Element, export: MetadataExport, path: str) -> Domain | None:
+    if node.tag.split("}")[-1] == "TabularSection":
+        for decl in node.findall("./{*}InternalInfo/{*}GeneratedType"):
+            if decl.get("category") == "TabularSection":
+                return parse_domain({"kind": "reference", "name": decl.get("name")}, export, path)
+    type_node = node.find("./{*}Properties/{*}Type")
+    if type_node is None:
+        return None
+    if len(type_node) == 0 and not (type_node.text or "").strip():
+        return ()
+    names = [child.text for child in type_node if child.tag.split("}")[-1] in {"Type", "TypeSet"} and child.text]
+    if not names:
+        raise ValueError(f"{path}: unsupported metadata type description")
+    try:
+        return tuple(xml_type(type_node, name, export, path) for name in names)
+    except (UnknownGeneratedType, UnsupportedMetadataType):
+        return None
+    except KeyError as error:
+        raise ValueError(f"{path}: unsupported metadata qualifier {error}") from error
+
+
+def _member(node: ElementTree.Element, member: str, path: str) -> ElementTree.Element:
+    for name in member.split("."):
+        found = [child for child in node.findall("./{*}ChildObjects/*")
+                 if child.findtext("./{*}Properties/{*}Name", "").casefold() == name.casefold()]
+        if len(found) != 1:
+            raise ValueError(f"{path}: unknown or ambiguous metadata member {member!r}")
+        node = found[0]
+    return node
+
+
+# Selectors below are scoped to a metadata class. Other standard properties
+# can use their native integer selector and an explicit terminal domain.
+_STANDARD = {
+    "CatalogObject": {"Code": -2, "Description": -3, "Parent": -4},
+    "DocumentObject": {"Number": -2, "Date": -3},
+    "BusinessProcessObject": {"Number": -2, "Date": -3},
+    "InformationRegisterRecordManager": {"Period": -2},
+}
+
+
+def _standard_domain(name: str, node: ElementTree.Element, owner: str, export: MetadataExport, path: str):
+    props = node.find("{*}Properties")
+    if props is None:
+        return None
+    if name == "Parent":
+        return parse_domain({"kind": "reference", "name": "CatalogRef." + owner.split(".", 1)[1]}, export, path)
+    if name in {"Date", "Period"}:
+        return (ValueType("date"),)
+    length = props.findtext("{*}" + name + "Length")
+    if length is None:
+        return None
+    size = int(length)
+    if name == "Description":
+        return (ValueType("string", (size, 1)) if size else ValueType("string"),)
+    category = props.findtext("{*}" + name + "Type")
+    if category == "Number":
+        return (ValueType("number", (size, 0, 1)),)
+    if category == "String":
+        variable = props.findtext("{*}" + name + "AllowedLength") == "Variable"
+        return (ValueType("string", (size, int(variable))) if size else ValueType("string"),)
+    return None
+
+
+def _step(step, domain: Domain | None, export: MetadataExport | None, path: str):
+    if type(step) is int:
+        return (str(step),), None
+    owner = None
+    type_name = ""
+    if domain and len(domain) == 1 and domain[0].reference and export:
+        type_name = domain[0].reference
+        owner = export.type_owner(type_name, str(domain[0].qualifiers[0]))
+    type_parts = type_name.split(".")
+    section = None
+    if len(type_parts) == 3 and type_parts[0].endswith(("TabularSection", "TabularSectionRow")):
+        section = type_parts[2]
+    if isinstance(step, dict) and step.keys() == {"uuid"}:
+        uid = _uuid(step["uuid"], path)
+        if owner and export:
+            container = export.owner_object(owner, path)
+            if section:
+                container = _member(container, section, path)
+            for child in container.findall("./{*}ChildObjects/*"):
+                if child.get("uuid", "").lower() == uid:
+                    return ("0", uid), _member_type(child, export, path)
+        return ("0", uid), None
+    if isinstance(step, str):
+        member = step
+        if not owner:
+            raise ValueError(f"{path}: a named member needs an unambiguous owner and --metadata-root")
+        if section:
+            member = section + "." + member
+    elif isinstance(step, dict) and step.keys() == {"owner", "member"}:
+        if owner and step["owner"] != owner:
+            raise ValueError(f"{path}: member owner does not match {owner!r}")
+        owner, member = step["owner"], step["member"]
+        if type_name and export and domain and export.type_id(type_name, owner, path) != domain[0].qualifiers[0]:
+            raise ValueError(f"{path}: member owner does not declare the property context")
+        if section and isinstance(member, str):
+            if "." not in member:
+                member = section + "." + member
+            elif member.partition(".")[0].casefold() != section.casefold():
+                raise ValueError(f"{path}: member does not belong to tabular section {section!r}")
+    else:
+        raise ValueError(f"{path}: expected a metadata member, UUID or integer selector")
+    if not isinstance(member, str) or not all(n.isidentifier() for n in member.split(".")):
+        raise ValueError(f"{path}: invalid metadata member")
+    if not export:
+        raise ValueError(f"{path}: a named member requires --metadata-root")
+    node = export.owner_object(owner, path)
+    for standard, selector in _STANDARD.get(type_parts[0], {}).items():
+        if standard.casefold() == member.casefold():
+            return (str(selector),), _standard_domain(standard, node, owner, export, path)
+    child = _member(node, member, path)
+    return ("0", _uuid(child.get("uuid"), path)), _member_type(child, export, path)
+
+
+def resolve_column_member(value, domain: Domain, export: MetadataExport | None,
+                          path: str) -> tuple[tuple[str, ...], Domain | None]:
+    """Resolve a single member of the table's row type or an explicit selector."""
+    return _step(value, domain, export, path)
+
+
+class BindingResolver:
+    def __init__(self, attributes: dict[str, Domain], export: MetadataExport | None, pages):
+        self.attributes = attributes
+        self.export = export
+        self.tables: dict[str, tuple[object, str]] = {}
+        self._index_tables(pages, "description.pages")
+
+    def _index_tables(self, pages, path: str):
+        # Only index references here. The ordinary schema validator checks every page and control.
+        if not isinstance(pages, list):
+            return
+        for i, page in enumerate(pages):
+            if not isinstance(page, dict) or not isinstance(page.get("controls"), list):
+                continue
+            self._index_controls(page["controls"], f"{path}[{i}].controls")
+
+    def _index_controls(self, controls: list, path: str):
+        for j, control in enumerate(controls):
+            if not isinstance(control, dict):
+                continue
+            location = f"{path}[{j}]"
+            if control.get("kind") == "table" and isinstance(control.get("name"), str):
+                self.tables[control["name"].casefold()] = (control.get("attribute"), location + ".attribute")
+            if control.get("kind") == "panel":
+                self._index_tables(control.get("pages"), location + ".pages")
+            if control.get("kind") == "tableField" and isinstance(control.get("controls"), list):
+                self._index_controls(control["controls"], location + ".controls")
+
+    def resolve(self, value, path: str) -> Binding:
+        return self._resolve(value, path, set())
+
+    def _resolve(self, value, path: str, active: set[str]) -> Binding:
+        if isinstance(value, str):
+            name, *members = value.split(".")
+            value = {"root": name, "path": members}
+        if not isinstance(value, dict) or set(value) - {"root", "currentRow", "path", "type", "parentTypeIds"}:
+            raise ValueError(f"{path}: invalid data binding")
+        if ("root" in value) == ("currentRow" in value):
+            raise ValueError(f"{path}: expected exactly one of root and currentRow")
+        root = None
+        current_row = None
+        domain = None
+        if "root" in value:
+            raw = value["root"]
+            if not isinstance(raw, str) or not raw.isidentifier():
+                raise ValueError(f"{path}: expected an identifier")
+            root = next((name for name in self.attributes if name.casefold() == raw.casefold()), None)
+            if root is None:
+                raise ValueError(f"{path}: undeclared attribute {raw!r}")
+            domain = self.attributes[root]
+        else:
+            current_row = value["currentRow"]
+            if not isinstance(current_row, str) or not current_row.isidentifier():
+                raise ValueError(f"{path}.currentRow: expected a table control name")
+            key = current_row.casefold()
+            if key not in self.tables or key in active:
+                raise ValueError(f"{path}.currentRow: expected a declared table control without a binding cycle")
+            source, location = self.tables[key]
+            domain = self._resolve(source, location, active | {key}).domain
+        segments = value.get("path")
+        if not isinstance(segments, list) or not segments and (current_row or "type" in value):
+            raise ValueError(f"{path}.path: expected a nonempty member path")
+        supplied = value.get("parentTypeIds", [None] * len(segments))
+        if not isinstance(supplied, list) or len(supplied) != len(segments):
+            raise ValueError(f"{path}.parentTypeIds: expected one entry per path segment")
+        parents = []
+        resolved = []
+        for index, step in enumerate(segments):
+            context = tuple(str(atom[1]) for item in (domain or ()) if (atom := item.atom())[0] == '"#"')
+            if supplied[index] is not None:
+                uid = _uuid(supplied[index], f"{path}.parentTypeIds[{index}]")
+                if domain and uid not in context:
+                    raise ValueError(f"{path}.parentTypeIds[{index}]: does not match the property context")
+                context = (uid,)
+            if not context:
+                raise ValueError(f"{path}.parentTypeIds[{index}]: specify the property's parent TypeId")
+            parents.append(context)
+            if len(context) == 1 and domain:
+                domain = tuple(item for item in domain if item.atom()[1:2] == [context[0]])
+            selector, domain = _step(step, domain, self.export, f"{path}.path[{index}]")
+            resolved.append(selector)
+        if "type" in value:
+            declared = parse_domain(value["type"], self.export, path + ".type")
+            if domain is not None and set(domain) != set(declared):
+                raise ValueError(f"{path}.type: does not match terminal metadata member")
+            domain = declared
+        return Binding(root, current_row, tuple(resolved), domain, tuple(parents))

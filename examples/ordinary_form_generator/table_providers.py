@@ -1,0 +1,54 @@
+"""Ordinary table data providers for value tables and named metadata collections."""
+
+from typing import Literal
+
+from .type_patterns import Domain
+
+_DOCUMENT_LIST = ["8d9c2111-ed81-11d5-b9b6-0050bae0a95d", [2, [0], [3, 1, [0, 1]]]]
+_PROVIDERS = {
+    "valueList": ["1a8e49a1-4dad-4421-8145-6b379f9935c7", [2, ['"Pattern"'], 1]],
+    "valueTree": ["9ab3fa70-d2e0-4e44-baac-730682272ed2", [4, 1, 1, [0]]],
+    "valueTable": ["342cf854-134c-42bb-8af9-a2103d5d9723", [5, 0, 0, 1]],
+    "AccumulationRegisterList": ["9b4b78c0-21ff-11d6-a3c7-0050bae0a776", [3, [1, 0], [3, 1, [0, 1]]]],
+    "BusinessProcessList": ["109b0a45-5431-4266-be4a-5c8730d37331", [1, 1, 1, [0], [3, 1, [0, 1]]]],
+    "CatalogList": ["99f52caa-7b96-4bd4-a649-aedbd230a555", [10, 0, 0, 1, 1, 2, 1, 0, [0], [1, 0]]],
+    "ChartOfCharacteristicTypesList": [
+        "1685b1cc-4969-4b26-a18f-606e51619e38", [1, 1, 0, 1, 1, 1, 1, 0, [0], [1, 0]],
+    ],
+    "DocumentJournalList": _DOCUMENT_LIST,
+    "DocumentList": _DOCUMENT_LIST,
+    "ExchangePlanList": ["ed6303ae-cf75-43a2-a6c9-eba5e30352a7", [1, 1, 0, [0], [1, 0], [3, 1]]],
+    "FilterCriterionList": ["f3e3cfa1-1ae3-11d6-a3c7-0050bae0a776", [2, [1, 0]]],
+    "InformationRegisterList": ["4b4bf134-a7d5-4277-bb6b-8b3a07fc1527", [5, 0, 0, 0, [1, 0]]],
+    "InformationRegisterRecordSet": ["889101b1-b195-4125-88a8-4c7d6ed6d12b", [7, 0, 1, [0, 1]]],
+    "TaskList": ["6438f3ff-436d-4690-a134-d62bf247035b", [3, 1, 1, [0], 0, [3, 1, [0, 1]], 0]],
+}
+
+
+def _family(domain: Domain) -> str:
+    if len(domain) != 1:
+        return ""
+    item = domain[0]
+    return item.reference.partition(".")[0] if item.kind == "reference" else item.kind
+
+
+def table_provider(domain: Domain) -> list | None:
+    family = _family(domain)
+    if family.endswith("TabularSection"):
+        return ["51d1e122-c0f3-496f-901e-806df8206ba9", [2, 1, [0, 1]]]
+    return _PROVIDERS.get(family)
+
+
+ColumnProvider = Literal["named", "valueList", "section", "list"]
+
+
+def column_provider(domain: Domain) -> ColumnProvider:
+    """Select the column record format for an already validated table provider."""
+    family = _family(domain)
+    if family in {"valueTable", "valueTree"}:
+        return "named"
+    if family == "valueList":
+        return "valueList"
+    if family == "InformationRegisterRecordSet" or family.endswith("TabularSection"):
+        return "section"
+    return "list"

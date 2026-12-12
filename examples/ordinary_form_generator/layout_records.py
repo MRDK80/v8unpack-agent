@@ -1,0 +1,107 @@
+"""Group, table and edge records for ordinary forms."""
+
+from copy import deepcopy
+
+from examples.ordinary_form_hello.contract_containers import localized
+from examples.ordinary_form_hello.contract_field import input_field_style
+from examples.ordinary_form_hello.create_from_scratch import quoted
+
+from .description import Control
+from .table_providers import table_provider
+from .type_patterns import Domain, wire_pattern
+
+_EDGE_CODES = {"top": 0, "bottom": 1, "left": 2, "right": 3}
+
+
+def _set_edge_index(record: list, start: int, index: list[list[list]]) -> None:
+    entries = []
+    for group in index:
+        entries.extend([len(group), *group])
+    record[start:start + 4] = entries
+
+
+def attach_edges(panel_style: list, children: list[tuple[Control, str, list]]) -> None:
+    """Resolve links after assigning IDs; index dependants on each target edge."""
+    ids = {control.name.casefold(): element_id for control, element_id, _ in children}
+    indices: dict[str, list[list[list]]] = {target: [[], [], [], []] for target in ids.values()}
+    page_edges: list[list[list]] = [[], [], [], []]
+    for control, element_id, placement in children:
+        indexed = set()
+        for anchor in control.anchors:
+            edge = _EDGE_CODES[anchor.edge]
+            target_edge = _EDGE_CODES[anchor.target_edge]
+            target = ids[anchor.control.casefold()] if anchor.control else None
+            placement[6 + edge][anchor.slot] = [2, target or 0, target_edge, anchor.offset]
+            index = indices[target] if target else page_edges
+            backlink = (target, target_edge, edge)
+            if backlink not in indexed:
+                index[target_edge].append([0, element_id, edge])
+                indexed.add(backlink)
+    _set_edge_index(panel_style, 2, page_edges)
+    for _, element_id, placement in children:
+        _set_edge_index(placement, 12, indices[element_id])
+
+
+def group_record(style, placement, name, element_id, title):
+    appearance = deepcopy(style)
+    line = [3, 0, [0], 4, 1, 0, "cf48d3ca-5bd4-45b9-bb8f-a0922a8335f2"]
+    return [
+        "90db814a-c75f-4b54-bc96-df62e554d67d",
+        element_id,
+        [0, [appearance, 8, localized(title) if title else [1, 0], line, 0]],
+        placement,
+        [14, quoted(name), 4294967295, 0, 0, 0],
+        [0],
+    ]
+
+
+def table_record(placement, name, element_id, domain: Domain):
+    """Build the table control. Use the native data provider for its declared domain."""
+    color = [3, 4, [0]]
+    font = [6, 2, 0, [-20], 1]
+    view = [
+        10, 1, color, color, [6, 3, 0, 1], 0, [3, 3, [-22]], color, color,
+        [3, 3, [-7]], [3, 3, [-21]], [3, 1, [-18], 0, 0, 0], [1, 0],
+    ]
+    columns = [
+        15, 117643277, color, color, color, color, [3, 3, [-14]], [3, 3, [-15]],
+        [3, 3, [-13]], 2, 2, 0, 0, 0, 0, 0, 1, 1, font, font, 0, 0, 1, [0], 0, 0, 0, 0,
+    ]
+    config = [
+        5, wire_pattern(domain), [view, columns], deepcopy(table_provider(domain)), [0],
+    ]
+    return [
+        "ea83fe3a-ac3c-4cce-8045-3dddf35b28b1",
+        element_id,
+        config,
+        placement,
+        [14, quoted(name), 4294967295, 0, 0, 0],
+        [0],
+    ]
+
+
+def check_box_record(style, placement, name, element_id, title):
+    appearance = deepcopy(style)
+    config = [1, [[appearance, 6, localized(title), 1, 0, 1, 0, 100, 1], 4, 0, 0, 0, 0, 0], [0]]
+    return [
+        "35af3d93-d7c7-4a2e-a8eb-bac87a1a3f26",
+        element_id,
+        config,
+        placement,
+        [14, quoted(name), 4294967295, 0, 0, 0],
+        [0],
+    ]
+
+
+def select_field_record(style, placement, name, element_id):
+    """Build the selection control independently of the bound value pattern."""
+    presentation = input_field_style(style)
+    presentation[6], presentation[14], presentation[24] = 1, 255, 1
+    return [
+        "64483e7f-3833-48e2-8c75-2c31aac49f6e",
+        element_id,
+        [2, presentation, [0]],
+        placement,
+        [14, quoted(name), 4294967295, 0, 0, 0],
+        [0],
+    ]

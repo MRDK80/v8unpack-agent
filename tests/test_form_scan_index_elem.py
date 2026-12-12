@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import importlib
 import json
 from pathlib import Path
 
@@ -365,7 +366,7 @@ class TestFormXmlRegression:
 
     def test_no_form_xml_import_in_scan_forms(self):
         """AC7: scan_forms не импортирует/не читает Form.xml (нет зависимости)."""
-        import v8unpack_agent.scan_forms as sf
+        sf = importlib.import_module("v8unpack_agent.scan_forms")
         source = Path(sf.__file__).read_text(encoding="utf-8")
         assert "Form.xml" not in source, (
             "scan_forms.py содержит упоминание Form.xml — это нарушает AC7"
