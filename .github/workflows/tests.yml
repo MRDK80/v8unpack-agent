@@ -28,8 +28,17 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[test]"
 
+      - name: Install pytest-xdist (Windows)
+        if: runner.os == 'Windows'
+        run: pip install pytest-xdist==3.8.0
+
       - name: Run tests
+        if: runner.os != 'Windows'
         run: pytest --tb=short
+
+      - name: Run tests (Windows parallel)
+        if: runner.os == 'Windows'
+        run: pytest --tb=short --durations=20 -n 2 --dist loadfile
 
   lint:
     name: lint / ruff + mypy / ${{ matrix.os }}
