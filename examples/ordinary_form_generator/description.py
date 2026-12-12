@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from math import isfinite
 from pathlib import Path
 
+from .availability import ENABLED_KINDS
 from .bindings import Binding, BindingResolver, resolve_column_member
 from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
 from .generated_types import MetadataExport
@@ -75,6 +76,7 @@ class Control:
     action_source: int | str = 0
     tab_order: int | None = None
     read_only: bool | None = None
+    enabled: bool | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -471,6 +473,8 @@ def _control(
     optional = set() if cell_placement else {"anchors", "tabOrder"}
     if kind in READ_ONLY_KINDS:
         optional.add("readOnly")
+    if kind in ENABLED_KINDS:
+        optional.add("enabled")
     if kind in SUPPORTED_EVENTS:
         optional.add("events")
     if kind == "tableField":
@@ -506,6 +510,9 @@ def _control(
     read_only = item.get("readOnly")
     if "readOnly" in item and type(read_only) is not bool:
         raise ValueError(f"{path}.readOnly: expected true or false")
+    enabled = item.get("enabled")
+    if "enabled" in item and type(enabled) is not bool:
+        raise ValueError(f"{path}.enabled: expected true or false")
     rect = None
     anchors: tuple[Anchor, ...] = ()
     if not cell_placement:
@@ -522,7 +529,7 @@ def _control(
         binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
         if binding and (not binding.domain or len(binding.domain) != 1 or binding.domain[0].kind != "number"):
             raise ValueError(f"{path}.attribute: {kind} requires number")
-        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, binding=binding, minimum=minimum,
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding, minimum=minimum,
                        maximum=maximum, step=step, page_step=page_step)
     if kind == "radioBtn":
         binding = resolver.resolve(item["attribute"], path + ".attribute") if "attribute" in item else None
@@ -530,7 +537,7 @@ def _control(
         if not isinstance(group_start, bool):
             raise ValueError(f"{path}.groupStart: expected a boolean")
         return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
-                       anchors=anchors, tab_order=tab_order, binding=binding,
+                       anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding,
                        option=radio_option(item.get("value"), metadata_root, path + ".value"), group_start=group_start)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
@@ -572,20 +579,20 @@ def _control(
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, columns=columns, events=events,
-            static_columns=static_columns, tab_order=tab_order, read_only=read_only,
+            static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
         children = tuple(_sheet_control(child, resolver, handlers, names, f"{path}.controls[{i}]",
                                         metadata_root, source_dir, i)
                          for i, child in enumerate(_array(item.get("controls", []), path + ".controls")))
-        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, read_only=read_only,
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, read_only=read_only,
                        document=document, sheet_controls=children)
     if kind == "separator":
         orientation = item.get("orientation", "auto")
         if not isinstance(orientation, str) or orientation not in SEPARATOR_ORIENTATION:
             raise ValueError(f"{path}.orientation: expected auto, vertical or horizontal")
-        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, orientation=orientation)
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, orientation=orientation)
     if kind in WIDGETS:
         title = _caption(item.get("title", ""), path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
@@ -594,21 +601,21 @@ def _control(
             if any(event == "onClick" for event, _ in events):
                 raise ValueError(f"{path}: standardAction conflicts with events.onClick")
             action = standard_action(item["standardAction"], path + ".standardAction")
-        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order,
+        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
                        events=events, standard_action=action, read_only=read_only)
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")
-        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order)
+        return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
-        return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order)
+        return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order, enabled=enabled)
     commands = _commands(item["commands"], handlers, path + ".commands")
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
-    return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order,
+    return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
                    auto_fill=auto_fill, action_source=source)
 
 
