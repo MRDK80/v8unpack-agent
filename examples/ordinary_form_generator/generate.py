@@ -48,6 +48,7 @@ from .layout_records import (
     select_field_record,
     table_record,
 )
+from .owner_filters import module_with_owner_filters
 from .page_keys import page_key, recover_page_keys
 from .report_builder import AVAILABLE_FIELDS_SETTINGS
 from .static_table_columns import set_static_columns
@@ -387,6 +388,7 @@ def generate(
         description, _module_with_choice_modes(description, module_with_tables(description))
     )
     description, module = with_business_process_context(description, module)
+    module = module_with_owner_filters(description, module)
     description, module = with_document_catalog_context(description, module)
     module, object_module = with_characteristic_plan_context(description, module)
     root = write_source(output)
