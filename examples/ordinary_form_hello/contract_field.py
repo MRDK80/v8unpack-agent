@@ -173,7 +173,7 @@ def add_field_labels(elements):
         }
 
 
-def label_record(style, placement, name, element_id, caption, *, image=None):
+def label_record(style, placement, name, element_id, caption, *, image=None, picture_position: int = 1):
     """Build a static ordinary label."""
     appearance = deepcopy(style)
     appearance[11] = [
@@ -199,7 +199,7 @@ def label_record(style, placement, name, element_id, caption, *, image=None):
         ["0", "0", "0"],
         "0",
         ["1", "0"],
-        "1",
+        str(picture_position),
         decoration,
         "4",
         "0",

@@ -136,7 +136,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             elif control.kind == "label":
                 node["type"] = "Label"
                 raw = label_record(
-                    button_style, placement, control.name, element_id, localized(control.title), image=control.picture
+                    button_style, placement, control.name, element_id, localized(control.title),
+                    image=control.picture, picture_position=control.picture_position,
                 )
             elif control.kind == "checkBox":
                 node["type"] = "CheckBox"
@@ -165,7 +166,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         elif control.kind == "label":
             node["type"] = "Label"
             raw = label_record(
-                button_style, placement, control.name, element_id, localized(control.title), image=control.picture
+                button_style, placement, control.name, element_id, localized(control.title),
+                image=control.picture, picture_position=control.picture_position,
             )
         elif control.kind == "commandPanel":
             node["type"] = "CommandPanel"
