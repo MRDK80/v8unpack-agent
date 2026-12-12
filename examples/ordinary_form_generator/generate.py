@@ -46,6 +46,7 @@ from .table_columns import module_with_tables
 from .table_providers import (
     column_provider,
     set_catalog_hierarchical_view,
+    set_catalog_tree,
     set_dialog_edit_command,
     set_list_edit_mode,
     set_reorder_rows,
@@ -153,6 +154,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 if control.tree_links:
                     links = [link.wire(identifiers) for link in control.tree_links]
                     raw[2][3][1][9] = [1, len(links), *links]
+                if control.catalog_tree is not None:
+                    set_catalog_tree(raw, control.catalog_tree)
                 if control.static_columns is not None:
                     set_static_columns(raw, control.static_columns, column_provider(binding.domain), button_style)
             elif control.kind == "label":

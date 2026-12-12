@@ -90,6 +90,11 @@ def set_dialog_edit_command(raw: list, family: str, enabled: bool) -> None:
     raw[2][3][1][DIALOG_EDIT_COMMAND_SLOTS[family]] = int(enabled)
 
 
+def set_catalog_tree(raw: list, value: bool) -> None:
+    """Set the Tree flag on a CatalogList table provider."""
+    raw[2][3][1][1] = int(value)
+
+
 ColumnProvider = Literal["named", "valueList", "section", "list"]
 
 

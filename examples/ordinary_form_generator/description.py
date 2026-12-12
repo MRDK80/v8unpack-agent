@@ -34,10 +34,10 @@ from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
 from .static_table_columns import ScreenColumn
 from .table_providers import (
-    CatalogTreeLink,
     DIALOG_EDIT_COMMAND_SLOTS,
     EDIT_MODE_SLOTS,
     EDIT_MODES,
+    CatalogTreeLink,
     ColumnProvider,
     catalog_list,
     column_provider,
@@ -108,6 +108,7 @@ class Control:
     action_source: int | str = 0
     tab_order: int | None = None
     tab_display: int | None = None
+    catalog_tree: bool | None = None
     read_only: bool | None = None
     enabled: bool | None = None
     choices: ChoiceList | None = None
@@ -612,7 +613,7 @@ def _columns(value, handlers: set[str], path: str, root: MetadataRoot) -> tuple[
 
 
 _VALUE_LIST_SELECTORS = {"значение": 0, "представление": 1, "пометка": 2, "картинка": 3}
-_SCREEN_FLAGS = {"readOnly": False, "visible": True, "enabled": True, "systemColumn": False}
+_SCREEN_FLAGS = {"readOnly": False, "visible": True, "enabled": True, "systemColumn": False, "showHierarchy": False}
 _SCREEN_SELECTOR_KEYS = ("data", "checkData", "pictureData")
 
 
@@ -707,6 +708,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             name, title, width, pixels, selectors, value_type, editor_type,
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
             editor_kind=editor_kind, editor_choices=editor_choices, editor_events=editor_events,
+            show_hierarchy=flags["showHierarchy"],
         ))
     return tuple(result)
 
@@ -793,7 +795,7 @@ def _control(
     if kind == "table":
         optional.update({
             "availableFields", "choiceMode", "columns", "dialogEditCommand", "editMode", "events",
-            "hierarchicalView", "reorderRows", "staticColumns", "treeLink",
+            "hierarchicalView", "reorderRows", "staticColumns", "tree", "treeLink",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -913,6 +915,12 @@ def _control(
                                    for index, link in enumerate(links))
             else:
                 tree_links = (_catalog_tree_link(links, path + ".treeLink"),)
+        catalog_tree = item.get("tree")
+        if "tree" in item:
+            if type(catalog_tree) is not bool:
+                raise ValueError(f"{path}.tree: expected true or false")
+            if table_provider_family(domain) != "CatalogList":
+                raise ValueError(f"{path}.tree: requires a CatalogList provider")
         if "columns" in item and not is_value_table:
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
@@ -985,6 +993,7 @@ def _control(
             hyperlink=hyperlink,
             edit_mode=edit_mode, dialog_edit_command=dialog_edit_command,
             tree_links=tree_links,
+            catalog_tree=catalog_tree,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
