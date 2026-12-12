@@ -79,3 +79,20 @@ def test_invalid_action_caption_declarations_fail_before_build(tmp_path, extra, 
     with pytest.raises(ValueError, match=error):
         generate(source, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_nested_menu_preserves_separate_action_caption(tmp_path):
+    commands = [{"kind": "submenu", "name": "More", "title": "More", "commands": [
+        {"name": "Run", "title": "Menu", "actionTitle": "Action",
+         "handler": "Follow", "overrideTitle": False},
+    ]}]
+    artifact = generate(_source(tmp_path, commands), tmp_path / "out")
+    extracted = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
+    section = extracted["Main/Bar"]["raw"][2][1][7]
+    actions = section[5:5 + int(section[4])]
+    action = next(item for item in actions if item[0] == "7")
+    assert action[4][2][2] == ["1", "2", ['"en"', '"Action"'], ['"ru"', '"Action"']]
+    menus = section[6 + int(section[4]):]
+    child = next(menu for menu in menus if menu[2] != "4")
+    assert child[6][5] == "0"
+    assert child[5] == action[1]
