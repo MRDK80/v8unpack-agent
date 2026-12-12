@@ -166,7 +166,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 source = int(identifiers[source.casefold()])
             raw = command_bar_record(
                 root_panel[1][1][0], placement, control.name, element_id, control.commands,
-                auto_fill=control.auto_fill, action_source=source,
+                auto_fill=control.auto_fill, action_source=source, button_alignment=control.button_alignment,
             )
         else:
             node["type"] = "Panel"

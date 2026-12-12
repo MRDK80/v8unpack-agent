@@ -81,6 +81,7 @@ class Control:
     sheet_controls: tuple["SheetControl", ...] = ()
     standard_action: list | None = None
     auto_fill: bool = False
+    button_alignment: int = 2
     action_source: int | str = 0
     tab_order: int | None = None
     tab_display: int | None = None
@@ -258,6 +259,7 @@ _PROCEDURE = re.compile(
 
 
 _COMMAND_DISPLAY = {"auto": 0, "text": 1, "image": 2, "textAndImage": 3}
+_BUTTON_ALIGNMENT = {"left": 0, "center": 1, "right": 2}
 
 
 def _commands(
@@ -648,7 +650,7 @@ def _control(
     if kind == "button":
         optional.add("standardAction")
     if kind == "commandPanel":
-        optional.update({"autoFill", "actionSource"})
+        optional.update({"autoFill", "actionSource", "buttonAlignment"})
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
     required = {"kind", "name"} | _CONTROL_KEYS[kind]
@@ -780,8 +782,11 @@ def _control(
         raise ValueError(f"{path}.autoFill: expected a boolean")
     commands = _commands(item["commands"], handlers, path + ".commands", auto_fill=auto_fill)
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
+    alignment = item.get("buttonAlignment", "right")
+    if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
+        raise ValueError(f"{path}.buttonAlignment: expected left, center or right")
     return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
-                   auto_fill=auto_fill, action_source=source)
+                   auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment])
 
 
 def load_description(
