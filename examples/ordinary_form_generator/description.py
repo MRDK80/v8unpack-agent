@@ -34,11 +34,15 @@ from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
 from .static_table_columns import ScreenColumn
 from .table_providers import (
+    DIALOG_EDIT_COMMAND_SLOTS,
+    EDIT_MODE_SLOTS,
+    EDIT_MODES,
     ColumnProvider,
     catalog_list,
     column_provider,
     supports_reorder_rows,
     table_provider,
+    table_provider_family,
 )
 from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
 from .view_mode import READ_ONLY_KINDS
@@ -113,6 +117,8 @@ class Control:
     border_color: list | None = None
     visible: bool = True
     hyperlink: bool | None = None
+    edit_mode: int | None = None
+    dialog_edit_command: bool | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -755,7 +761,10 @@ def _control(
     if kind == "field":
         optional.update({"choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton"})
     if kind == "table":
-        optional.update({"availableFields", "choiceMode", "columns", "events", "hierarchicalView", "reorderRows", "staticColumns"})
+        optional.update({
+            "availableFields", "choiceMode", "columns", "dialogEditCommand", "editMode", "events",
+            "hierarchicalView", "reorderRows", "staticColumns",
+        })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
     if kind == "label":
@@ -863,6 +872,21 @@ def _control(
             raise ValueError(f"{path}.attribute: {kind} requires {DATA_WIDGETS[kind]}")
         if kind == "checkBox" and (len(domain) != 1 or domain[0].kind != "boolean"):
             raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute")
+        family = table_provider_family(domain) if kind == "table" else ""
+        edit_mode = None
+        if "editMode" in item:
+            mode = item["editMode"]
+            if not isinstance(mode, str) or mode not in EDIT_MODES:
+                raise ValueError(f"{path}.editMode: expected list or dialog")
+            if family not in EDIT_MODE_SLOTS:
+                raise ValueError(f"{path}.editMode: requires an InformationRegisterList or CatalogList provider")
+            edit_mode = EDIT_MODES[mode]
+        dialog_edit_command = item.get("dialogEditCommand")
+        if "dialogEditCommand" in item:
+            if type(dialog_edit_command) is not bool:
+                raise ValueError(f"{path}.dialogEditCommand: expected a boolean")
+            if family not in DIALOG_EDIT_COMMAND_SLOTS:
+                raise ValueError(f"{path}.dialogEditCommand: requires an InformationRegisterList or CatalogList provider")
         editor_type: Domain | None = None
         if "editorType" in item:
             editor_type = parse_domain(item["editorType"], metadata_root, path + ".editorType")
@@ -910,6 +934,7 @@ def _control(
             picture_position=position_code,
             visible=visible,
             hyperlink=hyperlink,
+            edit_mode=edit_mode, dialog_edit_command=dialog_edit_command,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
