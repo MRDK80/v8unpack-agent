@@ -6,7 +6,32 @@ from .table_providers import table_provider_family
 from .type_patterns import Domain
 
 _CHANGE = 2147483647
-_CODES = {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3, "onOpen": 5}
+_EVENT_CODES = {
+    "button": {"onClick": 0},
+    "label": {"onClick": 0},
+    "field": {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3, "onOpen": 5},
+    "selectField": {"onChange": _CHANGE},
+    "checkBox": {"onChange": _CHANGE},
+    "radioBtn": {"onChange": _CHANGE},
+    "panel": {"onPageChange": 0},
+    "image": {"onClick": 0},
+    "fieldHtml": {"onDocumentFormed": 0, "onclick": 2, "ondragstart": 17},
+    "calendarBox": {
+        "onChange": _CHANGE, "onChoice": 1, "onPeriodOutput": 2,
+        "onDragCheck": 4, "onDrag": 6,
+    },
+    "listField": {"onRowActivate": 37, "onCheckChange": 17, "onChoice": 34},
+    "graphicalSchemaField": {"onActivate": 1},
+    "tableField": {
+        "onChoice": 0,
+        "onDrillDown": 1,
+        "onAreaActivate": 2,
+        "onDragStart": 3,
+        "onDragCheck": 4,
+        "onDragEnd": 5,
+        "onDrag": 6,
+    },
+}
 FORM_EVENT_CODES = {
     "onBeforeOpen": 70000,
     "onOpen": 70001,
@@ -49,27 +74,7 @@ _PROVIDER_EVENTS = {
     "DocumentList": (1, {"onBeforeSetDeletionMark": 10000}),
     "valueTree": (3, {"onBeforeExpand": 10000}),
 }
-SUPPORTED_EVENTS = {
-    "button": frozenset({"onClick"}),
-    "label": frozenset({"onClick"}),
-    "field": frozenset(_CODES),
-    "selectField": frozenset({"onChange"}),
-    "checkBox": frozenset({"onChange"}),
-    "tableField": frozenset({
-        "onChoice", "onDrillDown", "onAreaActivate", "onDragStart",
-        "onDragCheck", "onDragEnd", "onDrag",
-    }),
-}
-
-_TABLE_FIELD_EVENT_CODES = {
-    "onChoice": 0,
-    "onDrillDown": 1,
-    "onAreaActivate": 2,
-    "onDragStart": 3,
-    "onDragCheck": 4,
-    "onDragEnd": 5,
-    "onDrag": 6,
-}
+SUPPORTED_EVENTS = {kind: frozenset(codes) for kind, codes in _EVENT_CODES.items()}
 
 
 def _actions(events: tuple[tuple[str, str], ...], codes: dict[str, int]) -> list:
@@ -89,11 +94,8 @@ def _actions(events: tuple[tuple[str, str], ...], codes: dict[str, int]) -> list
 
 
 def set_events(raw: list, kind: str, events: tuple[tuple[str, str], ...]) -> None:
-    if kind == "tableField":
-        raw[2][17] = _actions(events, _TABLE_FIELD_EVENT_CODES)
-    else:
-        codes = {"onClick": 0} if kind in {"button", "label"} else _CODES
-        raw[2][4 if kind == "field" else 2] = _actions(events, codes)
+    slot = {"field": 4, "radioBtn": 5, "graphicalSchemaField": 3, "tableField": 17}.get(kind, 2)
+    raw[2][slot] = _actions(events, _EVENT_CODES[kind])
 
 
 def set_form_events(layout: list, events: tuple[tuple[str, str], ...]) -> None:

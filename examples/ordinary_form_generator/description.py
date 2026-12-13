@@ -813,10 +813,11 @@ def _control(
         group_start = item.get("groupStart", binding is not None)
         if not isinstance(group_start, bool):
             raise ValueError(f"{path}.groupStart: expected a boolean")
+        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
                        anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding,
-                       option=option_value(item.get("value"), metadata_root, path + ".value"), group_start=group_start,
-                       visible=visible)
+                       option=option_value(item.get("value"), metadata_root, path + ".value"),
+                       group_start=group_start, events=events, visible=visible)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
         if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
@@ -931,8 +932,9 @@ def _control(
                        picture_position=position_code, events=events, hyperlink=hyperlink, visible=visible)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
+        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order,
-                       enabled=enabled, tab_display=_tab_display(item, path), visible=visible)
+                       enabled=enabled, tab_display=_tab_display(item, path), events=events, visible=visible)
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
