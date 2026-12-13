@@ -123,6 +123,7 @@ class Control:
     edit_mode: int | None = None
     dialog_edit_command: bool | None = None
     tree_links: tuple[CatalogTreeLink, ...] = ()
+    change_row_composition: bool | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -807,7 +808,7 @@ def _control(
         optional.update({"attribute", "openButton"})
     if kind == "table":
         optional.update({
-            "availableFields", "choiceMode", "columns", "dialogEditCommand", "editMode", "events",
+            "availableFields", "changeRowComposition", "choiceMode", "columns", "dialogEditCommand", "editMode", "events",
             "hierarchicalView", "reorderRows", "staticColumns", "tree", "treeLink",
         })
     if kind == "label" or kind in DATA_WIDGETS:
@@ -988,6 +989,9 @@ def _control(
                             source_dir)
             if "staticColumns" in item else None
         )
+        change_row_composition = item.get("changeRowComposition") if kind == "table" else None
+        if "changeRowComposition" in item and type(change_row_composition) is not bool:
+            raise ValueError(f"{path}.changeRowComposition: expected a boolean")
         events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
             supported = table_event_keys(domain) if kind == "table" else SUPPORTED_EVENTS[kind]
@@ -1011,6 +1015,7 @@ def _control(
             edit_mode=edit_mode, dialog_edit_command=dialog_edit_command,
             tree_links=tree_links,
             catalog_tree=catalog_tree,
+            change_row_composition=change_row_composition,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
