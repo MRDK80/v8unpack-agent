@@ -6,7 +6,15 @@ from .description import Description
 
 _PREFIX = "ChartOfCharacteristicTypesObject."
 _FACTORY = "СоздатьОсновнойЭлементПланаДляФормы"
-_ROUTINE = re.compile(r"^[ \t]*(?:Процедура|Функция|Procedure|Function)\s+", re.MULTILINE | re.IGNORECASE)
+_ROUTINE_END = re.compile(
+    r"^[ \t]*(?:КонецПроцедуры|КонецФункции|EndProcedure|EndFunction)\b[^\r\n]*(?:\r?\n|$)",
+    re.MULTILINE | re.IGNORECASE,
+)
+_CLOSING_DIRECTIVES = re.compile(
+    r"(?:(?:[ \t]*(?://[^\r\n]*)?\r?\n)*"
+    r"[ \t]*#[ \t]*(?:КонецЕсли|КонецОбласти|EndIf|EndRegion)\b[^\r\n]*(?:\r?\n|$))*",
+    re.IGNORECASE,
+)
 
 
 def with_characteristic_plan_context(description: Description, module: str) -> tuple[str, str | None]:
@@ -52,8 +60,13 @@ def with_characteristic_plan_context(description: Description, module: str) -> t
         "КонецЕсли;",
     ]
     initializer = newline.join(lines) + newline
-    first_routine = _ROUTINE.search(module)
-    offset = first_routine.start() if first_routine is not None else len(module)
+    last_routine_end = max((match.end() for match in _ROUTINE_END.finditer(module)), default=None)
+    offset = len(module)
+    if last_routine_end is not None:
+        offset = last_routine_end
+        closing_directives = _CLOSING_DIRECTIVES.match(module, offset)
+        if closing_directives is not None:
+            offset = closing_directives.end()
     if offset and not module[:offset].endswith(("\n", "\r")):
         initializer = newline + initializer
     module = module[:offset] + initializer + module[offset:]

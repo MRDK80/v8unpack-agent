@@ -18,19 +18,20 @@ def _description(reference: str, *, primary: str | None = "Item") -> Description
 
 
 def test_initializer_uses_manager_only_for_unbound_empty_plan_owner():
-    source = "Перем Marker;\nMarker = 1;\nПроцедура Existing()\nКонецПроцедуры\n"
+    source = ("Перем Marker;\n#Область Procedures\nПроцедура Existing()\nКонецПроцедуры\n"
+              "#КонецОбласти\nMarker = 1;\n")
     module, factory = with_characteristic_plan_context(
         _description("ChartOfCharacteristicTypesObject.Demo"), source,
     )
     assert factory is not None
     assert "ПланыВидовХарактеристик.Demo.СоздатьЭлемент()" in factory
-    assert module.index("Marker = 1;") < module.index("Если Item.ТипЗначения") < module.index("Процедура Existing")
+    assert module.index("#КонецОбласти") < module.index("Если Item.ТипЗначения") < module.index("Marker = 1;")
     assert "НовыйОсновнойЭлементПланаДляФормы = Processor.СоздатьОсновнойЭлементПланаДляФормы();" in module
     assert "Если НовыйОсновнойЭлементПланаДляФормы.ТипЗначения.Типы().Количество() > 0 Тогда" in module
     assert "Item = НовыйОсновнойЭлементПланаДляФормы;" in module
     assert 'Найти(ОписаниеОшибки(), "Элемент не выбран")' in module
-    assert module.startswith("Перем Marker;\nMarker = 1;\n")
-    assert module.endswith("Процедура Existing()\nКонецПроцедуры\n")
+    assert module.startswith("Перем Marker;\n#Область Procedures\nПроцедура Existing()\n")
+    assert module.endswith("Marker = 1;\n")
 
 
 def test_other_main_attributes_do_not_get_an_initializer():
