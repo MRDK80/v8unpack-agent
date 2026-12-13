@@ -1,6 +1,7 @@
 """Build and re-extract a synthetic ordinary form from its JSON description."""
 
 import json
+import re
 from argparse import ArgumentParser
 from collections.abc import Mapping
 from copy import deepcopy
@@ -30,6 +31,7 @@ from examples.ordinary_form_hello.create_from_scratch import (
     write,
     write_source,
 )
+from v8unpack_agent.bsl_facts import module_initialization_offset
 
 from .availability import set_enabled
 from .bindings import Binding
@@ -383,14 +385,44 @@ def _element_wire_with_label_newlines(elements: dict) -> dict:
     return normalized
 
 
+def _module_with_primary_string_default(description: Description, module: str) -> str:
+    name = description.main_attribute
+    if name is None:
+        return module
+    domain = description.attributes.get(name, ())
+    if len(domain) != 1 or domain[0].kind != "string":
+        return module
+
+    # GetForm passes the processing as the main value, converting it to
+    # the declared string. Replace it before application initialization.
+    attribute = name
+    processing_name = f"Строка({description.service_attribute})"
+    qualifiers = domain[0].qualifiers
+    if qualifiers and qualifiers[0]:
+        length, mode = qualifiers
+        processing_name = f"Лев({processing_name}, {length})"
+        if mode == 0:
+            attribute = f"СокрП({attribute})"
+    reset = f'Если {attribute} = {processing_name} Тогда\n    {name} = "";\nКонецЕсли;\n'
+    offset = module_initialization_offset(module)
+    if offset is None:
+        # Keep a conditional or unsupported module with its own references
+        # intact when we cannot place the reset before its initialization.
+        if re.search(rf"\b{re.escape(name)}\b", module, re.IGNORECASE):
+            return module
+        offset = len(module)
+    return module[:offset].rstrip("\n") + "\n\n" + reset + module[offset:]
+
+
 def generate(
     source: Path, output: Path, metadata_root: MetadataRoot = None, *, native_controls: Mapping[int, str] | None = None,
 ) -> Path:
     """Generate an EPF and verify the ordinary form after re-extraction."""
     description = load_description(source, metadata_root, native_controls=native_controls)
-    module = _module_with_auto_numbering(
-        description, _module_with_choice_modes(description, module_with_tables(description))
-    )
+    module = module_with_tables(description)
+    module = _module_with_primary_string_default(description, module)
+    module = _module_with_choice_modes(description, module)
+    module = _module_with_auto_numbering(description, module)
     description, module = with_business_process_context(description, module)
     module = module_with_owner_filters(description, module)
     description, module = with_document_catalog_context(description, module)
