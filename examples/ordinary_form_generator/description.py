@@ -799,11 +799,12 @@ def _control(
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
+        events = _events(item.get("events", {}), SUPPORTED_EVENTS[kind], path + ".events", handlers)
         children = tuple(_sheet_control(child, resolver, handlers, names, f"{path}.controls[{i}]",
                                         metadata_root, source_dir, i)
                          for i, child in enumerate(_array(item.get("controls", []), path + ".controls")))
         return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled, read_only=read_only,
-                       document=document, sheet_controls=children)
+                       document=document, sheet_controls=children, events=events)
     if kind == "separator":
         orientation = item.get("orientation", "auto")
         if not isinstance(orientation, str) or orientation not in SEPARATOR_ORIENTATION:
