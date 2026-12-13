@@ -159,6 +159,19 @@ def test_nested_bsl_command_preserves_embedded_ico(tmp_path):
         assert rendered.convert("RGBA").tobytes() == original.convert("RGBA").tobytes()
 
 
+def test_secondary_command_panel_keeps_its_own_traversal_flag(tmp_path):
+    source = _write_source(tmp_path, [
+        _panel("Primary", 4, autoFill=True),
+        _panel("Secondary", 30, autoFill=True, secondary=True),
+    ])
+    artifact = generate(source, tmp_path / "out")
+    repeat = artifact.parent / "repeat/Form/MainForm"
+    recovered = json.loads((repeat / "Form.elem.json").read_bytes())["data"]
+    primary, secondary = (recovered[f"Main/{name}"]["raw"][2][1] for name in ("Primary", "Secondary"))
+    assert primary[3:7] == ["1", "2", "0", "1"]
+    assert secondary[3:7] == ["1", "2", "1", "1"]
+
+
 @pytest.mark.parametrize(("control", "error"), [
     (_panel("NoAction", 4, commands=[{"name": "Close", "title": ""}]), "exactly one"),
     (_panel("TwoActions", 4, commands=[
@@ -173,6 +186,7 @@ def test_nested_bsl_command_preserves_embedded_ico(tmp_path):
     (_panel("BadSource", 4, autoFill=True, actionSource={"control": "Absent"}), "named table"),
     (_panel("BadAuto", 4, autoFill=1), "expected a boolean"),
     (_panel("BadFrame", 4, buttonFrameFlags=3), "buttonFrameFlags: expected 4, 5, 6 or 7"),
+    (_panel("BadSecondary", 4, secondary=1), "secondary: expected true or false"),
     ({"name": "Invalid", "kind": "button", "rect": [4, 4, 80, 29],
       "standardAction": [6, True, *CLOSE[2:]]}, "32-bit integer"),
     ({"name": "Both", "kind": "button", "rect": [4, 4, 80, 29],

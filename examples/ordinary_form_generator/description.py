@@ -103,6 +103,7 @@ class Control:
     auto_fill: bool = False
     button_alignment: int = 2
     button_frame_flags: int = 7
+    secondary: bool = False
     action_source: int | str = 0
     tab_order: int | None = None
     tab_display: int | None = None
@@ -169,6 +170,7 @@ class Description:
     tab_display: int | None = None
     choice_mode: bool | None = None
     auto_numbering: str | None = None
+    initial_focus: str | None = None
 
 
 def _object(
@@ -786,7 +788,7 @@ def _control(
     if kind == "button":
         optional.add("standardAction")
     if kind == "commandPanel":
-        optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags"})
+        optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags", "secondary"})
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
     required = {"kind", "name"} | _CONTROL_KEYS[kind]
@@ -997,9 +999,12 @@ def _control(
     frame_flags = item.get("buttonFrameFlags", 7)
     if type(frame_flags) is not int or frame_flags not in (4, 5, 6, 7):
         raise ValueError(f"{path}.buttonFrameFlags: expected 4, 5, 6 or 7")
+    secondary = item.get("secondary", False)
+    if type(secondary) is not bool:
+        raise ValueError(f"{path}.secondary: expected true or false")
     return Control(name, kind, rect, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
                    auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment],
-                   button_frame_flags=frame_flags, visible=visible)
+                   button_frame_flags=frame_flags, secondary=secondary, visible=visible)
 
 
 def load_description(
@@ -1013,7 +1018,7 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode", "autoNumbering"}),
+        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode", "autoNumbering", "initialFocus"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1074,6 +1079,13 @@ def load_description(
     controls = {control.name.casefold(): control for control in walk_controls(
         control for page in pages for control in page.controls
     )}
+    initial_focus = None
+    if "initialFocus" in document:
+        name = _name(document["initialFocus"], "description.initialFocus")
+        target = controls.get(name.casefold())
+        if target is None:
+            raise ValueError("description.initialFocus: expected a declared control")
+        initial_focus = target.name
     for control in controls.values():
         action_source = control.action_source
         if isinstance(action_source, str):
@@ -1083,4 +1095,4 @@ def load_description(
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
                        tab_display=_tab_display(document, "description"),
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),
-                       auto_numbering=auto_numbering)
+                       auto_numbering=auto_numbering, initial_focus=initial_focus)

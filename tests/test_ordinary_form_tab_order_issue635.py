@@ -58,6 +58,50 @@ def test_tab_order_changes_only_v8_placement_slot(tmp_path):
     assert rebuilt["tree"] == baseline["tree"]
 
 
+@pytest.mark.parametrize("extra_page", [False, True])
+def test_initial_focus_uses_current_control_id_without_changing_tab_order(tmp_path, extra_page):
+    controls = [
+        {"kind": "field", "name": "Text", "attribute": "First", "rect": [10, 10, 170, 35], "tabOrder": 1},
+        {"kind": "field", "name": "Selected", "attribute": "Second", "rect": [10, 50, 170, 75], "tabOrder": 2},
+    ]
+    source = _source(tmp_path, controls)
+    document = json.loads(source.read_text(encoding="utf-8"))
+    if extra_page:
+        document["pages"].append({"name": "Extra", "title": "Extra", "controls": []})
+    source.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    baseline = generate(source, tmp_path / "baseline")
+    document["initialFocus"] = "selected"
+    source.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    rebuilt = generate(source, tmp_path / "focused")
+
+    def layout(epf):
+        file = epf.parent / "repeat/Form/MainForm/Form.json"
+        return json.loads(file.read_bytes())["form"][0][0]
+
+    before, after = layout(baseline), layout(rebuilt)
+    target_elements, bindings = _recover(rebuilt)
+    panel = after[1][2][1][1]
+    assert panel[-10:-7] == [target_elements["data"]["Main/Selected"]["id"], "5", "64"]
+    assert before[1][2][1][1][-10] == "4294967295"
+    panel[-10] = "4294967295"
+    assert before == after
+    baseline_elements, baseline_bindings = _recover(baseline)
+    # Each external processing has its own generated object type ID.
+    baseline_elements["props"][0]["raw"][5][1][1] = target_elements["props"][0]["raw"][5][1][1]
+    assert baseline_elements == target_elements
+    assert baseline_bindings == bindings
+
+
+def test_initial_focus_requires_a_declared_control(tmp_path):
+    source = _source(tmp_path, [])
+    document = json.loads(source.read_text(encoding="utf-8"))
+    document["initialFocus"] = "Absent"
+    source.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"initialFocus: expected a declared control"):
+        generate(source, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
 def _sheet():
     panel = {
         "kind": "panel", "name": "Panel", "pageSize": [90, 40],
