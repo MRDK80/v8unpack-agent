@@ -854,6 +854,14 @@ BSL. Генератор заменит маркер процедурой `Initia
   тип значения задаётся отдельно через `valueType`. `editorChoices`
   задаёт сохранённые пункты поля выбора в том же формате, что `choices`.
   `checkData` задаёт отдельную привязку флажка колонки (#698).
+- Ключ `events` у записей `staticColumns` задаёт действия вложенного
+  редактора. Например, `"events": {"onChange": "UpdateTotal"}` сохраняет
+  назначение поля ввода сразу при получении формы. Для поля ввода доступны
+  `onChange`, `onBeginChoiceFromList`, `onBeginChoice`, `onClear`, `onAdjust`,
+  `onOpen`, `onChoice`, `onEndTextInput`, `onAutoCompleteText`; для поля выбора —
+  `onChange`, `onBeginChoiceFromList`, `onClear`, `onOpen`, `onChoice`; для
+  флажка — `onChange`. Если `onChange` задан также в `columns`, назначение
+  самой экранной колонки имеет приоритет (#701).
 - При одновременных `columns` и `staticColumns` вызов
   `InitializeDeclaredTables()` добавляет колонки данных и подключает
   `onChange` к соответствующим редактируемым экранным колонкам по

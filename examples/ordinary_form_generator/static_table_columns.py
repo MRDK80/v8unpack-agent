@@ -12,6 +12,7 @@ from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.contract_field import field_record
 from examples.ordinary_form_hello.create_from_scratch import quoted, wire
 
+from .events import set_editor_events
 from .layout_records import check_box_record, select_field_record
 from .selection_choices import ChoiceList
 from .table_providers import ColumnProvider
@@ -41,6 +42,7 @@ class ScreenColumn:
     system_column: bool
     editor_kind: str = "field"
     editor_choices: ChoiceList | None = None
+    editor_events: tuple[tuple[str, str], ...] = ()
 
 
 def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
@@ -51,6 +53,8 @@ def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
     else:
         assert column.editor_type is not None
         raw = field_record(style, [], "", "0", wire_pattern(column.editor_type))
+    if column.editor_events:
+        set_editor_events(raw, column.editor_kind, column.editor_events)
     return raw[0], raw[2]
 
 

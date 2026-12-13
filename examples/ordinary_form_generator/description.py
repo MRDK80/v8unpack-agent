@@ -20,7 +20,12 @@ from .action_source_transfer import resolve_action_sources
 from .availability import ENABLED_KINDS
 from .bindings import Binding, BindingResolver, resolve_column_member
 from .control_font import ControlFont
-from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS, table_event_keys
+from .events import (
+    EDITOR_SUPPORTED_EVENTS,
+    FORM_EVENT_CODES,
+    SUPPORTED_EVENTS,
+    table_event_keys,
+)
 from .generated_types import MetadataExport
 from .pictures import read_picture
 from .platform_actions import standard_action
@@ -599,7 +604,7 @@ def _screen_width(item: dict, path: str) -> tuple[int, str]:
     return width, str(pixels)
 
 
-def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
+def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers: set[str],
                     root: MetadataExport | None, path: str) -> tuple[ScreenColumn, ...]:
     provider = column_provider(domain)
     data_types = {column.name.casefold(): column.type for column in columns}
@@ -610,6 +615,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices",
+                                "events",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
         name = _text(item["name"], loc + ".name")
@@ -655,10 +661,15 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
             editor_type = (ValueType("string"),)
         if value_type is None:
             value_type = editor_type or ()
+        editor_events: tuple[tuple[str, str], ...] = ()
+        if "events" in item:
+            if editor_type is None:
+                raise ValueError(f"{loc}.events: requires an editor")
+            editor_events = _events(item["events"], EDITOR_SUPPORTED_EVENTS[editor_kind], loc + ".events", handlers)
         result.append(ScreenColumn(
             name, title, width, pixels, selectors, value_type, editor_type,
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
-            editor_kind=editor_kind, editor_choices=editor_choices,
+            editor_kind=editor_kind, editor_choices=editor_choices, editor_events=editor_events,
         ))
     return tuple(result)
 
@@ -813,11 +824,11 @@ def _control(
         group_start = item.get("groupStart", binding is not None)
         if not isinstance(group_start, bool):
             raise ValueError(f"{path}.groupStart: expected a boolean")
-        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
+        radio_events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
                        anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding,
                        option=option_value(item.get("value"), metadata_root, path + ".value"),
-                       group_start=group_start, events=events, visible=visible)
+                       group_start=group_start, events=radio_events, visible=visible)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
         if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
@@ -876,7 +887,7 @@ def _control(
             else ()
         )
         static_columns = (
-            _static_columns(item["staticColumns"], domain, columns, metadata_root, path + ".staticColumns")
+            _static_columns(item["staticColumns"], domain, columns, handlers, metadata_root, path + ".staticColumns")
             if "staticColumns" in item else None
         )
         events: tuple[tuple[str, str], ...] = ()

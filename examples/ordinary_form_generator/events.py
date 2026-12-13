@@ -32,6 +32,28 @@ _EVENT_CODES = {
         "onDrag": 6,
     },
 }
+_EDITOR_EVENT_RECORDS = {
+    "field": (4, {
+        "onChange": _CHANGE,
+        "onBeginChoiceFromList": 1,
+        "onBeginChoice": 2,
+        "onClear": 3,
+        "onAdjust": 4,
+        "onOpen": 5,
+        "onChoice": 7,
+        "onEndTextInput": 10,
+        "onAutoCompleteText": 11,
+    }),
+    "selectField": (2, {
+        "onChange": _CHANGE,
+        "onBeginChoiceFromList": 1,
+        "onClear": 3,
+        "onOpen": 5,
+        "onChoice": 7,
+    }),
+    "checkBox": (2, {"onChange": _CHANGE}),
+}
+EDITOR_SUPPORTED_EVENTS = {kind: frozenset(codes) for kind, (_, codes) in _EDITOR_EVENT_RECORDS.items()}
 FORM_EVENT_CODES = {
     "onBeforeOpen": 70000,
     "onOpen": 70001,
@@ -115,3 +137,9 @@ def set_table_events(config: list, domain: Domain, events: tuple[tuple[str, str]
     if provider_events:
         slot, codes = _PROVIDER_EVENTS[table_provider_family(domain)]
         config[3][1][slot] = _actions(provider_events, codes)
+
+
+def set_editor_events(raw: list, kind: str, events: tuple[tuple[str, str], ...]) -> None:
+    """Place actions on the nested editor of a static screen column."""
+    slot, codes = _EDITOR_EVENT_RECORDS[kind]
+    raw[2][slot] = _actions(events, codes)
