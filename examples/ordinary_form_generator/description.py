@@ -941,8 +941,8 @@ def _control(
             raise ValueError(f"{path}.attribute: valueTable requires a table control")
         if kind in DATA_WIDGETS and (len(domain) != 1 or domain[0].kind != DATA_WIDGETS[kind]):
             raise ValueError(f"{path}.attribute: {kind} requires {DATA_WIDGETS[kind]}")
-        if kind == "checkBox" and (len(domain) != 1 or domain[0].kind != "boolean"):
-            raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute")
+        if kind == "checkBox" and (len(domain) != 1 or domain[0].kind not in {"boolean", "number"}):
+            raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute or a numeric attribute")
         family = table_provider_family(domain) if kind == "table" else ""
         edit_mode = None
         if "editMode" in item:

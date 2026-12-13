@@ -49,6 +49,20 @@ def test_empty_and_typed_attributes_keep_independent_editor_domains(tmp_path):
         assert controls["Page/" + name]["raw"][2][1] == pattern
 
 
+def test_checkbox_preserves_boolean_and_numeric_attribute_patterns(tmp_path):
+    controls = [
+        _control("checkBox", "LogicalFlag", "LogicalValue", title="Logical"),
+        _control("checkBox", "NumericFlag", "NumericValue", title="Numeric"),
+    ]
+    attrs = [{"name": "LogicalValue", "type": "boolean"}, {"name": "NumericValue", "type": "number"}]
+    epf = generate(_source(tmp_path, controls, attrs), tmp_path / "build")
+    elements = json.loads((epf.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
+    domains = {item["name"]: item["raw"][-1] for item in elements["props"]}
+    for name, binding, pattern in [("LogicalFlag", "LogicalValue", "B"), ("NumericFlag", "NumericValue", "N")]:
+        assert elements["data"][f"Page/{name}"]["prop"] == binding
+        assert domains[binding] == ['"Pattern"', [f'"{pattern}"']]
+
+
 @pytest.mark.parametrize(("kind", "type_spec", "error"), [
     ("table", [], "no ordinary table provider"),
     ("checkBox", [], "requires a boolean attribute"),
