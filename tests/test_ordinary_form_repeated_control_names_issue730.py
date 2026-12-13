@@ -114,7 +114,8 @@ def test_repeated_table_columns_require_distinct_bindings(tmp_path, shared_rows)
     module = artifact.parent / "repeat/Form/MainForm/Form.obj.bsl"
     bsl = module.read_text(encoding="utf-8-sig")
     for data in ("FirstRows", "SecondRows"):
-        assert f"КандидатТаблицы.Значение = {data} Тогда" in bsl
+        assert f'НРег(КандидатТаблицы.Данные) = НРег("{data}") Тогда' in bsl
+    assert "КандидатТаблицы.Значение" not in bsl
     assert 'ЭлементыФормы["Grid"]' not in bsl
 
 

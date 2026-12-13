@@ -73,13 +73,14 @@ def _change_action(column: str, handler: str) -> str:
 def _screen_settings(control: Control, *, by_binding: bool) -> list[str]:
     if by_binding:
         name = quoted(control.name)
+        binding = quoted(control.attribute)
         error = quoted(f"Table control {control.name} bound to {control.attribute} was not found")
         lines = [
             "    ТаблицаФормы = Неопределено;",
             "    Для Каждого КандидатТаблицы Из ЭлементыФормы Цикл",
             f"        Если НРег(КандидатТаблицы.Имя) = НРег({name})",
             '            И ТипЗнч(КандидатТаблицы) = Тип("ТабличноеПоле")',
-            f"            И КандидатТаблицы.Значение = {control.attribute} Тогда",
+            f"            И НРег(КандидатТаблицы.Данные) = НРег({binding}) Тогда",
             "            ТаблицаФормы = КандидатТаблицы;",
             "            Прервать;",
             "        КонецЕсли;",
