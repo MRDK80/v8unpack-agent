@@ -305,12 +305,21 @@ def _module_with_choice_modes(description: Description, module: str) -> str:
     return module.rstrip("\n") + "\n\n" + "\n".join(settings) + "\n"
 
 
+def _module_with_auto_numbering(description: Description, module: str) -> str:
+    if description.auto_numbering is None:
+        return module
+    mode = {"auto": "Авто", "disabled": "НеИспользовать"}[description.auto_numbering]
+    return module.rstrip("\n") + f"\n\nЭтаФорма.Автонумерация = АвтонумерацияВФорме.{mode};\n"
+
+
 def generate(
     source: Path, output: Path, metadata_root: MetadataRoot = None, *, native_controls: Mapping[int, str] | None = None,
 ) -> Path:
     """Generate an EPF and verify the ordinary form after re-extraction."""
     description = load_description(source, metadata_root, native_controls=native_controls)
-    module = _module_with_choice_modes(description, module_with_tables(description))
+    module = _module_with_auto_numbering(
+        description, _module_with_choice_modes(description, module_with_tables(description))
+    )
     description, module = with_business_process_context(description, module)
     root = write_source(output)
     folder = root / "Form" / "MainForm"

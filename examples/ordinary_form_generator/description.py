@@ -139,6 +139,9 @@ class Page:
 
 
 _SERVICE_ATTRIBUTE = "ОбработкаОбъект"
+_AUTO_NUMBERING_OBJECTS = {
+    "DocumentObject", "CatalogObject", "ChartOfCharacteristicTypesObject", "BusinessProcessObject", "TaskObject",
+}
 
 
 @dataclass(frozen=True)
@@ -154,6 +157,7 @@ class Description:
     events: tuple[tuple[str, str], ...] = ()
     tab_display: int | None = None
     choice_mode: bool | None = None
+    auto_numbering: str | None = None
 
 
 def _object(
@@ -957,7 +961,7 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode"}),
+        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode", "autoNumbering"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1003,6 +1007,13 @@ def load_description(
         main_attribute = _attribute_name(
             main_attribute, (*attributes, service_attribute), "description.mainAttribute", missing="unknown"
         )
+    auto_numbering = document.get("autoNumbering")
+    if "autoNumbering" in document:
+        if not isinstance(auto_numbering, str) or auto_numbering not in {"auto", "disabled"}:
+            raise ValueError("description.autoNumbering: expected auto or disabled")
+        main_domain = attributes.get(main_attribute, ()) if main_attribute is not None else ()
+        if len(main_domain) != 1 or main_domain[0].reference.partition(".")[0] not in _AUTO_NUMBERING_OBJECTS:
+            raise ValueError("description.autoNumbering: requires a supported object as the main attribute")
     # A native form may retain an action whose handler is absent from its module.
     events = _events(document.get("events", {}), frozenset(FORM_EVENT_CODES), "description.events")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
@@ -1019,4 +1030,5 @@ def load_description(
                 raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
                        tab_display=_tab_display(document, "description"),
-                       choice_mode=_optional_boolean(document, "choiceMode", "description"))
+                       choice_mode=_optional_boolean(document, "choiceMode", "description"),
+                       auto_numbering=auto_numbering)
