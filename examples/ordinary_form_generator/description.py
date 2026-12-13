@@ -241,6 +241,12 @@ def _tooltip(value, path: str) -> str | dict[str, str]:
     return translations
 
 
+def _blank_control_caption(value, path: str) -> str:
+    if not isinstance(value, str) or "\0" in value:
+        raise ValueError(f"{path}: expected a string without NUL")
+    return value
+
+
 def _command_caption(value, path: str) -> str | dict[str, str]:
     if not isinstance(value, dict):
         return _caption(value, path)
@@ -1021,7 +1027,8 @@ def _control(
         multiline = item.get("multiline", False)
         if type(multiline) is not bool:
             raise ValueError(f"{path}.multiline: expected a boolean")
-        title = _text(item["title"], path + ".title") if kind in {"checkBox", "label"} else ""
+        title = (_blank_control_caption(item["title"], path + ".title") if kind == "label"
+                 else _text(item["title"], path + ".title") if kind == "checkBox" else "")
         columns = (
             _columns(item["columns"], handlers, path + ".columns", metadata_root)
             if "columns" in item
@@ -1091,8 +1098,7 @@ def _control(
                        events=events, standard_action=action, read_only=read_only, picture=picture,
                        border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode])
     if kind in {"label", "group"}:
-        caption = _caption if kind == "group" and in_sheet else _text
-        title = caption(item["title"], path + ".title")
+        title = _blank_control_caption(item["title"], path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, title=title, anchors=anchors,
                        tab_order=tab_order, enabled=enabled, font=font, picture=picture,
