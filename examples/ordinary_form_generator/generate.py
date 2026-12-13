@@ -235,6 +235,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             )
         if control.kind == "label":
             raw[2][1][5] = int(bool(control.events) if control.hyperlink is None else control.hyperlink)
+            if control.tooltip is not None:
+                raw[2][1][0][12] = _caption_record(control.tooltip)
         if control.events and control.kind != "table":
             set_events(raw, control.kind, control.events)
         if control.standard_action is not None:
@@ -343,21 +345,24 @@ def _module_with_auto_numbering(description: Description, module: str) -> str:
 
 
 def _element_wire_with_label_newlines(elements: dict) -> dict:
-    """Compare equivalent CRLF and LF representations in label captions only."""
+    """Compare equivalent CRLF and LF representations in label captions and tooltips."""
     normalized = wire(elements)
 
     def visit(raw) -> None:
         if not isinstance(raw, list) or not raw:
             return
         if raw[0] == LABEL_ID:
-            try:
-                caption = raw[2][1][2]
-            except (TypeError, IndexError):
-                return
-            if isinstance(caption, list):
-                for translation in caption[2:]:
-                    if isinstance(translation, list) and len(translation) == 2 and isinstance(translation[1], str):
-                        translation[1] = translation[1].replace("\r\n", "\n")
+            for path in ((2, 1, 2), (2, 1, 0, 12)):
+                translations = raw
+                try:
+                    for offset in path:
+                        translations = translations[offset]
+                except (TypeError, IndexError):
+                    continue
+                if isinstance(translations, list):
+                    for entry in translations[2:]:
+                        if isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], str):
+                            entry[1] = entry[1].replace("\r\n", "\n")
         if isinstance(raw[-1], list):
             for child in raw[-1][1:]:
                 visit(child)

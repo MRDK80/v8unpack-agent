@@ -131,6 +131,7 @@ class Control:
     tree_links: tuple[CatalogTreeLink, ...] = ()
     change_row_composition: bool | None = None
     image_size_mode: int = 0
+    tooltip: str | dict[str, str] | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -222,6 +223,22 @@ def _text(value, path: str) -> str:
 
 def _caption(value, path: str) -> str:
     return "" if value == "" else _text(value, path)
+
+
+def _tooltip(value, path: str) -> str | dict[str, str]:
+    if isinstance(value, str):
+        if "\0" in value:
+            raise ValueError(f"{path}: expected a string without NUL")
+        return value
+    if not isinstance(value, dict):
+        raise TypeError(f"{path}: expected a string or localized object")
+    translations = {}
+    for language, text in value.items():
+        language = _text(language, path + ".language")
+        if not isinstance(text, str) or "\0" in text:
+            raise ValueError(f"{path}.{language}: expected a string without NUL")
+        translations[language] = text
+    return translations
 
 
 def _command_caption(value, path: str) -> str | dict[str, str]:
@@ -837,7 +854,7 @@ def _control(
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
     if kind == "label":
-        optional.update({"picturePosition", "hyperlink"})
+        optional.update({"picturePosition", "hyperlink", "tooltip"})
     if kind in {"indicator", "trackBar"}:
         optional.update({"minimum", "maximum"})
     if kind == "separator":
@@ -867,6 +884,7 @@ def _control(
     if not isinstance(picture_position, str) or picture_position not in _LABEL_PICTURE_POSITIONS:
         raise ValueError(f"{path}.picturePosition: expected left, top or right")
     position_code = _LABEL_PICTURE_POSITIONS[picture_position]
+    tooltip = _tooltip(item["tooltip"], path + ".tooltip") if "tooltip" in item else None
     tab_order = item.get("tabOrder")
     if "tabOrder" in item and (type(tab_order) is not int or tab_order == 0 or not -(2**31) <= tab_order < 2**31):
         raise ValueError(f"{path}.tabOrder: expected a nonzero signed 32-bit integer")
@@ -1041,6 +1059,7 @@ def _control(
             tree_links=tree_links,
             catalog_tree=catalog_tree,
             change_row_composition=change_row_composition,
+            tooltip=tooltip,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
@@ -1077,7 +1096,8 @@ def _control(
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, title=title, anchors=anchors,
                        tab_order=tab_order, enabled=enabled, font=font, picture=picture,
-                       picture_position=position_code, events=events, hyperlink=hyperlink, visible=visible)
+                       picture_position=position_code, events=events, hyperlink=hyperlink, visible=visible,
+                       tooltip=tooltip)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
