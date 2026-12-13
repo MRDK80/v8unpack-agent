@@ -29,6 +29,7 @@ from examples.ordinary_form_hello.create_from_scratch import (
 
 from .availability import set_enabled
 from .bindings import Binding
+from .business_process_context import with_business_process_context
 from .description import Control, Description, Page, load_description, walk_controls
 from .events import set_events, set_form_events
 from .layout_records import (
@@ -159,7 +160,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 raw = field_record(
                     button_style, placement, control.name, element_id, wire_pattern(domain),
                     open_button=control.open_button, choice_button=control.choice_button,
-                    mask=control.mask, multiline=control.multiline,
+                    choice_from_list=control.choice_from_list, mask=control.mask, multiline=control.multiline,
                 )
         elif control.kind == "group":
             node["type"] = "Group"
@@ -310,6 +311,7 @@ def generate(
     """Generate an EPF and verify the ordinary form after re-extraction."""
     description = load_description(source, metadata_root, native_controls=native_controls)
     module = _module_with_choice_modes(description, module_with_tables(description))
+    description, module = with_business_process_context(description, module)
     root = write_source(output)
     folder = root / "Form" / "MainForm"
     form = _read(folder / "Form.json")
