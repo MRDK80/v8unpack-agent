@@ -32,7 +32,7 @@ from .platform_actions import standard_action
 from .report_builder import AVAILABLE_FIELDS_SETTINGS, AVAILABLE_FIELDS_UUID
 from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
-from .static_table_columns import ScreenColumn
+from .static_table_columns import COLUMN_POSITIONS, ScreenColumn
 from .table_providers import (
     DIALOG_EDIT_COMMAND_SLOTS,
     EDIT_MODE_SLOTS,
@@ -698,7 +698,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices",
-                                "events", "rowPictures", "checkMarkStyle",
+                                "events", "rowPictures", "checkMarkStyle", "position",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
         name = _text(item["name"], loc + ".name")
@@ -709,6 +709,9 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         if not isinstance(title, str) or "\0" in title:
             raise ValueError(f"{loc}.title: expected a string without NUL")
         width, pixels = _screen_width(item, loc)
+        position = item.get("position", "newColumn")
+        if not isinstance(position, str) or position not in COLUMN_POSITIONS:
+            raise ValueError(f"{loc}.position: expected newColumn, nextRow or sameColumn")
         check_mark_style = item.get("checkMarkStyle", 1)
         if type(check_mark_style) is not int or check_mark_style not in (0, 1, 2):
             raise ValueError(f"{loc}.checkMarkStyle: expected 0, 1 or 2")
@@ -775,7 +778,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
             editor_kind=editor_kind, editor_choices=editor_choices, editor_events=editor_events,
             show_hierarchy=flags["showHierarchy"], row_pictures=row_pictures,
-            check_mark_style=check_mark_style,
+            check_mark_style=check_mark_style, position=COLUMN_POSITIONS[position],
         ))
     return tuple(result)
 
