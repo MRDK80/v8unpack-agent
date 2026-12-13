@@ -93,6 +93,7 @@ class Control:
     font: ControlFont | None = None
     columns: tuple[Column, ...] = ()
     static_columns: tuple[ScreenColumn, ...] | None = None
+    initial_list_display: int = 0
     available_fields: str | None = None
     table_provider_domain: Domain | None = None
     events: tuple[tuple[str, str], ...] = ()
@@ -859,7 +860,8 @@ def _control(
         optional.update({
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "editorType", "events",
-            "hierarchicalView", "ownerFilter", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
+            "hierarchicalView", "initialListDisplay", "ownerFilter", "providerType", "reorderRows",
+            "staticColumns", "tree", "treeLink",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -1062,6 +1064,11 @@ def _control(
         change_row_composition = item.get("changeRowComposition") if kind == "table" else None
         if "changeRowComposition" in item and type(change_row_composition) is not bool:
             raise ValueError(f"{path}.changeRowComposition: expected a boolean")
+        initial_list_display = item.get("initialListDisplay", 0)
+        if kind == "table" and (
+            type(initial_list_display) is not int or initial_list_display not in {0, 1, 2, 4294967295}
+        ):
+            raise ValueError(f"{path}.initialListDisplay: expected 0, 1, 2 or 4294967295")
         events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
             supported = table_event_keys(provider_domain) if kind == "table" else SUPPORTED_EVENTS[kind]
@@ -1081,7 +1088,8 @@ def _control(
             title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
             choice_from_list=choice_from_list, multiline=multiline, font=font, columns=columns, events=events,
-            static_columns=static_columns, table_provider_domain=provider_domain if kind == "table" else None,
+            static_columns=static_columns, initial_list_display=initial_list_display,
+            table_provider_domain=provider_domain if kind == "table" else None,
             tab_order=tab_order, enabled=enabled, read_only=read_only,
             available_fields=available_fields,
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,
