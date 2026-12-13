@@ -6,6 +6,9 @@ from .report_builder import REPORT_BUILDER_PROVIDERS
 from .type_patterns import Domain
 
 _DOCUMENT_LIST = ["8d9c2111-ed81-11d5-b9b6-0050bae0a95d", [2, [0], [3, 1, [0, 1]]]]
+EDIT_MODES = {"list": 0, "dialog": 1}
+EDIT_MODE_SLOTS = {"InformationRegisterList": 1, "CatalogList": 2}
+DIALOG_EDIT_COMMAND_SLOTS = {"InformationRegisterList": 3, "CatalogList": 7}
 _PROVIDERS = {
     "valueList": ["1a8e49a1-4dad-4421-8145-6b379f9935c7", [2, ['"Pattern"'], 1]],
     "valueTree": ["9ab3fa70-d2e0-4e44-baac-730682272ed2", [4, 1, 1, [0]]],
@@ -60,6 +63,16 @@ def supports_reorder_rows(domain: Domain) -> bool:
 def set_reorder_rows(raw: list, value: bool) -> None:
     """Set ChangeRowOrder for a value list or value tree table provider."""
     raw[2][3][1][2] = int(value)
+
+
+def set_list_edit_mode(raw: list, family: str, value: int) -> None:
+    """Set the editing method in the corresponding list provider slot."""
+    raw[2][3][1][EDIT_MODE_SLOTS[family]] = value
+
+
+def set_dialog_edit_command(raw: list, family: str, enabled: bool) -> None:
+    """Allow the alternative edit command in an auto-filled command panel."""
+    raw[2][3][1][DIALOG_EDIT_COMMAND_SLOTS[family]] = int(enabled)
 
 
 ColumnProvider = Literal["named", "valueList", "section", "list"]

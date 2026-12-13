@@ -46,7 +46,10 @@ from .table_columns import module_with_tables
 from .table_providers import (
     column_provider,
     set_catalog_hierarchical_view,
+    set_dialog_edit_command,
+    set_list_edit_mode,
     set_reorder_rows,
+    table_provider_family,
 )
 from .type_patterns import MetadataRoot, wire_pattern
 from .view_mode import set_read_only
@@ -122,6 +125,10 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                         encoder.Panel.encode(encoder, "", child_node, child_data)
                     children.append(child_data["raw"])
                 raw[-1] = [len(children), *children]
+        elif control.kind == "selectField":
+            node["type"] = "SelectField"
+            raw = select_field_record(button_style, placement, control.name, element_id,
+                                      control.choices, open_button=control.open_button)
         elif control.binding is not None:
             binding = control.binding
             if control.kind == "table":
@@ -135,6 +142,11 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     set_reorder_rows(raw, control.reorder_rows)
                 if control.available_fields is not None:
                     raw[2][3][1] = list(AVAILABLE_FIELDS_SETTINGS[control.available_fields])
+                family = table_provider_family(binding.domain)
+                if control.edit_mode is not None:
+                    set_list_edit_mode(raw, family, control.edit_mode)
+                if control.dialog_edit_command is not None:
+                    set_dialog_edit_command(raw, family, control.dialog_edit_command)
                 if control.static_columns is not None:
                     set_static_columns(raw, control.static_columns, column_provider(binding.domain), button_style)
             elif control.kind == "label":
@@ -148,9 +160,6 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 raw = check_box_record(
                     button_style, placement, control.name, element_id, control.title
                 )
-            elif control.kind == "selectField":
-                node["type"] = "SelectField"
-                raw = select_field_record(button_style, placement, control.name, element_id, control.choices)
             else:
                 node["type"] = "Field"
                 domain = control.editor_type

@@ -10,7 +10,7 @@ _EVENT_CODES = {
     "button": {"onClick": 0},
     "label": {"onClick": 0},
     "field": {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3, "onOpen": 5},
-    "selectField": {"onChange": _CHANGE},
+    "selectField": {"onChange": _CHANGE, "onOpen": 5},
     "checkBox": {"onChange": _CHANGE},
     "radioBtn": {"onChange": _CHANGE},
     "panel": {"onPageChange": 0},
