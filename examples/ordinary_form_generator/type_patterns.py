@@ -11,6 +11,7 @@ from v8unpack_agent.platform_reference_types import (
 )
 
 from .generated_types import MetadataExport
+from .report_builder import REPORT_BUILDER_PROVIDERS, REPORT_BUILDER_UUID
 
 _TYPES = {"string": "S", "number": "N", "date": "D", "boolean": "B", "reference": "#"}
 _LENGTH = {"fixed": 0, "variable": 1}
@@ -20,8 +21,8 @@ SORT_DIRECTION_UUID = "8acd280e-c29c-4543-8be7-7f78cad52c06"
 CONSTANTS_SET_UUID = "dcfc3784-a14f-4786-ac7b-c82db5ba275f"
 _PLATFORM_IDS = {name: uid for uid, name in PLATFORM_REFERENCE_TYPES.items()}
 _PLATFORM_IDS.update({"ent:SortDirection": SORT_DIRECTION_UUID, "sortDirection": SORT_DIRECTION_UUID,
-                      "cfg:ConstantsSet": CONSTANTS_SET_UUID})
-_KNOWN_PLATFORM_IDS = {*_PLATFORM_IDS.values(), *PLATFORM_TYPES_WITHOUT_XDTO_NAME}
+                      "cfg:ConstantsSet": CONSTANTS_SET_UUID, "cfg:ReportBuilder": REPORT_BUILDER_UUID})
+_KNOWN_PLATFORM_IDS = {*_PLATFORM_IDS.values(), *REPORT_BUILDER_PROVIDERS, *PLATFORM_TYPES_WITHOUT_XDTO_NAME}
 _COLLECTION_NAMES = {"valueTable": "v8:ValueTable", "valueList": "v8:ValueListType", "valueTree": "v8:ValueTree"}
 VALUE_TABLE_UUID = _PLATFORM_IDS["v8:ValueTable"]
 
@@ -120,9 +121,6 @@ class UnsupportedMetadataType(ValueError):
 def xml_type(element: ElementTree.Element, name: str, root: MetadataRoot, path: str) -> ValueType:
     if name in _PLATFORM_IDS:
         return _platform(_PLATFORM_IDS[name])
-    if name == "cfg:ReportBuilder":
-        # Designer's XML type token; this class has no published XDTO name.
-        return _platform("0dda99d9-ae9f-43d2-b7ac-44f3fb0d4059")
     if name.startswith("cfg:"):
         return _reference(name.removeprefix("cfg:"), root, path)
     if name == "xs:boolean":

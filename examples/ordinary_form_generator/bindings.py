@@ -5,6 +5,7 @@ from uuid import UUID
 from xml.etree import ElementTree
 
 from .generated_types import MetadataExport, UnknownGeneratedType
+from .report_builder import REPORT_BUILDER_PROPERTIES, REPORT_BUILDER_UUID
 from .type_patterns import (
     CONSTANTS_SET_UUID,
     Domain,
@@ -122,6 +123,12 @@ def _step(step, domain: Domain | None, export: MetadataExport | None, path: str)
             constant = export.constant(uid, path) if export is not None else None
             return ("0", uid), _member_type(constant, export, path) if constant is not None and export is not None else None
         raise ValueError(f"{path}: expected a constant name or UUID")
+    if isinstance(step, str) and domain == (ValueType("platform", (REPORT_BUILDER_UUID,)),):
+        collection = REPORT_BUILDER_PROPERTIES.get(step.casefold())
+        if collection is None:
+            raise ValueError(f"{path}: unknown report builder collection {step!r}")
+        selector, type_id = collection
+        return (str(selector),), (ValueType("platform", (type_id,)),)
     owner = None
     type_name = ""
     if domain and len(domain) == 1 and domain[0].reference and export:
@@ -259,6 +266,8 @@ class BindingResolver:
                 domain = tuple(item for item in domain if item.atom()[1:2] == [context[0]])
             elif context == (CONSTANTS_SET_UUID,):
                 domain = (ValueType("platform", (CONSTANTS_SET_UUID,)),)
+            elif context == (REPORT_BUILDER_UUID,):
+                domain = (ValueType("platform", (REPORT_BUILDER_UUID,)),)
             selector, domain = _step(step, domain, self.export, f"{path}.path[{index}]")
             resolved.append(selector)
         if "type" in value:
