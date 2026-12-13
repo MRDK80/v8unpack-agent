@@ -90,7 +90,7 @@ def _screen_settings(control: Control) -> list[str]:
             data = screen.selectors[0]
             if isinstance(data, str) and screen.editor_type is not None and not screen.read_only:
                 handler = handlers.get(data.casefold())
-                if handler:
+                if handler and all(event != "onChange" for event, _ in screen.editor_events):
                     lines.append(_change_action(f"ТаблицаФормы.Колонки[{quoted(screen.name)}]", handler))
         return lines
 

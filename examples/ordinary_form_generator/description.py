@@ -20,7 +20,12 @@ from .action_source_transfer import resolve_action_sources
 from .availability import ENABLED_KINDS
 from .bindings import Binding, BindingResolver, resolve_column_member
 from .control_font import ControlFont
-from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS, table_event_keys
+from .events import (
+    EDITOR_SUPPORTED_EVENTS,
+    FORM_EVENT_CODES,
+    SUPPORTED_EVENTS,
+    table_event_keys,
+)
 from .generated_types import MetadataExport
 from .pictures import read_picture
 from .platform_actions import standard_action
@@ -139,6 +144,9 @@ class Page:
 
 
 _SERVICE_ATTRIBUTE = "ОбработкаОбъект"
+_AUTO_NUMBERING_OBJECTS = {
+    "DocumentObject", "CatalogObject", "ChartOfCharacteristicTypesObject", "BusinessProcessObject", "TaskObject",
+}
 
 
 @dataclass(frozen=True)
@@ -154,6 +162,7 @@ class Description:
     events: tuple[tuple[str, str], ...] = ()
     tab_display: int | None = None
     choice_mode: bool | None = None
+    auto_numbering: str | None = None
 
 
 def _object(
@@ -595,7 +604,7 @@ def _screen_width(item: dict, path: str) -> tuple[int, str]:
     return width, str(pixels)
 
 
-def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
+def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers: set[str],
                     root: MetadataExport | None, path: str) -> tuple[ScreenColumn, ...]:
     provider = column_provider(domain)
     data_types = {column.name.casefold(): column.type for column in columns}
@@ -606,6 +615,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices",
+                                "events",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
         name = _text(item["name"], loc + ".name")
@@ -651,10 +661,15 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
             editor_type = (ValueType("string"),)
         if value_type is None:
             value_type = editor_type or ()
+        editor_events: tuple[tuple[str, str], ...] = ()
+        if "events" in item:
+            if editor_type is None:
+                raise ValueError(f"{loc}.events: requires an editor")
+            editor_events = _events(item["events"], EDITOR_SUPPORTED_EVENTS[editor_kind], loc + ".events", handlers)
         result.append(ScreenColumn(
             name, title, width, pixels, selectors, value_type, editor_type,
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
-            editor_kind=editor_kind, editor_choices=editor_choices,
+            editor_kind=editor_kind, editor_choices=editor_choices, editor_events=editor_events,
         ))
     return tuple(result)
 
@@ -809,10 +824,11 @@ def _control(
         group_start = item.get("groupStart", binding is not None)
         if not isinstance(group_start, bool):
             raise ValueError(f"{path}.groupStart: expected a boolean")
+        radio_events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
                        anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding,
-                       option=option_value(item.get("value"), metadata_root, path + ".value"), group_start=group_start,
-                       visible=visible)
+                       option=option_value(item.get("value"), metadata_root, path + ".value"),
+                       group_start=group_start, events=radio_events, visible=visible)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
         if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
@@ -871,7 +887,7 @@ def _control(
             else ()
         )
         static_columns = (
-            _static_columns(item["staticColumns"], domain, columns, metadata_root, path + ".staticColumns")
+            _static_columns(item["staticColumns"], domain, columns, handlers, metadata_root, path + ".staticColumns")
             if "staticColumns" in item else None
         )
         events: tuple[tuple[str, str], ...] = ()
@@ -927,8 +943,9 @@ def _control(
                        picture_position=position_code, events=events, hyperlink=hyperlink, visible=visible)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
+        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order,
-                       enabled=enabled, tab_display=_tab_display(item, path), visible=visible)
+                       enabled=enabled, tab_display=_tab_display(item, path), events=events, visible=visible)
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
@@ -957,7 +974,7 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode"}),
+        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode", "autoNumbering"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1003,6 +1020,13 @@ def load_description(
         main_attribute = _attribute_name(
             main_attribute, (*attributes, service_attribute), "description.mainAttribute", missing="unknown"
         )
+    auto_numbering = document.get("autoNumbering")
+    if "autoNumbering" in document:
+        if not isinstance(auto_numbering, str) or auto_numbering not in {"auto", "disabled"}:
+            raise ValueError("description.autoNumbering: expected auto or disabled")
+        main_domain = attributes.get(main_attribute, ()) if main_attribute is not None else ()
+        if len(main_domain) != 1 or main_domain[0].reference.partition(".")[0] not in _AUTO_NUMBERING_OBJECTS:
+            raise ValueError("description.autoNumbering: requires a supported object as the main attribute")
     # A native form may retain an action whose handler is absent from its module.
     events = _events(document.get("events", {}), frozenset(FORM_EVENT_CODES), "description.events")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
@@ -1019,4 +1043,5 @@ def load_description(
                 raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
                        tab_display=_tab_display(document, "description"),
-                       choice_mode=_optional_boolean(document, "choiceMode", "description"))
+                       choice_mode=_optional_boolean(document, "choiceMode", "description"),
+                       auto_numbering=auto_numbering)
