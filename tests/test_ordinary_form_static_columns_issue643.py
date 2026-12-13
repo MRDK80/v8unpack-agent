@@ -88,6 +88,24 @@ def test_invalid_column_editor_options_are_rejected(tmp_path, options, error):
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.parametrize(("options", "encoded"), [
+    ({}, "1"), ({"checkMarkStyle": 0}, "0"), ({"checkMarkStyle": 1}, "1"), ({"checkMarkStyle": 2}, "2"),
+])
+def test_check_mark_style_preserves_checkbox_binding(tmp_path, options, encoded):
+    source = _source(tmp_path, [_column(data="Label", checkData="Marked", **options)])
+    block, _ = _recovered(generate(source, tmp_path / "out"))
+    column = block[1][1]
+    assert column[1][1][25] == encoded
+    assert column[2:4] == ['"Label"', '"Marked"']
+
+
+@pytest.mark.parametrize("invalid", [None, True, "1", -1, 3])
+def test_check_mark_style_rejects_non_native_codes(tmp_path, invalid):
+    source = _source(tmp_path, [_column(checkMarkStyle=invalid)])
+    with pytest.raises(ValueError, match=r"checkMarkStyle: expected 0, 1 or 2"):
+        generate(source, tmp_path / "out")
+
+
 def test_typed_data_initializer_keeps_native_columns_and_does_not_replace_rows(tmp_path):
     module = """// @DeclaredTables
 
@@ -196,3 +214,27 @@ def test_invalid_static_column_fails_before_build(tmp_path, columns, error):
     with pytest.raises(ValueError, match=error):
         generate(_source(tmp_path, columns), tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_row_picture_sheet_is_independent_of_picture_data(tmp_path):
+    bmp = bytes.fromhex(
+        "424d3a00000000000000360000002800000001000000010000000100180000000000"
+        "04000000000000000000000000000000000000000033ff00"
+    )
+    (tmp_path / "rows.bmp").write_bytes(bmp)
+    pictures = {"file": "rows.bmp", "transparentPixel": [0, 0]}
+    columns = [
+        _column(name="Decorated", pictureData="Index", rowPictures=pictures),
+        _column(name="Unbound", rowPictures=pictures),
+        _column(name="Control", pictureData="Index"),
+    ]
+    block, _ = _recovered(generate(_source(tmp_path, columns), tmp_path / "out"))
+    decorated, unbound, unchanged = (record[1] for record in block[1:])
+    assert decorated[4] == unchanged[4] == '"Index"'
+    assert unbound[4] == '""'
+    row_pictures = decorated[1][1][11]
+    assert unbound[1][1][11] == row_pictures
+    assert row_pictures[0:2] == ["4", "3"]
+    assert row_pictures[4:7] == ["0", "0", "1"]
+    assert b64decode(row_pictures[7][0][0].removeprefix("#base64:")) == bmp
+    assert unchanged[1][1][11][1] == "0"
