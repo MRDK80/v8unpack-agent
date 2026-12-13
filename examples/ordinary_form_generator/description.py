@@ -175,6 +175,7 @@ class Description:
     choice_mode: bool | None = None
     auto_numbering: str | None = None
     initial_focus: str | None = None
+    main_object_creation: str | None = None
 
 
 def _object(
@@ -654,6 +655,7 @@ def _screen_width(item: dict, path: str) -> tuple[int, str]:
 def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers: set[str],
                     root: MetadataExport | None, path: str, source_dir: Path) -> tuple[ScreenColumn, ...]:
     provider = column_provider(domain)
+    provider_family = table_provider_family(domain)
     data_types = {column.name.casefold(): column.type for column in columns}
     seen: set[str] = set()
     result = []
@@ -686,11 +688,19 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         data, inferred = _screen_selector(item.get("data"), provider, domain, root, loc + ".data")
         if isinstance(data, str):
             inferred = data_types.get(data.casefold())
+        # The accumulation-register list binds Recorder through its standard selector.
+        recorder = provider_family == "AccumulationRegisterList" and data == ("-3",)
+        bound_metadata_column = root is not None and (recorder or (provider in {"list", "section"} and bool(inferred)))
         selectors = (data, *(
             _screen_selector(item.get(key), provider, domain, root, loc + "." + key)[0]
             for key in _SCREEN_SELECTOR_KEYS[1:]
         ))
-        value_type = parse_domain(item["valueType"], root, loc + ".valueType") if "valueType" in item else inferred
+        value_type = inferred
+        if "valueType" in item:
+            value_type = parse_domain(
+                item["valueType"], root, loc + ".valueType",
+                screen_column=True, bound_metadata_column=bound_metadata_column,
+            )
         editor_kind = item.get("editorKind", "field")
         if editor_kind not in ("field", "checkBox", "selectField"):
             raise ValueError(f"{loc}.editorKind: expected field, checkBox or selectField")
@@ -706,7 +716,13 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             editor_type = ()
         elif "editorType" in item:
             setting = item["editorType"]
-            editor_type = parse_domain(setting, root, loc + ".editorType") if setting is not None else None
+            editor_type = (
+                parse_domain(
+                    setting, root, loc + ".editorType",
+                    screen_column=True, bound_metadata_column=bound_metadata_column,
+                )
+                if setting is not None else None
+            )
         elif editor_type is None and not flags["systemColumn"]:
             editor_type = (ValueType("string"),)
         if value_type is None:
@@ -1086,7 +1102,7 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode", "autoNumbering", "initialFocus"}),
+        optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay", "choiceMode", "autoNumbering", "initialFocus"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1139,6 +1155,21 @@ def load_description(
         main_domain = attributes.get(main_attribute, ()) if main_attribute is not None else ()
         if len(main_domain) != 1 or main_domain[0].reference.partition(".")[0] not in _AUTO_NUMBERING_OBJECTS:
             raise ValueError("description.autoNumbering: requires a supported object as the main attribute")
+    main_object_creation = document.get("mainObjectCreation")
+    if main_object_creation is not None:
+        prefixes = {
+            "document": "DocumentObject.",
+            "catalogElement": "CatalogObject.",
+            "catalogGroup": "CatalogObject.",
+        }
+        if not isinstance(main_object_creation, str) or main_object_creation not in prefixes:
+            raise ValueError("description.mainObjectCreation: expected document, catalogElement or catalogGroup")
+        primary_domain = attributes.get(main_attribute) if main_attribute is not None else None
+        prefix = prefixes[main_object_creation]
+        if (primary_domain is None or len(primary_domain) != 1 or primary_domain[0].kind != "reference"
+                or not primary_domain[0].reference.startswith(prefix)
+                or not primary_domain[0].reference.removeprefix(prefix).isidentifier()):
+            raise ValueError("description.mainObjectCreation: mainAttribute must have the matching object type")
     # A native form may retain an action whose handler is absent from its module.
     events = _events(document.get("events", {}), frozenset(FORM_EVENT_CODES), "description.events")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
@@ -1171,4 +1202,5 @@ def load_description(
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
                        tab_display=_tab_display(document, "description"),
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),
-                       auto_numbering=auto_numbering, initial_focus=initial_focus)
+                       auto_numbering=auto_numbering, initial_focus=initial_focus,
+                       main_object_creation=main_object_creation)
