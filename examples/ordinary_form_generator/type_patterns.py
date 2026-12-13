@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 from xml.etree import ElementTree
 
 from examples.ordinary_form_hello.create_from_scratch import quoted
@@ -68,13 +69,23 @@ def _platform(uid: str) -> ValueType:
     return ValueType("platform", (uid,))
 
 
-def _primitive(value, root: MetadataRoot, path: str) -> ValueType:
+def _primitive(value, root: MetadataRoot, path: str, *, bound_metadata_column: bool) -> ValueType:
     if isinstance(value, str):
         if value in _PLATFORM_IDS:
             return _platform(_PLATFORM_IDS[value])
         if value in ("string", "number", "date", "boolean") or value in _COLLECTION_NAMES:
             return ValueType(value)
     elif isinstance(value, dict):
+        if value.keys() == {"historicalTypeId"}:
+            if not bound_metadata_column:
+                raise ValueError(f"{path}.historicalTypeId: requires a verified metadata column binding")
+            uid = value["historicalTypeId"]
+            if isinstance(uid, str):
+                try:
+                    return ValueType("platform", (str(UUID(uid)),))
+                except ValueError:
+                    pass
+            raise ValueError(f"{path}.historicalTypeId: expected a UUID")
         if value.keys() == {"typeId"}:
             uid = value["typeId"]
             if isinstance(uid, str) and uid.lower() in _KNOWN_PLATFORM_IDS:
@@ -103,9 +114,9 @@ def _primitive(value, root: MetadataRoot, path: str) -> ValueType:
     raise ValueError(f"{path}: unsupported type or qualifiers {value!r}")
 
 
-def parse_domain(value, root: MetadataRoot, path: str) -> Domain:
+def parse_domain(value, root: MetadataRoot, path: str, *, bound_metadata_column: bool = False) -> Domain:
     variants = value if isinstance(value, list) else [value]
-    types = tuple(_primitive(item, root, path) for item in variants)
+    types = tuple(_primitive(item, root, path, bound_metadata_column=bound_metadata_column) for item in variants)
     identities = {(item.kind, item.qualifiers if item.reference or item.kind == "platform" else ()) for item in types}
     if len(identities) != len(types):
         raise ValueError(f"{path}: repeated type alternative")

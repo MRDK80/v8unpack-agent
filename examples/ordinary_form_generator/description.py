@@ -654,6 +654,7 @@ def _screen_width(item: dict, path: str) -> tuple[int, str]:
 def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers: set[str],
                     root: MetadataExport | None, path: str, source_dir: Path) -> tuple[ScreenColumn, ...]:
     provider = column_provider(domain)
+    provider_family = table_provider_family(domain)
     data_types = {column.name.casefold(): column.type for column in columns}
     seen: set[str] = set()
     result = []
@@ -686,11 +687,18 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         data, inferred = _screen_selector(item.get("data"), provider, domain, root, loc + ".data")
         if isinstance(data, str):
             inferred = data_types.get(data.casefold())
+        # The accumulation-register list binds Recorder through its standard selector.
+        recorder = provider_family == "AccumulationRegisterList" and data == ("-3",)
+        bound_metadata_column = root is not None and (recorder or (provider in {"list", "section"} and bool(inferred)))
         selectors = (data, *(
             _screen_selector(item.get(key), provider, domain, root, loc + "." + key)[0]
             for key in _SCREEN_SELECTOR_KEYS[1:]
         ))
-        value_type = parse_domain(item["valueType"], root, loc + ".valueType") if "valueType" in item else inferred
+        value_type = inferred
+        if "valueType" in item:
+            value_type = parse_domain(
+                item["valueType"], root, loc + ".valueType", bound_metadata_column=bound_metadata_column,
+            )
         editor_kind = item.get("editorKind", "field")
         if editor_kind not in ("field", "checkBox", "selectField"):
             raise ValueError(f"{loc}.editorKind: expected field, checkBox or selectField")
@@ -706,7 +714,10 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             editor_type = ()
         elif "editorType" in item:
             setting = item["editorType"]
-            editor_type = parse_domain(setting, root, loc + ".editorType") if setting is not None else None
+            editor_type = (
+                parse_domain(setting, root, loc + ".editorType", bound_metadata_column=bound_metadata_column)
+                if setting is not None else None
+            )
         elif editor_type is None and not flags["systemColumn"]:
             editor_type = (ValueType("string"),)
         if value_type is None:
