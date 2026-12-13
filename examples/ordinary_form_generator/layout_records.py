@@ -1,14 +1,20 @@
 """Group, table and edge records for ordinary forms."""
 
+from __future__ import annotations
+
 from copy import deepcopy
+from typing import TYPE_CHECKING
 
 from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.contract_field import input_field_style
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
-from .description import Control
+from .selection_choices import ChoiceList
 from .table_providers import table_provider
 from .type_patterns import Domain, wire_pattern
+
+if TYPE_CHECKING:
+    from .description import Control
 
 _EDGE_CODES = {"top": 0, "bottom": 1, "left": 2, "right": 3}
 
@@ -93,10 +99,14 @@ def check_box_record(style, placement, name, element_id, title):
     ]
 
 
-def select_field_record(style, placement, name, element_id):
+def select_field_record(style, placement, name, element_id, choices: ChoiceList | None = None):
     """Build the selection control independently of the bound value pattern."""
     presentation = input_field_style(style)
     presentation[6], presentation[14], presentation[24] = 1, 255, 1
+    if choices is not None:
+        # The marker introduces an optional record before the remaining appearance fields.
+        presentation[25] = 1
+        presentation.insert(26, choices.wire())
     return [
         "64483e7f-3833-48e2-8c75-2c31aac49f6e",
         element_id,

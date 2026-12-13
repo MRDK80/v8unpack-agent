@@ -137,7 +137,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 )
             elif control.kind == "selectField":
                 node["type"] = "SelectField"
-                raw = select_field_record(button_style, placement, control.name, element_id)
+                raw = select_field_record(button_style, placement, control.name, element_id, control.choices)
             else:
                 node["type"] = "Field"
                 domain = control.editor_type

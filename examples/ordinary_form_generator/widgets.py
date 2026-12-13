@@ -41,7 +41,7 @@ def empty_spreadsheet() -> list:
     return deepcopy(_empty_objects()["spreadsheet"][0])
 
 
-def radio_option(value, export, path: str) -> list:
+def option_value(value, export, path: str) -> list:
     if isinstance(value, bool):
         return ['"B"', int(value)]
     if isinstance(value, int) or isinstance(value, float) and math.isfinite(value):

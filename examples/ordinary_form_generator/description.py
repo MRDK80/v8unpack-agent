@@ -23,12 +23,13 @@ from .control_font import ControlFont
 from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
 from .generated_types import MetadataExport
 from .platform_actions import standard_action
+from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
 from .static_table_columns import ScreenColumn
 from .table_providers import ColumnProvider, column_provider, table_provider
 from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
 from .view_mode import READ_ONLY_KINDS
-from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, radio_option
+from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, option_value
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,7 @@ class Control:
     tab_display: int | None = None
     read_only: bool | None = None
     enabled: bool | None = None
+    choices: ChoiceList | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -175,6 +177,29 @@ def _command_caption(value, path: str) -> str | dict[str, str]:
             raise ValueError(f"{path}.{language}: expected a string without NUL")
         captions[language] = text
     return captions
+
+
+def _select_choices(value, export, path: str) -> ChoiceList:
+    source = _object(value, {"items"}, path, optional=frozenset({"lastId"}))
+    choices = []
+    ids = set()
+    for index, row in enumerate(_array(source["items"], path + ".items")):
+        location = f"{path}.items[{index}]"
+        item = _object(row, {"value", "presentation"}, location, optional=frozenset({"id"}))
+        ident = item.get("id", index)
+        if type(ident) is not int or not 0 <= ident < 2**31 or ident in ids:
+            raise ValueError(f"{location}.id: expected a unique nonnegative signed 32-bit integer")
+        ids.add(ident)
+        atom = item["value"]
+        if isinstance(atom, str) and "\0" in atom:
+            raise ValueError(f"{location}.value: expected a string without NUL")
+        choices.append(Choice(ident, option_value(atom, export, location + ".value"),
+                              _command_caption(item["presentation"], location + ".presentation")))
+    maximum = max(ids, default=-1)
+    last_id = source.get("lastId", maximum)
+    if type(last_id) is not int or not maximum <= last_id < 2**31:
+        raise ValueError(f"{path}.lastId: expected a signed 32-bit integer at least {maximum}")
+    return ChoiceList(tuple(choices), last_id)
 
 
 def _control_font(value, path: str) -> ControlFont:
@@ -529,7 +554,8 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
         loc = f"{path}[{index}]"
         item = _object(
             col, {"name", "title", "width"}, loc,
-            optional=frozenset({"pixelWidth", "valueType", "editorType", *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
+            optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices",
+                                *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
         name = _text(item["name"], loc + ".name")
         if any(ord(symbol) < 32 for symbol in name) or name.casefold() in seen:
@@ -554,8 +580,20 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
             for key in _SCREEN_SELECTOR_KEYS[1:]
         ))
         value_type = parse_domain(item["valueType"], root, loc + ".valueType") if "valueType" in item else inferred
+        editor_kind = item.get("editorKind", "field")
+        if editor_kind not in ("field", "checkBox", "selectField"):
+            raise ValueError(f"{loc}.editorKind: expected field, checkBox or selectField")
+        editor_choices = None
+        if "editorChoices" in item:
+            if editor_kind != "selectField":
+                raise ValueError(f"{loc}.editorChoices: requires a selectField editor")
+            editor_choices = _select_choices(item["editorChoices"], root, loc + ".editorChoices")
         editor_type = value_type
-        if "editorType" in item:
+        if editor_kind != "field":
+            if "editorType" in item and item["editorType"] != []:
+                raise ValueError(f"{loc}.editorType: use valueType for a checkBox or selectField editor")
+            editor_type = ()
+        elif "editorType" in item:
             setting = item["editorType"]
             editor_type = parse_domain(setting, root, loc + ".editorType") if setting is not None else None
         elif editor_type is None and not flags["systemColumn"]:
@@ -565,6 +603,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...],
         result.append(ScreenColumn(
             name, title, width, pixels, selectors, value_type, editor_type,
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
+            editor_kind=editor_kind, editor_choices=editor_choices,
         ))
     return tuple(result)
 
@@ -638,6 +677,8 @@ def _control(
         optional.add("enabled")
     if kind in SUPPORTED_EVENTS:
         optional.add("events")
+    if kind == "selectField":
+        optional.add("choices")
     if kind == "panel":
         optional.add("tabDisplay")
     if kind == "tableField":
@@ -702,7 +743,7 @@ def _control(
             raise ValueError(f"{path}.groupStart: expected a boolean")
         return Control(name, kind, rect, title=_caption(item.get("title", ""), path + ".title"),
                        anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding,
-                       option=radio_option(item.get("value"), metadata_root, path + ".value"), group_start=group_start)
+                       option=option_value(item.get("value"), metadata_root, path + ".value"), group_start=group_start)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
         if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
@@ -754,6 +795,7 @@ def _control(
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
             multiline=multiline, font=font, columns=columns, events=events,
             static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
+            choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None

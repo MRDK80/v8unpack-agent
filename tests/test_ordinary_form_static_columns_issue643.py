@@ -3,8 +3,10 @@
 import json
 import zlib
 from base64 import b64decode
+from io import StringIO
 
 import pytest
+from v8unpack.json_container_decoder import JsonContainerDecoder
 
 from examples.ordinary_form_generator.generate import generate
 
@@ -42,6 +44,48 @@ def _recovered(artifact):
     form = artifact.parent / "repeat/Form/MainForm"
     grid = json.loads((form / "Form.elem.json").read_bytes())["data"]["Main/Grid"]["raw"]
     return grid[2][2][1][23], (form / "Form.obj.bsl").read_text(encoding="utf-8-sig")
+
+
+def test_column_editor_class_is_independent_of_value_pattern(tmp_path):
+    source = _source(tmp_path, [
+        _column(name="Ordinary", data="Flag", valueType="boolean"),
+        _column(name="Check", data="Flag", checkData="Marked", editorKind="checkBox", valueType="boolean"),
+        _column(name="Select", data="Selection", editorKind="selectField", editorType=[], valueType=[],
+                editorChoices={"items": [{"value": "a", "presentation": "A"}]}),
+        _column(name="PlainSelect", data="Selection", editorKind="selectField"),
+    ])
+    block, _ = _recovered(generate(source, tmp_path / "out"))
+    ordinary, checkbox, select, plain_select = (record[1][1][1] for record in block[1:])
+    select_id = "64483e7f-3833-48e2-8c75-2c31aac49f6e"
+    assert [header[38] for header in (ordinary, checkbox, select, plain_select)] == [
+        _INPUT_FIELD, "35af3d93-d7c7-4a2e-a8eb-bac87a1a3f26", select_id, select_id,
+    ]
+    assert ordinary[35] == checkbox[35] == ['"Pattern"', ['"B"']]
+    assert select[35] == ['"Pattern"']
+    assert block[2][1][2:4] == ['"Flag"', '"Marked"']
+    recovered = []
+    for header in (checkbox, select, plain_select):
+        compressed = b64decode(header[39][0][0].removeprefix("#base64:"))
+        framed = zlib.decompress(compressed[18:], -15)
+        assert int.from_bytes(framed[:8], "little") == len(framed) - 8
+        config, = JsonContainerDecoder().decode_file(StringIO(framed[8:].decode("utf-8-sig")))
+        recovered.append(config)
+    assert [config[0] for config in recovered] == ["1", "2", "2"]
+    assert recovered[1][1][25] == "1"
+    assert recovered[1][1][26][2][6][2][3] == ['"S"', '"a"']
+    assert recovered[2][1][25] == "0"
+
+
+@pytest.mark.parametrize(("options", "error"), [
+    ({"editorKind": "unknown"}, "expected field, checkBox or selectField"),
+    ({"editorKind": "checkBox", "editorType": "string"}, "use valueType"),
+    ({"editorChoices": {"items": []}}, "requires a selectField editor"),
+])
+def test_invalid_column_editor_options_are_rejected(tmp_path, options, error):
+    source = _source(tmp_path, [_column(**options)])
+    with pytest.raises(ValueError, match=error):
+        generate(source, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
 
 
 def test_typed_data_initializer_keeps_native_columns_and_does_not_replace_rows(tmp_path):
