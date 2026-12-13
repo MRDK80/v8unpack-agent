@@ -2,6 +2,9 @@
 
 from examples.ordinary_form_hello.create_from_scratch import picture, quoted
 
+from .table_providers import table_provider_family
+from .type_patterns import Domain
+
 _CHANGE = 2147483647
 _CODES = {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3, "onOpen": 5}
 FORM_EVENT_CODES = {
@@ -16,6 +19,35 @@ FORM_EVENT_CODES = {
     "onReopen": 70008,
     "onRefreshDisplay": 70009,
     "onExternalEvent": 70010,
+}
+_TABLE_EVENT_CODES = {
+    "onChoice": 34,
+    "onRowActivate": 35,
+    "onColumnActivate": 36,
+    "onCellActivate": 37,
+    "onBeforeAdd": 40,
+    "onBeforeChange": 41,
+    "onBeforeDelete": 42,
+    "onBeginEdit": 43,
+    "onBeforeEndEdit": 44,
+    "onCheckChange": 45,
+    "onRowOutput": 47,
+    "onValueChoice": 48,
+    "onEndEdit": 49,
+    "onNewObjectWrite": 50,
+    "onAfterDelete": 51,
+    "onChoiceProcessing": 52,
+    "onGetData": 53,
+    "onDragStart": 900,
+    "onDragCheck": 901,
+    "onDragEnd": 902,
+    "onDrag": 903,
+}
+_PROVIDER_EVENTS = {
+    "CatalogList": (8, {"onBeforeSetDeletionMark": 10001}),
+    "DocumentJournalList": (1, {"onBeforeSetDeletionMark": 10000}),
+    "DocumentList": (1, {"onBeforeSetDeletionMark": 10000}),
+    "valueTree": (3, {"onBeforeExpand": 10000}),
 }
 SUPPORTED_EVENTS = {
     "button": frozenset({"onClick"}),
@@ -53,3 +85,18 @@ def set_events(raw: list, kind: str, events: tuple[tuple[str, str], ...]) -> Non
 
 def set_form_events(layout: list, events: tuple[tuple[str, str], ...]) -> None:
     layout[4] = _actions(events, FORM_EVENT_CODES)
+
+
+def table_event_keys(domain: Domain) -> frozenset[str]:
+    """Return events for a table and its bound provider."""
+    provider = _PROVIDER_EVENTS.get(table_provider_family(domain))
+    return frozenset(_TABLE_EVENT_CODES).union(provider[1] if provider else ())
+
+
+def set_table_events(config: list, domain: Domain, events: tuple[tuple[str, str], ...]) -> None:
+    common = tuple(event for event in events if event[0] in _TABLE_EVENT_CODES)
+    config[4] = _actions(common, _TABLE_EVENT_CODES)
+    provider_events = tuple(event for event in events if event[0] not in _TABLE_EVENT_CODES)
+    if provider_events:
+        slot, codes = _PROVIDER_EVENTS[table_provider_family(domain)]
+        config[3][1][slot] = _actions(provider_events, codes)
