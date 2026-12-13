@@ -189,7 +189,7 @@ class BindingResolver:
     def __init__(self, attributes: dict[str, Domain], export: MetadataExport | None, pages):
         self.attributes = attributes
         self.export = export
-        self.tables: dict[str, tuple[object, str]] = {}
+        self.tables: dict[str, tuple[object, str, str]] = {}
         self._index_tables(pages, "description.pages")
 
     def _index_tables(self, pages, path: str):
@@ -207,11 +207,19 @@ class BindingResolver:
                 continue
             location = f"{path}[{j}]"
             if control.get("kind") == "table" and isinstance(control.get("name"), str):
-                self.tables[control["name"].casefold()] = (control.get("attribute"), location + ".attribute")
+                source_key = next((key for key in ("provider", "providerType") if key in control), "attribute")
+                self.tables[control["name"].casefold()] = (
+                    control.get(source_key), location + "." + source_key, source_key,
+                )
             if control.get("kind") == "panel":
                 self._index_tables(control.get("pages"), location + ".pages")
             if control.get("kind") == "tableField" and isinstance(control.get("controls"), list):
                 self._index_controls(control["controls"], location + ".controls")
+
+    def standalone_provider(self, value, path: str) -> Domain:
+        if not isinstance(value, str) or not value.startswith("CatalogList."):
+            raise ValueError(f"{path}: expected CatalogList.<Name>")
+        return parse_domain({"kind": "reference", "name": value}, self.export, path)
 
     def resolve(self, value, path: str) -> Binding:
         return self._resolve(value, path, set())
@@ -242,8 +250,13 @@ class BindingResolver:
             key = current_row.casefold()
             if key not in self.tables or key in active:
                 raise ValueError(f"{path}.currentRow: expected a declared table control without a binding cycle")
-            source, location = self.tables[key]
-            domain = self._resolve(source, location, active | {key}).domain
+            source, location, source_key = self.tables[key]
+            if source_key == "provider":
+                domain = self.standalone_provider(source, location)
+            elif source_key == "providerType":
+                domain = parse_domain(source, self.export, location)
+            else:
+                domain = self._resolve(source, location, active | {key}).domain
         segments = value.get("path")
         if not isinstance(segments, list) or not segments and (current_row or "type" in value):
             raise ValueError(f"{path}.path: expected a nonempty member path")

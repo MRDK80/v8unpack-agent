@@ -78,6 +78,8 @@ def _caption_record(title: str | dict[str, str]) -> list:
 
 def _populate(form: dict, elements: dict, description: Description) -> list:
     layout = form["form"][0][0]
+    if description.allow_docking:
+        layout[6] = 2
     if description.events:
         set_form_events(layout, description.events)
     root_panel = layout[1][2]
@@ -141,35 +143,37 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             node["type"] = "SelectField"
             raw = select_field_record(button_style, placement, control.name, element_id,
                                       control.choices, open_button=control.open_button)
+        elif control.kind == "table":
+            node["type"] = "Table"
+            tables[control.name.casefold()] = element_id
+            domain = control.table_provider_domain
+            assert domain is not None
+            raw = table_record(
+                placement, control.name, element_id, domain, control.events,
+                change_row_composition=control.change_row_composition is not False,
+                pattern_domain=control.binding.domain if control.binding is not None else None,
+            )
+            if control.hierarchical_view is not None:
+                set_catalog_hierarchical_view(raw, control.hierarchical_view)
+            if control.reorder_rows is not None:
+                set_reorder_rows(raw, control.reorder_rows)
+            if control.available_fields is not None:
+                raw[2][3][1] = list(AVAILABLE_FIELDS_SETTINGS[control.available_fields])
+            family = table_provider_family(domain)
+            if control.edit_mode is not None:
+                set_list_edit_mode(raw, family, control.edit_mode)
+            if control.dialog_edit_command is not None:
+                set_dialog_edit_command(raw, family, control.dialog_edit_command)
+            if control.tree_links:
+                links = [link.wire(identifiers) for link in control.tree_links]
+                raw[2][3][1][9] = [1, len(links), *links]
+            if control.catalog_tree is not None:
+                set_catalog_tree(raw, control.catalog_tree)
+            if control.static_columns is not None:
+                set_static_columns(raw, control.static_columns, column_provider(domain), button_style)
         elif control.binding is not None:
             binding = control.binding
-            if control.kind == "table":
-                node["type"] = "Table"
-                tables[control.name.casefold()] = element_id
-                assert binding.domain is not None
-                raw = table_record(
-                    placement, control.name, element_id, binding.domain, control.events,
-                    change_row_composition=control.change_row_composition is not False,
-                )
-                if control.hierarchical_view is not None:
-                    set_catalog_hierarchical_view(raw, control.hierarchical_view)
-                if control.reorder_rows is not None:
-                    set_reorder_rows(raw, control.reorder_rows)
-                if control.available_fields is not None:
-                    raw[2][3][1] = list(AVAILABLE_FIELDS_SETTINGS[control.available_fields])
-                family = table_provider_family(binding.domain)
-                if control.edit_mode is not None:
-                    set_list_edit_mode(raw, family, control.edit_mode)
-                if control.dialog_edit_command is not None:
-                    set_dialog_edit_command(raw, family, control.dialog_edit_command)
-                if control.tree_links:
-                    links = [link.wire(identifiers) for link in control.tree_links]
-                    raw[2][3][1][9] = [1, len(links), *links]
-                if control.catalog_tree is not None:
-                    set_catalog_tree(raw, control.catalog_tree)
-                if control.static_columns is not None:
-                    set_static_columns(raw, control.static_columns, column_provider(binding.domain), button_style)
-            elif control.kind == "label":
+            if control.kind == "label":
                 node["type"] = "Label"
                 raw = label_record(
                     button_style, placement, control.name, element_id, _caption_record(control.title),

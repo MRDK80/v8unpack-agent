@@ -1,4 +1,4 @@
-"""Статическая таблица платформенных типов (issue #165).
+"""Статическая таблица платформенных типов (issues #165 и #741).
 
 Проверяется контракт констант, порядок резолюции
 ``reference_types`` → таблица → ``None`` и неизменность schema v2.
@@ -39,11 +39,11 @@ def _write_catalog(root: Path, name: str, uuid: str) -> None:
     )
 
 
-# 1. Мощность таблицы и множества исключений: 13 + 1 = 14.
-def test_table_cardinality_is_thirteen_plus_one() -> None:
-    assert len(PLATFORM_REFERENCE_TYPES) == 13
+# 1. Мощность таблицы и множества исключений: 14 + 1 = 15.
+def test_table_cardinality_is_fourteen_plus_one() -> None:
+    assert len(PLATFORM_REFERENCE_TYPES) == 14
     assert len(PLATFORM_TYPES_WITHOUT_XDTO_NAME) == 1
-    assert len(PLATFORM_REFERENCE_TYPES) + len(PLATFORM_TYPES_WITHOUT_XDTO_NAME) == 14
+    assert len(PLATFORM_REFERENCE_TYPES) + len(PLATFORM_TYPES_WITHOUT_XDTO_NAME) == 15
 
 
 # 2. Пересечение двух множеств пусто.
