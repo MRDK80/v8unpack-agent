@@ -96,3 +96,33 @@ def test_historical_pattern_does_not_weaken_other_type_checks(tmp_path, options,
     with pytest.raises(ValueError, match=error):
         generate(_source(tmp_path, **options), tmp_path / "out", tmp_path)
     assert not (tmp_path / "out").exists()
+
+
+def test_route_point_type_set_uses_the_native_aggregate_pattern(tmp_path):
+    source = _source(tmp_path, "Catalog")
+    metadata = tmp_path / "Catalogs" / "Sample.xml"
+    metadata.write_text(
+        metadata.read_text(encoding="utf-8").replace(
+            "<Type>xs:boolean</Type>", "<TypeSet>cfg:BusinessProcessRoutePointRef</TypeSet>",
+        ),
+        encoding="utf-8",
+    )
+    spec = json.loads(source.read_text(encoding="utf-8"))
+    column = spec["pages"][0]["controls"][0]["staticColumns"][0]
+    uid = "11e5f865-1501-40c6-b4d4-022095a296a5"
+    column["valueType"] = {"historicalTypeId": uid}
+    column["editorType"] = {"typeId": uid}
+    source.write_text(json.dumps(spec), encoding="utf-8")
+
+    artifact = generate(source, tmp_path / "out", tmp_path)
+
+    file = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    grid = json.loads(file.read_bytes())["data"]["Main/Grid"]["raw"]
+    record = grid[2][2][1][23][1][1][1]
+    assert record[2] == ["0", _MEMBER]
+    assert record[1][35] == ['"Pattern"', ['"#"', uid]]
+    compressed = b64decode(record[1][39][0][0].removeprefix("#base64:"))
+    config, = JsonContainerDecoder().decode_file(
+        StringIO(zlib.decompress(compressed[18:], -15)[8:].decode("utf-8-sig"))
+    )
+    assert config[1] == ['"Pattern"', ['"#"', uid]]
