@@ -96,6 +96,18 @@ def _screen_settings(control: Control) -> list[str]:
         return lines
 
     lines.append("    ТаблицаФормы.СоздатьКолонки();")
+    if any(column.on_change or column.read_only for column in control.columns):
+        # Before the ordinary form opens, CreateColumns can leave the collection empty.
+        lines.extend([
+            f"    Для Каждого КолонкаДанных Из {control.attribute}.Колонки Цикл",
+            "        Если ТаблицаФормы.Колонки.Найти(КолонкаДанных.Имя) = Неопределено Тогда",
+            "            ЭкраннаяКолонка = ТаблицаФормы.Колонки.Добавить(КолонкаДанных.Имя);",
+            "            ЭкраннаяКолонка.Данные = КолонкаДанных.Имя;",
+            "            ЭкраннаяКолонка.ТекстШапки = КолонкаДанных.Заголовок;",
+            "            ЭкраннаяКолонка.ЭлементУправления.ТипЗначения = КолонкаДанных.ТипЗначения;",
+            "        КонецЕсли;",
+            "    КонецЦикла;",
+        ])
     for col in control.columns:
         code = f"ТаблицаФормы.Колонки.{col.name}"
         if col.read_only:
