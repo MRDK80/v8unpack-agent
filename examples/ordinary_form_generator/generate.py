@@ -19,7 +19,11 @@ from examples.ordinary_form_hello.contract_containers import (
     localized,
     position,
 )
-from examples.ordinary_form_hello.contract_field import field_record, label_record
+from examples.ordinary_form_hello.contract_field import (
+    LABEL_ID,
+    field_record,
+    label_record,
+)
 from examples.ordinary_form_hello.create_from_scratch import (
     quoted,
     wire,
@@ -168,7 +172,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             elif control.kind == "label":
                 node["type"] = "Label"
                 raw = label_record(
-                    button_style, placement, control.name, element_id, localized(control.title),
+                    button_style, placement, control.name, element_id, _caption_record(control.title),
                     image=control.picture, picture_position=control.picture_position,
                 )
             elif control.kind == "checkBox":
@@ -195,7 +199,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         elif control.kind == "label":
             node["type"] = "Label"
             raw = label_record(
-                button_style, placement, control.name, element_id, localized(control.title),
+                button_style, placement, control.name, element_id, _caption_record(control.title),
                 image=control.picture, picture_position=control.picture_position,
             )
         elif control.kind == "commandPanel":
@@ -231,6 +235,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             )
         if control.kind == "label":
             raw[2][1][5] = int(bool(control.events) if control.hyperlink is None else control.hyperlink)
+            if control.tooltip is not None:
+                raw[2][1][0][12] = _caption_record(control.tooltip)
         if control.events and control.kind != "table":
             set_events(raw, control.kind, control.events)
         if control.standard_action is not None:
@@ -317,7 +323,6 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
     return [[list(segment), uid, list(segment)] for segment, uid in mappings]
 
 
-
 def _module_with_choice_modes(description: Description, module: str) -> str:
     settings = []
     if description.choice_mode is not None:
@@ -337,6 +342,35 @@ def _module_with_auto_numbering(description: Description, module: str) -> str:
         return module
     mode = {"auto": "Авто", "disabled": "НеИспользовать"}[description.auto_numbering]
     return module.rstrip("\n") + f"\n\nЭтаФорма.Автонумерация = АвтонумерацияВФорме.{mode};\n"
+
+
+def _element_wire_with_label_newlines(elements: dict) -> dict:
+    """Compare equivalent CRLF and LF representations in label captions and tooltips."""
+    normalized = wire(elements)
+
+    def visit(raw) -> None:
+        if not isinstance(raw, list) or not raw:
+            return
+        if raw[0] == LABEL_ID:
+            for path in ((2, 1, 2), (2, 1, 0, 12)):
+                translations = raw
+                try:
+                    for offset in path:
+                        translations = translations[offset]
+                except (TypeError, IndexError):
+                    continue
+                if isinstance(translations, list):
+                    for entry in translations[2:]:
+                        if isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], str):
+                            entry[1] = entry[1].replace("\r\n", "\n")
+        if isinstance(raw[-1], list):
+            for child in raw[-1][1:]:
+                visit(child)
+
+    for element in normalized["data"].values():
+        if isinstance(element, dict):
+            visit(element.get("raw"))
+    return normalized
 
 
 def generate(
@@ -390,7 +424,8 @@ def generate(
         extract(str(artifact), str(repeat), processes=1, options=options)
     if _read(repeat / "ExternalDataProcessor.json")["copyinfo"] != wire(header["copyinfo"]):
         raise ValueError("Re-extracted metadata property mappings differ from the generated form")
-    if wire(_read(recovered / "Form.elem.json")) != wire(elements):
+    actual_elements = _element_wire_with_label_newlines(_read(recovered / "Form.elem.json"))
+    if actual_elements != _element_wire_with_label_newlines(elements):
         raise ValueError("Re-extracted Form.elem.json differs from the generated form")
     if wire(_read(recovered / "Form.json")["form"]) != wire(form["form"]):
         raise ValueError("Re-extracted layout and bindings differ from the generated form")
