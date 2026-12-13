@@ -6,11 +6,14 @@ from .table_providers import table_provider_family
 from .type_patterns import Domain
 
 _CHANGE = 2147483647
+_SELECT_FIELD_CODES = {
+    "onChange": _CHANGE, "onBeginChoiceFromList": 1, "onClear": 3, "onOpen": 5, "onChoice": 7,
+}
 _EVENT_CODES = {
     "button": {"onClick": 0},
     "label": {"onClick": 0},
     "field": {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3, "onOpen": 5},
-    "selectField": {"onChange": _CHANGE, "onOpen": 5},
+    "selectField": _SELECT_FIELD_CODES,
     "checkBox": {"onChange": _CHANGE},
     "radioBtn": {"onChange": _CHANGE},
     "panel": {"onPageChange": 0},
@@ -44,13 +47,7 @@ _EDITOR_EVENT_RECORDS = {
         "onEndTextInput": 10,
         "onAutoCompleteText": 11,
     }),
-    "selectField": (2, {
-        "onChange": _CHANGE,
-        "onBeginChoiceFromList": 1,
-        "onClear": 3,
-        "onOpen": 5,
-        "onChoice": 7,
-    }),
+    "selectField": (2, _SELECT_FIELD_CODES),
     "checkBox": (2, {"onChange": _CHANGE}),
 }
 EDITOR_SUPPORTED_EVENTS = {kind: frozenset(codes) for kind, (_, codes) in _EDITOR_EVENT_RECORDS.items()}
