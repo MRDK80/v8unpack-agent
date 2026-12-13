@@ -31,6 +31,10 @@ from .availability import set_enabled
 from .bindings import Binding
 from .business_process_context import with_business_process_context
 from .description import Control, Description, Page, load_description, walk_controls
+from .document_catalog_context import (
+    factory_object_module,
+    with_document_catalog_context,
+)
 from .events import set_events, set_form_events
 from .layout_records import (
     attach_edges,
@@ -344,7 +348,15 @@ def generate(
         description, _module_with_choice_modes(description, module_with_tables(description))
     )
     description, module = with_business_process_context(description, module)
+    description, module = with_document_catalog_context(description, module)
     root = write_source(output)
+    object_module = factory_object_module(description)
+    if object_module is not None:
+        (root / "ExternalDataProcessor.obj.bsl").write_text(object_module, encoding="utf-8")
+        processor = _read(root / "ExternalDataProcessor.json")
+        processor["code_info_obj"] = "file"
+        processor["code_encoding_obj"] = "utf-8"
+        write(root / "ExternalDataProcessor.json", processor)
     folder = root / "Form" / "MainForm"
     form = _read(folder / "Form.json")
     elements = _read(folder / "Form.elem.json")
@@ -386,6 +398,10 @@ def generate(
         raise ValueError("Re-extracted form identity differs from the generated form")
     if (recovered / "Form.obj.bsl").read_text(encoding="utf-8-sig") != module:
         raise ValueError("Re-extracted BSL module differs from the input module")
+    if object_module is not None and (
+        (repeat / "ExternalDataProcessor.obj.bsl").read_text(encoding="utf-8-sig") != object_module
+    ):
+        raise ValueError("Re-extracted object module differs from the generated factory")
     return artifact
 
 

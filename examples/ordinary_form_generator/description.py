@@ -175,6 +175,7 @@ class Description:
     choice_mode: bool | None = None
     auto_numbering: str | None = None
     initial_focus: str | None = None
+    main_object_creation: str | None = None
 
 
 def _object(
@@ -1097,7 +1098,7 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode", "autoNumbering", "initialFocus"}),
+        optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay", "choiceMode", "autoNumbering", "initialFocus"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1150,6 +1151,21 @@ def load_description(
         main_domain = attributes.get(main_attribute, ()) if main_attribute is not None else ()
         if len(main_domain) != 1 or main_domain[0].reference.partition(".")[0] not in _AUTO_NUMBERING_OBJECTS:
             raise ValueError("description.autoNumbering: requires a supported object as the main attribute")
+    main_object_creation = document.get("mainObjectCreation")
+    if main_object_creation is not None:
+        prefixes = {
+            "document": "DocumentObject.",
+            "catalogElement": "CatalogObject.",
+            "catalogGroup": "CatalogObject.",
+        }
+        if not isinstance(main_object_creation, str) or main_object_creation not in prefixes:
+            raise ValueError("description.mainObjectCreation: expected document, catalogElement or catalogGroup")
+        primary_domain = attributes.get(main_attribute) if main_attribute is not None else None
+        prefix = prefixes[main_object_creation]
+        if (primary_domain is None or len(primary_domain) != 1 or primary_domain[0].kind != "reference"
+                or not primary_domain[0].reference.startswith(prefix)
+                or not primary_domain[0].reference.removeprefix(prefix).isidentifier()):
+            raise ValueError("description.mainObjectCreation: mainAttribute must have the matching object type")
     # A native form may retain an action whose handler is absent from its module.
     events = _events(document.get("events", {}), frozenset(FORM_EVENT_CODES), "description.events")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
@@ -1182,4 +1198,5 @@ def load_description(
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
                        tab_display=_tab_display(document, "description"),
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),
-                       auto_numbering=auto_numbering, initial_focus=initial_focus)
+                       auto_numbering=auto_numbering, initial_focus=initial_focus,
+                       main_object_creation=main_object_creation)
