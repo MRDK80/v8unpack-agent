@@ -19,6 +19,7 @@ FORM_EVENT_CODES = {
 }
 SUPPORTED_EVENTS = {
     "button": frozenset({"onClick"}),
+    "label": frozenset({"onClick"}),
     "field": frozenset(_CODES),
     "selectField": frozenset({"onChange"}),
     "checkBox": frozenset({"onChange"}),
@@ -46,7 +47,7 @@ def set_events(raw: list, kind: str, events: tuple[tuple[str, str], ...]) -> Non
     if kind == "tableField":
         raw[2][17] = _actions(events, {"onDrillDown": 1})
     else:
-        codes = {"onClick": 0} if kind == "button" else _CODES
+        codes = {"onClick": 0} if kind in {"button", "label"} else _CODES
         raw[2][4 if kind == "field" else 2] = _actions(events, codes)
 
 
