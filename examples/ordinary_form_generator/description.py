@@ -377,6 +377,16 @@ _BUTTON_ALIGNMENT = {"left": 0, "center": 1, "right": 2}
 _LABEL_PICTURE_POSITIONS = {"left": 1, "top": 2, "right": 3}
 
 
+def _handler(value, handlers: set[str] | None, path: str, *, allow_unresolved: bool = False) -> str:
+    if allow_unresolved and isinstance(value, dict):
+        retained = _object(value, {"unresolved"}, path)
+        return _name(retained["unresolved"], path + ".unresolved")
+    name = _name(value, path)
+    if handlers is not None and name.casefold() not in handlers:
+        raise ValueError(f"{path}: procedure {name!r} missing from BSL module")
+    return name
+
+
 def _commands(
     value, handlers: set[str], path: str, source_dir: Path, metadata_root: MetadataExport | None, *, auto_fill: bool = False,
     menu_definitions: dict[tuple[str, int], tuple[str, tuple[Command, ...]] | None] | None = None,
@@ -457,9 +467,7 @@ def _commands(
             raise ValueError(f"{location}: specify exactly one of handler and standardAction")
         action: str | list
         if "handler" in item:
-            action = _name(item["handler"], location + ".handler")
-            if action.casefold() not in handlers:
-                raise ValueError(f"{location}.handler: procedure {action!r} missing from BSL module")
+            action = _handler(item["handler"], handlers, location + ".handler", allow_unresolved=True)
         else:
             action = standard_action(item["standardAction"], location + ".standardAction")
         override_title = item.get("overrideTitle", True)
@@ -723,16 +731,13 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
 
 def _events(
     value, supported: frozenset[str], path: str, handlers: set[str] | None = None,
+    *, allow_unresolved: bool = False,
 ) -> tuple[tuple[str, str], ...]:
     events = _object(value, set(), path, optional=supported)
-    result = []
-    for event, target in events.items():
-        location = f"{path}.{event}"
-        name = _name(target, location)
-        if handlers is not None and name.casefold() not in handlers:
-            raise ValueError(f"{location}: procedure {name!r} missing from BSL module")
-        result.append((event, name))
-    return tuple(result)
+    return tuple(
+        (event, _handler(target, handlers, f"{path}.{event}", allow_unresolved=allow_unresolved))
+        for event, target in events.items()
+    )
 
 
 def _sheet_control(value, resolver, handlers, names, path, metadata_root, source_dir, index) -> SheetControl:
@@ -986,7 +991,10 @@ def _control(
         events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
             supported = table_event_keys(domain) if kind == "table" else SUPPORTED_EVENTS[kind]
-            events = _events(item["events"], supported, path + ".events", handlers)
+            events = _events(
+                item["events"], supported, path + ".events", handlers,
+                allow_unresolved=kind in {"table", "field"},
+            )
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
