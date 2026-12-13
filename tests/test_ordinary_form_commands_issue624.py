@@ -2,9 +2,11 @@
 
 import json
 from base64 import b64decode
+from io import BytesIO
 from struct import pack
 
 import pytest
+from PIL import Image
 
 from examples.ordinary_form_generator.generate import generate
 
@@ -151,7 +153,10 @@ def test_nested_bsl_command_preserves_embedded_ico(tmp_path):
     action = records[6]
     assert action[4][1] == '"Handle"'
     assert action[5] == "1"
-    assert b64decode(action[6][7][0][0].removeprefix("#base64:")) == ico
+    embedded = b64decode(action[6][7][0][0].removeprefix("#base64:"))
+    with Image.open(BytesIO(embedded)) as rendered, Image.open(BytesIO(ico)) as original:
+        assert rendered.format == "PNG"
+        assert rendered.convert("RGBA").tobytes() == original.convert("RGBA").tobytes()
 
 
 @pytest.mark.parametrize(("control", "error"), [
