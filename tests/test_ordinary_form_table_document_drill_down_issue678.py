@@ -45,6 +45,34 @@ def test_spreadsheet_drill_down_survives_round_trip_on_both_placements(tmp_path)
     assert assigned == omitted
 
 
+def test_all_spreadsheet_actions_survive_round_trip_on_both_placements(tmp_path):
+    handlers = {
+        "onChoice": "Choose", "onDrillDown": "Drill", "onAreaActivate": "Activate",
+        "onDragStart": "StartDrag", "onDragCheck": "CheckDrag", "onDragEnd": "EndDrag", "onDrag": "Drop",
+    }
+    path = _description(tmp_path, None)
+    document = json.loads(path.read_bytes())
+    sheet = document["pages"][0]["controls"][0]
+    for control in (sheet, sheet["controls"][0]):
+        control["events"] = handlers
+    path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "module.bsl").write_text(
+        "".join(f"Процедура {name}(Элемент)\nКонецПроцедуры\n" for name in handlers.values()), encoding="utf-8",
+    )
+    epf = generate(path, tmp_path / "assigned")
+    repeat = epf.parent / "repeat/Form/MainForm/Form.elem.json"
+    assigned = json.loads(repeat.read_bytes())["data"]["Main/Sheet"]["raw"]
+    omitted = _record(tmp_path, None, "omitted")
+    for record in (assigned, assigned[-1][1]):
+        count, *actions = record[2][17]
+        assert count == "7"
+        assert [(action[0], action[2][1]) for action in actions] == [
+            (str(index), f'"{name}"') for index, name in enumerate(handlers.values())
+        ]
+        record[2][17] = ["0"]
+    assert assigned == omitted
+
+
 def test_missing_drill_down_handler_fails_before_writing(tmp_path):
     path = _description(tmp_path, "LocalMarker", define_handler=False)
     with pytest.raises(ValueError, match=r"events\.onDrillDown: procedure 'LocalMarker' missing"):

@@ -55,7 +55,20 @@ SUPPORTED_EVENTS = {
     "field": frozenset(_CODES),
     "selectField": frozenset({"onChange"}),
     "checkBox": frozenset({"onChange"}),
-    "tableField": frozenset({"onDrillDown"}),
+    "tableField": frozenset({
+        "onChoice", "onDrillDown", "onAreaActivate", "onDragStart",
+        "onDragCheck", "onDragEnd", "onDrag",
+    }),
+}
+
+_TABLE_FIELD_EVENT_CODES = {
+    "onChoice": 0,
+    "onDrillDown": 1,
+    "onAreaActivate": 2,
+    "onDragStart": 3,
+    "onDragCheck": 4,
+    "onDragEnd": 5,
+    "onDrag": 6,
 }
 
 
@@ -77,7 +90,7 @@ def _actions(events: tuple[tuple[str, str], ...], codes: dict[str, int]) -> list
 
 def set_events(raw: list, kind: str, events: tuple[tuple[str, str], ...]) -> None:
     if kind == "tableField":
-        raw[2][17] = _actions(events, {"onDrillDown": 1})
+        raw[2][17] = _actions(events, _TABLE_FIELD_EVENT_CODES)
     else:
         codes = {"onClick": 0} if kind in {"button", "label"} else _CODES
         raw[2][4 if kind == "field" else 2] = _actions(events, codes)
