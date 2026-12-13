@@ -49,6 +49,30 @@ def test_empty_and_typed_attributes_keep_independent_editor_domains(tmp_path):
         assert controls["Page/" + name]["raw"][2][1] == pattern
 
 
+def test_unbound_input_controls_keep_values_and_events_on_the_controls(tmp_path):
+    source = _source(tmp_path, [
+        {"kind": "selectField", "name": "Pick", "rect": [1, 1, 65, 16],
+         "events": {"onChange": "PickChanged"}},
+        {"kind": "field", "name": "Text", "rect": [1, 18, 65, 33],
+         "editorType": "string", "events": {"onChange": "TextChanged"}},
+        {"kind": "field", "name": "Untyped", "rect": [1, 35, 65, 50]},
+        {"kind": "checkBox", "name": "Flag", "title": "Flag", "rect": [1, 52, 65, 67],
+         "events": {"onChange": "FlagChanged"}},
+    ], [])
+    (tmp_path / "demo.bsl").write_text(
+        "Процедура PickChanged(Элемент)\nКонецПроцедуры\n"
+        "Процедура TextChanged(Элемент)\nКонецПроцедуры\n"
+        "Процедура FlagChanged(Элемент)\nКонецПроцедуры\n", encoding="utf-8"
+    )
+    epf = generate(source, tmp_path / "build")
+    result = json.loads((epf.parent / "repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8-sig"))
+    assert [prop["name"] for prop in result["props"]] == ["ОбработкаОбъект"]
+    for name in ("Pick", "Text", "Untyped", "Flag"):
+        assert "prop" not in result["data"]["Page/" + name]
+    assert result["data"]["Page/Untyped"]["raw"][2][1] == ['"Pattern"']
+    assert result["data"]["Page/Text"]["raw"][2][1] == ['"Pattern"', ['"S"']]
+
+
 def test_checkbox_preserves_boolean_and_numeric_attribute_patterns(tmp_path):
     controls = [
         _control("checkBox", "LogicalFlag", "LogicalValue", title="Logical"),

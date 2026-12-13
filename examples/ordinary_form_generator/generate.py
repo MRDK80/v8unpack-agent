@@ -203,6 +203,16 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     open_button=control.open_button, choice_button=control.choice_button,
                     choice_from_list=control.choice_from_list, mask=control.mask, multiline=control.multiline,
                 )
+        elif control.kind == "field":
+            node["type"] = "Field"
+            raw = field_record(
+                button_style, placement, control.name, element_id, wire_pattern(control.editor_type or ()),
+                open_button=control.open_button, choice_button=control.choice_button,
+                choice_from_list=control.choice_from_list, mask=control.mask, multiline=control.multiline,
+            )
+        elif control.kind == "checkBox":
+            node["type"] = "CheckBox"
+            raw = check_box_record(button_style, placement, control.name, element_id, control.title)
         elif control.kind == "group":
             node["type"] = "Group"
             raw = group_record(

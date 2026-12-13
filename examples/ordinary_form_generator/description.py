@@ -400,11 +400,11 @@ _BOUND_KINDS = {"field", "table", "checkBox", "selectField"}
 
 _CONTROL_KEYS = {
     **{kind: set() for kind in WIDGETS},
-    "field": {"attribute"},
+    "field": set(),
     "label": {"title"},
     "group": {"title"},
     "table": set(),
-    "checkBox": {"attribute", "title"},
+    "checkBox": {"title"},
     "selectField": set(),
     "panel": {"pages"},
     "commandPanel": {"commands"},
@@ -864,7 +864,9 @@ def _control(
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
-        optional.update({"choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton"})
+        optional.update({"attribute", "choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton"})
+    if kind == "checkBox":
+        optional.add("attribute")
     if kind == "selectField":
         optional.update({"attribute", "openButton"})
     if kind == "table":
@@ -974,11 +976,13 @@ def _control(
         binding = None
         if kind == "table" and "provider" in item:
             domain = resolver.standalone_provider(item["provider"], path + ".provider")
-        else:
+        elif "attribute" in item:
             binding = resolver.resolve(item["attribute"], path + ".attribute")
             if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
                 raise ValueError(f"{path}.attribute.type: specify the terminal domain")
             domain = binding.domain or ()
+        else:
+            domain = ()
         provider_domain = (
             parse_domain(item["providerType"], metadata_root, path + ".providerType")
             if kind == "table" and "providerType" in item else domain
@@ -1025,7 +1029,7 @@ def _control(
             raise ValueError(f"{path}.attribute: valueTable requires a table control")
         if kind in DATA_WIDGETS and (len(domain) != 1 or domain[0].kind != DATA_WIDGETS[kind]):
             raise ValueError(f"{path}.attribute: {kind} requires {DATA_WIDGETS[kind]}")
-        if kind == "checkBox" and (len(domain) != 1 or domain[0].kind not in {"boolean", "number"}):
+        if kind == "checkBox" and binding is not None and (len(domain) != 1 or domain[0].kind not in {"boolean", "number"}):
             raise ValueError(f"{path}.attribute: checkBox requires a boolean attribute or a numeric attribute")
         family = table_provider_family(domain) if kind == "table" else ""
         edit_mode = None
