@@ -47,7 +47,13 @@ from .table_providers import (
 )
 from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
 from .view_mode import READ_ONLY_KINDS
-from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, option_value
+from .widgets import (
+    DATA_WIDGETS,
+    IMAGE_SIZE_MODES,
+    SEPARATOR_ORIENTATION,
+    WIDGETS,
+    option_value,
+)
 
 
 @dataclass(frozen=True)
@@ -124,6 +130,7 @@ class Control:
     dialog_edit_command: bool | None = None
     tree_links: tuple[CatalogTreeLink, ...] = ()
     change_row_composition: bool | None = None
+    image_size_mode: int = 0
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -835,6 +842,8 @@ def _control(
         optional.update({"minimum", "maximum"})
     if kind == "separator":
         optional.add("orientation")
+    if kind == "image":
+        optional.add("imageSizeMode")
     if kind == "trackBar":
         optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
@@ -1051,6 +1060,9 @@ def _control(
         title = _caption(item.get("title", ""), path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         border_color = _border_color(item["borderColor"], path + ".borderColor") if "borderColor" in item else None
+        mode = item.get("imageSizeMode", "actual")
+        if not isinstance(mode, str) or mode not in IMAGE_SIZE_MODES:
+            raise ValueError(f"{path}.imageSizeMode: expected one of {', '.join(IMAGE_SIZE_MODES)}")
         action = None
         if "standardAction" in item:
             if any(event == "onClick" for event, _ in events):
@@ -1058,7 +1070,7 @@ def _control(
             action = standard_action(item["standardAction"], path + ".standardAction")
         return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
                        events=events, standard_action=action, read_only=read_only, picture=picture,
-                       border_color=border_color, visible=visible)
+                       border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode])
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")

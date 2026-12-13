@@ -27,6 +27,7 @@ WIDGETS = {
     "trackBar": "6c06cd5d-8481-4b6f-a90a-7a97a8bb8bef",
 }
 SEPARATOR_ORIENTATION = {"vertical": 0, "horizontal": 1, "auto": 2}
+IMAGE_SIZE_MODES = {"actual": 0, "stretch": 1, "proportional": 2, "tile": 3, "auto": 4, "actualUnscaled": 5}
 DATA_WIDGETS = {"calendarBox": "date", "indicator": "number", "listField": "valueList", "trackBar": "number"}
 
 
@@ -102,7 +103,7 @@ def widget_record(control, element_id, placement, caption):
     elif kind == "fieldHtml":
         config = [5, 0, [0], background, border, 2, 0]
     elif kind == "image":
-        config = [1, [style, 15, 0, 0, image, [0, 0, 0], 1, 1, 0, 0, [1, 0]], [0]]
+        config = [1, [style, 15, control.image_size_mode, 0, image, [0, 0, 0], 1, 1, 0, 0, [1, 0]], [0]]
     elif kind == "indicator":
         config = [0, [style, 3, control.minimum, control.maximum, 1, 1, 0, 2]]
     elif kind == "calendarBox":
