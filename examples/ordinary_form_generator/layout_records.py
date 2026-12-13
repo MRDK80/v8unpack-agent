@@ -9,6 +9,7 @@ from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.contract_field import input_field_style
 from examples.ordinary_form_hello.create_from_scratch import quoted
 
+from .events import set_table_events
 from .selection_choices import ChoiceList
 from .table_providers import table_provider
 from .type_patterns import Domain, wire_pattern
@@ -61,7 +62,9 @@ def group_record(style, placement, name, element_id, title):
     ]
 
 
-def table_record(placement, name, element_id, domain: Domain):
+def table_record(
+    placement, name, element_id, domain: Domain, events: tuple[tuple[str, str], ...] = (),
+):
     """Build the table control. Use the native data provider for its declared domain."""
     color = [3, 4, [0]]
     font = [6, 2, 0, [-20], 1]
@@ -76,6 +79,8 @@ def table_record(placement, name, element_id, domain: Domain):
     config = [
         5, wire_pattern(domain), [view, columns], deepcopy(table_provider(domain)), [0],
     ]
+    if events:
+        set_table_events(config, domain, events)
     return [
         "ea83fe3a-ac3c-4cce-8045-3dddf35b28b1",
         element_id,

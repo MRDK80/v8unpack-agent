@@ -56,7 +56,7 @@ def _read(path: Path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def _caption_record(title: str) -> list:
+def _caption_record(title: str | dict[str, str]) -> list:
     return localized(title) if title else [1, 0]
 
 
@@ -127,7 +127,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 node["type"] = "Table"
                 tables[control.name.casefold()] = element_id
                 assert binding.domain is not None
-                raw = table_record(placement, control.name, element_id, binding.domain)
+                raw = table_record(placement, control.name, element_id, binding.domain, control.events)
                 if control.hierarchical_view is not None:
                     set_catalog_hierarchical_view(raw, control.hierarchical_view)
                 if control.reorder_rows is not None:
@@ -205,7 +205,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             )
         if control.kind == "label":
             raw[2][1][5] = int(bool(control.events) if control.hyperlink is None else control.hyperlink)
-        if control.events:
+        if control.events and control.kind != "table":
             set_events(raw, control.kind, control.events)
         if control.standard_action is not None:
             raw[2][2] = [1, [0, STANDARD_ACTION_ID, control.standard_action]]

@@ -27,7 +27,7 @@ _PROVIDERS = {
 }
 
 
-def _family(domain: Domain) -> str:
+def table_provider_family(domain: Domain) -> str:
     if len(domain) != 1:
         return ""
     item = domain[0]
@@ -37,7 +37,7 @@ def _family(domain: Domain) -> str:
 
 
 def table_provider(domain: Domain) -> list | None:
-    family = _family(domain)
+    family = table_provider_family(domain)
     if family.endswith("TabularSection"):
         return ["51d1e122-c0f3-496f-901e-806df8206ba9", [2, 1, [0, 1]]]
     return _PROVIDERS.get(family)
@@ -45,7 +45,7 @@ def table_provider(domain: Domain) -> list | None:
 
 def catalog_list(domain: Domain) -> bool:
     """Whether the table is bound to a catalog list."""
-    return _family(domain) == "CatalogList"
+    return table_provider_family(domain) == "CatalogList"
 
 
 def set_catalog_hierarchical_view(raw: list, value: bool) -> None:
@@ -54,7 +54,7 @@ def set_catalog_hierarchical_view(raw: list, value: bool) -> None:
 
 
 def supports_reorder_rows(domain: Domain) -> bool:
-    return _family(domain) in {"valueList", "valueTree"}
+    return table_provider_family(domain) in {"valueList", "valueTree"}
 
 
 def set_reorder_rows(raw: list, value: bool) -> None:
@@ -67,7 +67,7 @@ ColumnProvider = Literal["named", "valueList", "section", "list"]
 
 def column_provider(domain: Domain) -> ColumnProvider:
     """Select the column record format for an already validated table provider."""
-    family = _family(domain)
+    family = table_provider_family(domain)
     if family in {"valueTable", "valueTree"}:
         return "named"
     if family == "valueList":

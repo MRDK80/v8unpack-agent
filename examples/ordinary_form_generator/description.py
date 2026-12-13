@@ -20,7 +20,7 @@ from .action_source_transfer import resolve_action_sources
 from .availability import ENABLED_KINDS
 from .bindings import Binding, BindingResolver, resolve_column_member
 from .control_font import ControlFont
-from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
+from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS, table_event_keys
 from .generated_types import MetadataExport
 from .pictures import read_picture
 from .platform_actions import standard_action
@@ -133,7 +133,7 @@ class SheetControl:
 @dataclass(frozen=True)
 class Page:
     name: str
-    title: str
+    title: str | dict[str, str]
     controls: tuple[Control, ...]
 
 
@@ -484,7 +484,7 @@ def _pages(
         location = f"{path}[{index}]"
         page = _object(page, {"name", "title", "controls"}, location)
         name = "" if page["name"] == "" else _name(page["name"], location + ".name", seen)
-        title = _caption(page["title"], location + ".title")
+        title = _command_caption(page["title"], location + ".title")
         controls = tuple(
             _control(
                 item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root, source_dir,
@@ -736,7 +736,7 @@ def _control(
     if kind == "field":
         optional.update({"choiceButton", "editorType", "mask", "multiline", "openButton"})
     if kind == "table":
-        optional.update({"availableFields", "choiceMode", "columns", "hierarchicalView", "reorderRows", "staticColumns"})
+        optional.update({"availableFields", "choiceMode", "columns", "events", "hierarchicalView", "reorderRows", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
     if kind == "label":
@@ -870,7 +870,10 @@ def _control(
             _static_columns(item["staticColumns"], domain, columns, metadata_root, path + ".staticColumns")
             if "staticColumns" in item else None
         )
-        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
+        events: tuple[tuple[str, str], ...] = ()
+        if "events" in item:
+            supported = table_event_keys(domain) if kind == "table" else SUPPORTED_EVENTS[kind]
+            events = _events(item["events"], supported, path + ".events", handlers)
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
