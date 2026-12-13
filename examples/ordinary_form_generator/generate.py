@@ -39,6 +39,7 @@ from .layout_records import (
     table_record,
 )
 from .page_keys import page_key, recover_page_keys
+from .report_builder import AVAILABLE_FIELDS_SETTINGS
 from .static_table_columns import set_static_columns
 from .table_columns import module_with_tables
 from .table_providers import (
@@ -131,6 +132,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     set_catalog_hierarchical_view(raw, control.hierarchical_view)
                 if control.reorder_rows is not None:
                     set_reorder_rows(raw, control.reorder_rows)
+                if control.available_fields is not None:
+                    raw[2][3][1] = list(AVAILABLE_FIELDS_SETTINGS[control.available_fields])
                 if control.static_columns is not None:
                     set_static_columns(raw, control.static_columns, column_provider(binding.domain), button_style)
             elif control.kind == "label":

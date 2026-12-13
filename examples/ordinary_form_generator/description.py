@@ -24,6 +24,7 @@ from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
 from .generated_types import MetadataExport
 from .pictures import read_picture
 from .platform_actions import standard_action
+from .report_builder import AVAILABLE_FIELDS_SETTINGS, AVAILABLE_FIELDS_UUID
 from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
 from .static_table_columns import ScreenColumn
@@ -75,6 +76,7 @@ class Control:
     font: ControlFont | None = None
     columns: tuple[Column, ...] = ()
     static_columns: tuple[ScreenColumn, ...] | None = None
+    available_fields: str | None = None
     events: tuple[tuple[str, str], ...] = ()
     binding: Binding | None = None
     option: list | None = None
@@ -709,7 +711,7 @@ def _control(
     if kind == "field":
         optional.update({"choiceButton", "editorType", "mask", "multiline", "openButton"})
     if kind == "table":
-        optional.update({"choiceMode", "columns", "hierarchicalView", "reorderRows", "staticColumns"})
+        optional.update({"availableFields", "choiceMode", "columns", "hierarchicalView", "reorderRows", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
     if kind == "label":
@@ -793,6 +795,12 @@ def _control(
         reorder_rows = _optional_boolean(item, "reorderRows", path)
         if reorder_rows is not None and not supports_reorder_rows(domain):
             raise ValueError(f"{path}.reorderRows: requires a valueList or valueTree provider")
+        available_fields = item.get("availableFields")
+        if "availableFields" in item:
+            if not isinstance(available_fields, str) or available_fields not in AVAILABLE_FIELDS_SETTINGS:
+                raise ValueError(f"{path}.availableFields: expected order or select")
+            if domain != (ValueType("platform", (AVAILABLE_FIELDS_UUID,)),):
+                raise ValueError(f"{path}.availableFields: requires the report builder's available fields")
         if "columns" in item and not is_value_table:
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
@@ -834,6 +842,7 @@ def _control(
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
             multiline=multiline, font=font, columns=columns, events=events,
             static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
+            available_fields=available_fields,
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,
             hierarchical_view=hierarchical_view, choice_mode=choice_mode,
             reorder_rows=reorder_rows,
