@@ -358,7 +358,7 @@ def _commands(
         common = {"kind", "display"}
         if kind == "submenu":
             item = _object(item, {"name", "title", "commands"}, location,
-                           optional=frozenset(common | {"menuId", "menuNamespace"}))
+                           optional=frozenset(common | {"menuId", "menuNamespace", "overrideTitle"}))
         elif kind == "separator":
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
@@ -379,6 +379,9 @@ def _commands(
             commands.append(Command(name, title, display=display, kind=kind))
             continue
         if kind == "submenu":
+            override_title = item.get("overrideTitle", True)
+            if type(override_title) is not bool:
+                raise ValueError(f"{location}.overrideTitle: expected true or false")
             menu_id = item.get("menuId")
             namespace = DEFAULT_MENU_NAMESPACE
             if "menuNamespace" in item:
@@ -413,7 +416,7 @@ def _commands(
                 children = _commands(item["commands"], handlers, child_path, source_dir, metadata_root,
                                      menu_definitions=menu_definitions)
             commands.append(Command(name, title, display=display, kind=kind, commands=children,
-                                    menu_id=menu_id, menu_namespace=namespace))
+                                    override_title=override_title, menu_id=menu_id, menu_namespace=namespace))
             continue
         if ("handler" in item) == ("standardAction" in item):
             raise ValueError(f"{location}: specify exactly one of handler and standardAction")
