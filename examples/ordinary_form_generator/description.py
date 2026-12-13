@@ -104,6 +104,7 @@ class Control:
     reorder_rows: bool | None = None
     picture: list | None = None
     picture_position: int = 1
+    border_color: list | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -282,6 +283,22 @@ def _coordinates(value, count: int, path: str) -> list[int]:
     if len(array) != count or any(type(n) is not int or n < 0 for n in array):
         raise ValueError(f"{path}: expected {count} nonnegative integers")
     return array
+
+
+def _border_color(value, path: str) -> list:
+    if value == "auto":
+        return [3, 4, [0]]
+    if isinstance(value, dict) and value.keys() == {"rgb"}:
+        red, green, blue = _coordinates(value["rgb"], 3, path + ".rgb")
+        if max(red, green, blue) > 255:
+            raise ValueError(f"{path}.rgb: expected three integers from 0 to 255")
+        return [3, 0, [red | (green << 8) | (blue << 16)]]
+    if isinstance(value, dict) and value.keys() == {"styleItem"}:
+        style = value["styleItem"]
+        if type(style) is not int or not -(2**31) <= style < 0:
+            raise ValueError(f"{path}.styleItem: expected a negative built-in style identifier")
+        return [3, 3, [style]]
+    raise ValueError(f"{path}: expected auto, rgb or styleItem")
 
 
 _EDGES = {"left": "x", "right": "x", "top": "y", "bottom": "y"}
@@ -726,6 +743,8 @@ def _control(
         optional.add("title")
     if kind in {"button", "image", "label"}:
         optional.add("picture")
+    if kind in {"button", "image"}:
+        optional.add("borderColor")
     if kind == "button":
         optional.add("standardAction")
     if kind == "commandPanel":
@@ -865,13 +884,15 @@ def _control(
     if kind in WIDGETS:
         title = _caption(item.get("title", ""), path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
+        border_color = _border_color(item["borderColor"], path + ".borderColor") if "borderColor" in item else None
         action = None
         if "standardAction" in item:
             if any(event == "onClick" for event, _ in events):
                 raise ValueError(f"{path}: standardAction conflicts with events.onClick")
             action = standard_action(item["standardAction"], path + ".standardAction")
         return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
-                       events=events, standard_action=action, read_only=read_only, picture=picture)
+                       events=events, standard_action=action, read_only=read_only, picture=picture,
+                       border_color=border_color)
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")

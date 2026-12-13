@@ -74,6 +74,8 @@ def option_value(value, export, path: str) -> list:
 def widget_record(control, element_id, placement, caption):
     kind = control.kind
     style = appearance(0)[0]
+    if control.border_color is not None:
+        style[6] = control.border_color
     color = [3, 4, [0]]
     border = [3, 1, [-18], 0, 0, 0]
     background = [3, 3, [-22]]
