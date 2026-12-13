@@ -101,7 +101,7 @@ def widget_record(control, element_id, placement, caption):
     elif kind == "button":
         config = [1, [style, 14, caption, 1, 1, 0, 0, 0, image, [0, 0, 0], 0, 0, 0, 0, 0, 2], [0]]
     elif kind == "fieldHtml":
-        config = [5, 0, [0], background, border, 2, 0]
+        config = [5, 0, [0], background, control.html_frame or border, 2, 0]
     elif kind == "image":
         config = [1, [style, 15, control.image_size_mode, 0, image, [0, 0, 0], 1, 1, 0, 0, [1, 0]], [0]]
     elif kind == "indicator":

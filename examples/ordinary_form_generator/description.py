@@ -56,6 +56,8 @@ from .widgets import (
     option_value,
 )
 
+_HTML_FRAME_TYPES = {"none": 0, "single": 1, "topLine": 7}
+
 
 @dataclass(frozen=True)
 class Anchor:
@@ -137,6 +139,7 @@ class Control:
     tooltip: str | dict[str, str] | None = None
     owner_filter: str = ""
     key: str | None = None
+    html_frame: list | None = None
 
     @property
     def identifier(self) -> str:
@@ -208,6 +211,21 @@ def _object(
     if unexpected:
         raise ValueError(f"{path}: unsupported keys: {', '.join(sorted(unexpected))}")
     return value
+
+
+def _html_frame(value, path: str) -> list | None:
+    frame = _object(value, {"type"}, path, optional=frozenset({"thickness"}))
+    kind = frame["type"]
+    if kind == "standard":
+        if "thickness" in frame:
+            raise ValueError(f"{path}.thickness: standard frame uses the platform thickness")
+        return None
+    if not isinstance(kind, str) or kind not in _HTML_FRAME_TYPES:
+        raise ValueError(f"{path}.type: expected standard, none, single or topLine")
+    thickness = frame.get("thickness")
+    if type(thickness) is not int or not 1 <= thickness < 2**31:
+        raise ValueError(f"{path}.thickness: expected a positive 32-bit integer")
+    return [3, 0, [0], _HTML_FRAME_TYPES[kind], thickness, 0, "48312c09-257f-4b29-b280-284dd89efc1e"]
 
 
 def _array(value, path: str) -> list:
@@ -896,6 +914,8 @@ def _control(
         optional.add("borderColor")
     if kind == "button":
         optional.add("standardAction")
+    if kind == "fieldHtml":
+        optional.add("frame")
     if kind == "commandPanel":
         optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags", "secondary"})
     if kind == "radioBtn":
@@ -1146,6 +1166,7 @@ def _control(
         title = _caption(item.get("title", ""), path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         border_color = _border_color(item["borderColor"], path + ".borderColor") if "borderColor" in item else None
+        html_frame = _html_frame(item["frame"], path + ".frame") if "frame" in item else None
         mode = item.get("imageSizeMode", "actual")
         if not isinstance(mode, str) or mode not in IMAGE_SIZE_MODES:
             raise ValueError(f"{path}.imageSizeMode: expected one of {', '.join(IMAGE_SIZE_MODES)}")
@@ -1156,7 +1177,8 @@ def _control(
             action = standard_action(item["standardAction"], path + ".standardAction")
         return Control(name, kind, rect, key=key, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
                        events=events, standard_action=action, read_only=read_only, picture=picture,
-                       border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode])
+                       border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode],
+                       html_frame=html_frame)
     if kind in {"label", "group"}:
         title = _blank_control_caption(item["title"], path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
