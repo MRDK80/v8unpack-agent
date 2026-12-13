@@ -22,6 +22,7 @@ from .bindings import Binding, BindingResolver, resolve_column_member
 from .control_font import ControlFont
 from .events import FORM_EVENT_CODES, SUPPORTED_EVENTS
 from .generated_types import MetadataExport
+from .pictures import read_picture
 from .platform_actions import standard_action
 from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
@@ -99,6 +100,8 @@ class Control:
     hierarchical_view: bool | None = None
     choice_mode: bool | None = None
     reorder_rows: bool | None = None
+    picture: list | None = None
+    picture_position: int = 1
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -305,6 +308,7 @@ _PROCEDURE = re.compile(
 
 _COMMAND_DISPLAY = {"auto": 0, "text": 1, "image": 2, "textAndImage": 3}
 _BUTTON_ALIGNMENT = {"left": 0, "center": 1, "right": 2}
+_LABEL_PICTURE_POSITIONS = {"left": 1, "top": 2, "right": 3}
 
 
 def _commands(
@@ -708,6 +712,8 @@ def _control(
         optional.update({"choiceMode", "columns", "hierarchicalView", "reorderRows", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
+    if kind == "label":
+        optional.add("picturePosition")
     if kind in {"indicator", "trackBar"}:
         optional.update({"minimum", "maximum"})
     if kind == "separator":
@@ -716,6 +722,8 @@ def _control(
         optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
         optional.add("title")
+    if kind in {"button", "image", "label"}:
+        optional.add("picture")
     if kind == "button":
         optional.add("standardAction")
     if kind == "commandPanel":
@@ -727,6 +735,10 @@ def _control(
         required.add("rect")
     item = _object(value, required, path, optional=frozenset(optional))
     name = _name(item["name"], path + ".name", names)
+    picture_position = item.get("picturePosition", "left")
+    if not isinstance(picture_position, str) or picture_position not in _LABEL_PICTURE_POSITIONS:
+        raise ValueError(f"{path}.picturePosition: expected left, top or right")
+    position_code = _LABEL_PICTURE_POSITIONS[picture_position]
     tab_order = item.get("tabOrder")
     if "tabOrder" in item and (type(tab_order) is not int or tab_order == 0 or not -(2**31) <= tab_order < 2**31):
         raise ValueError(f"{path}.tabOrder: expected a nonzero signed 32-bit integer")
@@ -734,6 +746,7 @@ def _control(
     read_only = item.get("readOnly")
     if "readOnly" in item and type(read_only) is not bool:
         raise ValueError(f"{path}.readOnly: expected true or false")
+    picture = read_picture(item["picture"], source_dir, metadata_root, path + ".picture") if "picture" in item else None
     enabled = item.get("enabled")
     if "enabled" in item and type(enabled) is not bool:
         raise ValueError(f"{path}.enabled: expected true or false")
@@ -824,6 +837,8 @@ def _control(
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,
             hierarchical_view=hierarchical_view, choice_mode=choice_mode,
             reorder_rows=reorder_rows,
+            picture=picture,
+            picture_position=position_code,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
@@ -847,12 +862,13 @@ def _control(
                 raise ValueError(f"{path}: standardAction conflicts with events.onClick")
             action = standard_action(item["standardAction"], path + ".standardAction")
         return Control(name, kind, rect, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
-                       events=events, standard_action=action, read_only=read_only)
+                       events=events, standard_action=action, read_only=read_only, picture=picture)
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")
         return Control(name, kind, rect, title=title, anchors=anchors,
-                       tab_order=tab_order, enabled=enabled, font=font)
+                       tab_order=tab_order, enabled=enabled, font=font, picture=picture,
+                       picture_position=position_code)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
         return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order,

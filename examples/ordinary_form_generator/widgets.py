@@ -79,6 +79,7 @@ def widget_record(control, element_id, placement, caption):
     background = [3, 3, [-22]]
     no_id = "00000000-0000-0000-0000-000000000000"
     extra = []
+    image = control.picture if control.picture is not None else picture()
     if kind == "chart":
         config, chart = deepcopy(_empty_objects()["chart"])
         extra.append(chart)
@@ -95,11 +96,11 @@ def widget_record(control, element_id, placement, caption):
         config = [13, 0, 24, width, height, 5, 5, 1, 1, background, border, document, 0, 1,
                   printing, 1, 1, [0], 0, 0, 0, 0, 0, 1, 0, 1, 1, 0]
     elif kind == "button":
-        config = [1, [style, 14, caption, 1, 1, 0, 0, 0, picture(), [0, 0, 0], 0, 0, 0, 0, 0, 2], [0]]
+        config = [1, [style, 14, caption, 1, 1, 0, 0, 0, image, [0, 0, 0], 0, 0, 0, 0, 0, 2], [0]]
     elif kind == "fieldHtml":
         config = [5, 0, [0], background, border, 2, 0]
     elif kind == "image":
-        config = [1, [style, 15, 0, 0, picture(), [0, 0, 0], 1, 1, 0, 0, [1, 0]], [0]]
+        config = [1, [style, 15, 0, 0, image, [0, 0, 0], 1, 1, 0, 0, [1, 0]], [0]]
     elif kind == "indicator":
         config = [0, [style, 3, control.minimum, control.maximum, 1, 1, 0, 2]]
     elif kind == "calendarBox":
