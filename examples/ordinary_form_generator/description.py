@@ -185,6 +185,7 @@ class Description:
     auto_numbering: str | None = None
     initial_focus: str | None = None
     main_object_creation: str | None = None
+    allow_docking: bool = False
 
 
 def _object(
@@ -1158,7 +1159,8 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay", "choiceMode", "autoNumbering", "initialFocus"}),
+        optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay",
+                            "choiceMode", "autoNumbering", "initialFocus", "allowDocking"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1255,8 +1257,11 @@ def load_description(
                 raise ValueError(f"{control.name}.treeLink.control: expected a named table")
             if target is control and link.selector is not None:
                 raise ValueError(f"{control.name}.treeLink.control: selector requires another named table")
+    allow_docking = document.get("allowDocking", False)
+    if type(allow_docking) is not bool:
+        raise ValueError("description.allowDocking: expected a boolean")
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
                        tab_display=_tab_display(document, "description"),
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),
                        auto_numbering=auto_numbering, initial_focus=initial_focus,
-                       main_object_creation=main_object_creation)
+                       main_object_creation=main_object_creation, allow_docking=allow_docking)

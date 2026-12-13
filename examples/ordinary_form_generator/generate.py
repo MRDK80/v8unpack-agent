@@ -78,6 +78,8 @@ def _caption_record(title: str | dict[str, str]) -> list:
 
 def _populate(form: dict, elements: dict, description: Description) -> list:
     layout = form["form"][0][0]
+    if description.allow_docking:
+        layout[6] = 2
     if description.events:
         set_form_events(layout, description.events)
     root_panel = layout[1][2]
