@@ -1278,7 +1278,7 @@ def load_description(
         target = controls.get(name.casefold())
         if target is None:
             raise ValueError("description.initialFocus: expected a declared control")
-        initial_focus = target.name
+        initial_focus = target.identifier
     for control in controls.values():
         if control.owner_filter:
             owner_name = _attribute_name(

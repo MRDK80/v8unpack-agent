@@ -116,3 +116,15 @@ def test_repeated_table_columns_require_distinct_bindings(tmp_path, shared_rows)
     for data in ("FirstRows", "SecondRows"):
         assert f"КандидатТаблицы.Значение = {data} Тогда" in bsl
     assert 'ЭлементыФормы["Grid"]' not in bsl
+
+
+def test_initial_focus_resolves_repeated_control_key(tmp_path):
+    source = _source(tmp_path)
+    document = json.loads(source.read_text(encoding="utf-8"))
+    document["initialFocus"] = "SecondField"
+    source.write_text(json.dumps(document), encoding="utf-8")
+    artifact = generate(source, tmp_path / "out")
+    repeat = artifact.parent / "repeat/Form/MainForm"
+    elements = json.loads((repeat / "Form.elem.json").read_bytes())["data"]
+    form = json.loads((repeat / "Form.json").read_bytes())["form"][0][0]
+    assert form[1][2][1][1][-10] == elements["AfterPage/Entry"]["id"]
