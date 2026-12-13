@@ -203,6 +203,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 f"{key}/", control.pages, panel_width, panel_height, panel[1], raw[-1], records,
                 tab_display=control.tab_display,
             )
+        if control.kind == "label":
+            raw[2][1][5] = int(bool(control.events) if control.hyperlink is None else control.hyperlink)
         if control.events:
             set_events(raw, control.kind, control.events)
         if control.standard_action is not None:

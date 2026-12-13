@@ -106,6 +106,7 @@ class Control:
     picture_position: int = 1
     border_color: list | None = None
     visible: bool = True
+    hyperlink: bool | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -332,7 +333,7 @@ _LABEL_PICTURE_POSITIONS = {"left": 1, "top": 2, "right": 3}
 
 
 def _commands(
-    value, handlers: set[str], path: str, *, auto_fill: bool = False,
+    value, handlers: set[str], path: str, source_dir: Path, metadata_root: MetadataExport | None, *, auto_fill: bool = False,
     menu_definitions: dict[tuple[str, int], tuple[str, tuple[Command, ...]] | None] | None = None,
 ) -> tuple[Command, ...]:
     if menu_definitions is None:
@@ -352,7 +353,8 @@ def _commands(
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
             item = _object(item, {"name", "title"}, location,
-                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle", "actionTitle", "tooltip", "key"}))
+                           optional=frozenset(common | {"handler", "standardAction", "overrideTitle",
+                                                       "tooltip", "key", "actionTitle", "picture"}))
         else:
             raise ValueError(f"{location}.kind: expected action, submenu or separator")
         name = _name(item["name"], location + ".name", None if kind == "separator" or "key" in item else seen)
@@ -394,11 +396,11 @@ def _commands(
                     children = previous[1]
                 else:
                     menu_definitions[key] = None
-                    children = _commands(item["commands"], handlers, child_path,
+                    children = _commands(item["commands"], handlers, child_path, source_dir, metadata_root,
                                          menu_definitions=menu_definitions)
                     menu_definitions[key] = declaration, children
             else:
-                children = _commands(item["commands"], handlers, child_path,
+                children = _commands(item["commands"], handlers, child_path, source_dir, metadata_root,
                                      menu_definitions=menu_definitions)
             commands.append(Command(name, title, display=display, kind=kind, commands=children,
                                     menu_id=menu_id, menu_namespace=namespace))
@@ -425,8 +427,13 @@ def _commands(
             if not isinstance(action, str):
                 raise ValueError(f"{location}.tooltip: requires a BSL handler")
             tooltip = _command_caption(item["tooltip"], location + ".tooltip")
+        picture = None
+        if "picture" in item:
+            if not isinstance(action, str):
+                raise ValueError(f"{location}.picture: requires a BSL handler")
+            picture = read_picture(item["picture"], source_dir, metadata_root, location + ".picture")
         commands.append(Command(name, title, action, display, override_title=override_title,
-                                action_title=action_title, tooltip=tooltip))
+                                action_title=action_title, tooltip=tooltip, picture=picture))
     return tuple(commands)
 
 
@@ -733,7 +740,7 @@ def _control(
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
     if kind == "label":
-        optional.add("picturePosition")
+        optional.update({"picturePosition", "hyperlink"})
     if kind in {"indicator", "trackBar"}:
         optional.update({"minimum", "maximum"})
     if kind == "separator":
@@ -775,6 +782,9 @@ def _control(
     visible = item.get("visible", True)
     if type(visible) is not bool:
         raise ValueError(f"{path}.visible: expected true or false")
+    hyperlink = item.get("hyperlink")
+    if "hyperlink" in item and type(hyperlink) is not bool:
+        raise ValueError(f"{path}.hyperlink: expected true or false")
     rect = None
     anchors: tuple[Anchor, ...] = ()
     if not cell_placement:
@@ -873,6 +883,7 @@ def _control(
             picture=picture,
             picture_position=position_code,
             visible=visible,
+            hyperlink=hyperlink,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
@@ -903,9 +914,10 @@ def _control(
     if kind in {"label", "group"}:
         caption = _caption if kind == "group" and in_sheet else _text
         title = caption(item["title"], path + ".title")
+        events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, title=title, anchors=anchors,
                        tab_order=tab_order, enabled=enabled, font=font, picture=picture,
-                       picture_position=position_code, visible=visible)
+                       picture_position=position_code, events=events, hyperlink=hyperlink, visible=visible)
     if kind == "panel":
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
         return Control(name, kind, rect, pages=pages, anchors=anchors, tab_order=tab_order,
@@ -913,7 +925,8 @@ def _control(
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
-    commands = _commands(item["commands"], handlers, path + ".commands", auto_fill=auto_fill)
+    commands = _commands(item["commands"], handlers, path + ".commands", source_dir, metadata_root,
+                         auto_fill=auto_fill)
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
     alignment = item.get("buttonAlignment", "right")
     if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
