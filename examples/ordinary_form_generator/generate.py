@@ -41,7 +41,11 @@ from .layout_records import (
 from .page_keys import page_key, recover_page_keys
 from .static_table_columns import set_static_columns
 from .table_columns import module_with_tables
-from .table_providers import column_provider
+from .table_providers import (
+    column_provider,
+    set_catalog_hierarchical_view,
+    set_reorder_rows,
+)
 from .type_patterns import MetadataRoot, wire_pattern
 from .view_mode import set_read_only
 from .widgets import WIDGETS, widget_record
@@ -123,6 +127,10 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 tables[control.name.casefold()] = element_id
                 assert binding.domain is not None
                 raw = table_record(placement, control.name, element_id, binding.domain)
+                if control.hierarchical_view is not None:
+                    set_catalog_hierarchical_view(raw, control.hierarchical_view)
+                if control.reorder_rows is not None:
+                    set_reorder_rows(raw, control.reorder_rows)
                 if control.static_columns is not None:
                     set_static_columns(raw, control.static_columns, column_provider(binding.domain), button_style)
             elif control.kind == "label":
@@ -274,12 +282,26 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
 
 
 
+def _module_with_choice_modes(description: Description, module: str) -> str:
+    settings = []
+    if description.choice_mode is not None:
+        value = "Истина" if description.choice_mode else "Ложь"
+        settings.append(f"РежимВыбора = {value};")
+    for control in walk_controls(control for page in description.pages for control in page.controls):
+        if control.choice_mode is not None:
+            value = "Истина" if control.choice_mode else "Ложь"
+            settings.append(f"ЭлементыФормы[{quoted(control.name)}].РежимВыбора = {value};")
+    if not settings:
+        return module
+    return module.rstrip("\n") + "\n\n" + "\n".join(settings) + "\n"
+
+
 def generate(
     source: Path, output: Path, metadata_root: MetadataRoot = None, *, native_controls: Mapping[int, str] | None = None,
 ) -> Path:
     """Generate an EPF and verify the ordinary form after re-extraction."""
     description = load_description(source, metadata_root, native_controls=native_controls)
-    module = module_with_tables(description)
+    module = _module_with_choice_modes(description, module_with_tables(description))
     root = write_source(output)
     folder = root / "Form" / "MainForm"
     form = _read(folder / "Form.json")

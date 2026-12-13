@@ -26,7 +26,13 @@ from .platform_actions import standard_action
 from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
 from .static_table_columns import ScreenColumn
-from .table_providers import ColumnProvider, column_provider, table_provider
+from .table_providers import (
+    ColumnProvider,
+    catalog_list,
+    column_provider,
+    supports_reorder_rows,
+    table_provider,
+)
 from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
 from .view_mode import READ_ONLY_KINDS
 from .widgets import DATA_WIDGETS, SEPARATOR_ORIENTATION, WIDGETS, option_value
@@ -90,6 +96,9 @@ class Control:
     read_only: bool | None = None
     enabled: bool | None = None
     choices: ChoiceList | None = None
+    hierarchical_view: bool | None = None
+    choice_mode: bool | None = None
+    reorder_rows: bool | None = None
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -135,6 +144,7 @@ class Description:
     service_attribute: str = _SERVICE_ATTRIBUTE
     events: tuple[tuple[str, str], ...] = ()
     tab_display: int | None = None
+    choice_mode: bool | None = None
 
 
 def _object(
@@ -154,6 +164,15 @@ def _object(
 def _array(value, path: str) -> list:
     if not isinstance(value, list):
         raise TypeError(f"{path}: expected an array")
+    return value
+
+
+def _optional_boolean(item: dict, key: str, path: str) -> bool | None:
+    if key not in item:
+        return None
+    value = item[key]
+    if type(value) is not bool:
+        raise ValueError(f"{path}.{key}: expected true or false")
     return value
 
 
@@ -686,7 +705,7 @@ def _control(
     if kind == "field":
         optional.update({"choiceButton", "editorType", "mask", "multiline", "openButton"})
     if kind == "table":
-        optional.update({"columns", "staticColumns"})
+        optional.update({"choiceMode", "columns", "hierarchicalView", "reorderRows", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
     if kind in {"indicator", "trackBar"}:
@@ -754,6 +773,13 @@ def _control(
         is_value_table = len(domain) == 1 and domain[0].kind == "valueTable"
         if kind == "table" and table_provider(domain) is None:
             raise ValueError(f"{path}.attribute: no ordinary table provider for this type")
+        hierarchical_view = _optional_boolean(item, "hierarchicalView", path)
+        choice_mode = _optional_boolean(item, "choiceMode", path)
+        if (hierarchical_view is not None or choice_mode is not None) and not catalog_list(domain):
+            raise ValueError(f"{path}: hierarchicalView and choiceMode require a CatalogList provider")
+        reorder_rows = _optional_boolean(item, "reorderRows", path)
+        if reorder_rows is not None and not supports_reorder_rows(domain):
+            raise ValueError(f"{path}.reorderRows: requires a valueList or valueTree provider")
         if "columns" in item and not is_value_table:
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
@@ -796,6 +822,8 @@ def _control(
             multiline=multiline, font=font, columns=columns, events=events,
             static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,
+            hierarchical_view=hierarchical_view, choice_mode=choice_mode,
+            reorder_rows=reorder_rows,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
@@ -856,7 +884,7 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay"}),
+        optional=frozenset({"owner", "mainAttribute", "events", "tabDisplay", "choiceMode"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -917,4 +945,5 @@ def load_description(
             if target is None or target.kind not in {"table", "fieldHtml"}:
                 raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
-                       tab_display=_tab_display(document, "description"))
+                       tab_display=_tab_display(document, "description"),
+                       choice_mode=_optional_boolean(document, "choiceMode", "description"))
