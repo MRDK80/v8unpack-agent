@@ -28,6 +28,8 @@ _PLATFORM_IDS.update({
     "cfg:ReportBuilder": REPORT_BUILDER_UUID,
     "cfg:BusinessProcessRoutePointRef": "11e5f865-1501-40c6-b4d4-022095a296a5",
 })
+_PLATFORM_IDS["v8:TypeDescription"] = "f5c65050-3bbb-11d5-b988-0050bae0a95d"
+_PLATFORM_IDS["typeDescription"] = _PLATFORM_IDS["v8:TypeDescription"]
 _KNOWN_PLATFORM_IDS = {*_PLATFORM_IDS.values(), *REPORT_BUILDER_PROVIDERS, *PLATFORM_TYPES_WITHOUT_XDTO_NAME}
 _COLLECTION_NAMES = {"valueTable": "v8:ValueTable", "valueList": "v8:ValueListType", "valueTree": "v8:ValueTree"}
 VALUE_TABLE_UUID = _PLATFORM_IDS["v8:ValueTable"]
