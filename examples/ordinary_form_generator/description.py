@@ -857,7 +857,7 @@ def _control(
         optional.update({
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "events",
-            "hierarchicalView", "reorderRows", "staticColumns", "tree", "treeLink",
+            "hierarchicalView", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -949,6 +949,8 @@ def _control(
                        if "choices" in item else None)
     if kind == "table" and ("attribute" in item) == ("provider" in item):
         raise ValueError(f"{path}: expected exactly one of attribute and provider")
+    if kind == "table" and "provider" in item and "providerType" in item:
+        raise ValueError(f"{path}.providerType: requires a bound table attribute")
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = None
         if kind == "table" and "provider" in item:
@@ -958,27 +960,33 @@ def _control(
             if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):
                 raise ValueError(f"{path}.attribute.type: specify the terminal domain")
             domain = binding.domain or ()
+        provider_domain = (
+            parse_domain(item["providerType"], metadata_root, path + ".providerType")
+            if kind == "table" and "providerType" in item else domain
+        )
         if binding is not None and binding.segments and "columns" in item:
             raise ValueError(f"{path}.columns: initialization requires a direct valueTable attribute")
         is_value_table = len(domain) == 1 and domain[0].kind == "valueTable"
-        if kind == "table" and table_provider(domain) is None:
-            raise ValueError(f"{path}.attribute: no ordinary table provider for this type")
+        if kind == "table" and table_provider(provider_domain) is None:
+            provider_source = "providerType" if "providerType" in item else "attribute"
+            raise ValueError(f"{path}.{provider_source}: no ordinary table provider for this type")
+        provider_is_value_table = len(provider_domain) == 1 and provider_domain[0].kind == "valueTable"
         hierarchical_view = _optional_boolean(item, "hierarchicalView", path)
         choice_mode = _optional_boolean(item, "choiceMode", path)
-        if (hierarchical_view is not None or choice_mode is not None) and not catalog_list(domain):
+        if (hierarchical_view is not None or choice_mode is not None) and not catalog_list(provider_domain):
             raise ValueError(f"{path}: hierarchicalView and choiceMode require a CatalogList provider")
         reorder_rows = _optional_boolean(item, "reorderRows", path)
-        if reorder_rows is not None and not supports_reorder_rows(domain):
+        if reorder_rows is not None and not supports_reorder_rows(provider_domain):
             raise ValueError(f"{path}.reorderRows: requires a valueList or valueTree provider")
         available_fields = item.get("availableFields")
         if "availableFields" in item:
             if not isinstance(available_fields, str) or available_fields not in AVAILABLE_FIELDS_SETTINGS:
                 raise ValueError(f"{path}.availableFields: expected order or select")
-            if domain != (ValueType("platform", (AVAILABLE_FIELDS_UUID,)),):
+            if provider_domain != (ValueType("platform", (AVAILABLE_FIELDS_UUID,)),):
                 raise ValueError(f"{path}.availableFields: requires the report builder's available fields")
         tree_links: tuple[CatalogTreeLink, ...] = ()
         if "treeLink" in item:
-            if table_provider_family(domain) != "CatalogList":
+            if table_provider_family(provider_domain) != "CatalogList":
                 raise ValueError(f"{path}.treeLink: requires a CatalogList provider")
             links = item["treeLink"]
             if isinstance(links, list):
@@ -990,9 +998,9 @@ def _control(
         if "tree" in item:
             if type(catalog_tree) is not bool:
                 raise ValueError(f"{path}.tree: expected true or false")
-            if table_provider_family(domain) != "CatalogList":
+            if table_provider_family(provider_domain) != "CatalogList":
                 raise ValueError(f"{path}.tree: requires a CatalogList provider")
-        if "columns" in item and not is_value_table:
+        if "columns" in item and (not is_value_table or not provider_is_value_table):
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
             raise ValueError(f"{path}.attribute: valueTable requires a table control")
@@ -1043,7 +1051,7 @@ def _control(
             else ()
         )
         static_columns = (
-            _static_columns(item["staticColumns"], domain, columns, handlers, metadata_root, path + ".staticColumns",
+            _static_columns(item["staticColumns"], provider_domain, columns, handlers, metadata_root, path + ".staticColumns",
                             source_dir)
             if "staticColumns" in item else None
         )
@@ -1052,7 +1060,7 @@ def _control(
             raise ValueError(f"{path}.changeRowComposition: expected a boolean")
         events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
-            supported = table_event_keys(domain) if kind == "table" else SUPPORTED_EVENTS[kind]
+            supported = table_event_keys(provider_domain) if kind == "table" else SUPPORTED_EVENTS[kind]
             events = _events(
                 item["events"], supported, path + ".events", handlers,
                 allow_unresolved=kind in {"table", "field"},
@@ -1062,7 +1070,7 @@ def _control(
             title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
             choice_from_list=choice_from_list, multiline=multiline, font=font, columns=columns, events=events,
-            static_columns=static_columns, table_provider_domain=domain if kind == "table" else None,
+            static_columns=static_columns, table_provider_domain=provider_domain if kind == "table" else None,
             tab_order=tab_order, enabled=enabled, read_only=read_only,
             available_fields=available_fields,
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,

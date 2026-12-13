@@ -149,6 +149,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             raw = table_record(
                 placement, control.name, element_id, domain, control.events,
                 change_row_composition=control.change_row_composition is not False,
+                pattern_domain=control.binding.domain if control.binding is not None else None,
             )
             if control.hierarchical_view is not None:
                 set_catalog_hierarchical_view(raw, control.hierarchical_view)
