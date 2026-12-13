@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -1279,7 +1280,13 @@ def load_description(
         if target is None:
             raise ValueError("description.initialFocus: expected a declared control")
         initial_focus = target.identifier
+    native_names = Counter(control.name.casefold() for control in controls.values())
     for control in controls.values():
+        if native_names[control.name.casefold()] > 1:
+            if control.owner_filter:
+                raise ValueError(f"{control.identifier}.ownerFilter: expected a unique native control name")
+            if control.choice_mode is not None:
+                raise ValueError(f"{control.identifier}.choiceMode: expected a unique native control name")
         if control.owner_filter:
             owner_name = _attribute_name(
                 control.owner_filter, attributes, f"{control.name}.ownerFilter", missing="unknown"

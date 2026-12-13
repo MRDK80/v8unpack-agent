@@ -128,3 +128,29 @@ def test_initial_focus_resolves_repeated_control_key(tmp_path):
     elements = json.loads((repeat / "Form.elem.json").read_bytes())["data"]
     form = json.loads((repeat / "Form.json").read_bytes())["form"][0][0]
     assert form[1][2][1][1][-10] == elements["AfterPage/Entry"]["id"]
+
+
+@pytest.mark.parametrize(("setting", "value"), [("choiceMode", True), ("ownerFilter", "Owner")])
+def test_named_catalog_table_settings_require_unique_native_name(tmp_path, setting, value):
+    metadata = tmp_path / "Catalogs"
+    metadata.mkdir()
+    (metadata / "Sample.xml").write_text(
+        '<MetaDataObject><Catalog><InternalInfo>'
+        '<GeneratedType name="CatalogList.Sample"><TypeId>00000000-0000-4000-8000-000000000730</TypeId>'
+        '</GeneratedType></InternalInfo><Properties><Name>Sample</Name></Properties></Catalog></MetaDataObject>',
+        encoding="utf-8",
+    )
+    source = _source(tmp_path)
+    document = json.loads(source.read_text(encoding="utf-8"))
+    for page, key in zip(document["pages"], ("FirstGrid", "SecondGrid"), strict=True):
+        page["controls"] = [{
+            "name": "Grid", "key": key, "kind": "table",
+            "provider": "CatalogList.Sample", "rect": [4, 4, 160, 80],
+        }]
+    document["pages"][0]["controls"][0][setting] = value
+    source.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=rf"FirstGrid\.{setting}: expected a unique native control name"):
+        generate(source, tmp_path / "out", tmp_path)
+
+    assert not (tmp_path / "out").exists()
