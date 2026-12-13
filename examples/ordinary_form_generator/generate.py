@@ -159,7 +159,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 raw = field_record(
                     button_style, placement, control.name, element_id, wire_pattern(domain),
                     open_button=control.open_button, choice_button=control.choice_button,
-                    mask=control.mask, multiline=control.multiline,
+                    choice_from_list=control.choice_from_list, mask=control.mask, multiline=control.multiline,
                 )
         elif control.kind == "group":
             node["type"] = "Group"

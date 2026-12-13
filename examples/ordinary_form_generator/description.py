@@ -71,6 +71,7 @@ class Control:
     editor_type: Domain | None = None
     open_button: bool | None = None
     choice_button: bool | None = None
+    choice_from_list: bool = False
     mask: str = ""
     multiline: bool = False
     font: ControlFont | None = None
@@ -734,7 +735,7 @@ def _control(
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
-        optional.update({"choiceButton", "editorType", "mask", "multiline", "openButton"})
+        optional.update({"choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton"})
     if kind == "table":
         optional.update({"availableFields", "choiceMode", "columns", "events", "hierarchicalView", "reorderRows", "staticColumns"})
     if kind == "label" or kind in DATA_WIDGETS:
@@ -854,6 +855,9 @@ def _control(
         choice_button = item.get("choiceButton")
         if "choiceButton" in item and type(choice_button) is not bool:
             raise ValueError(f"{path}.choiceButton: expected a boolean")
+        choice_from_list = item.get("choiceFromList", False)
+        if type(choice_from_list) is not bool:
+            raise ValueError(f"{path}.choiceFromList: expected true or false")
         mask = item.get("mask", "")
         if not isinstance(mask, str) or "\0" in mask:
             raise ValueError(f"{path}.mask: expected a string without NUL")
@@ -877,7 +881,7 @@ def _control(
         return Control(
             name, kind, rect, attribute=binding.root or "", binding=binding, title=title, anchors=anchors,
             editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
-            multiline=multiline, font=font, columns=columns, events=events,
+            choice_from_list=choice_from_list, multiline=multiline, font=font, columns=columns, events=events,
             static_columns=static_columns, tab_order=tab_order, enabled=enabled, read_only=read_only,
             available_fields=available_fields,
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,

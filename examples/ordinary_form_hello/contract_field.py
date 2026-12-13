@@ -99,7 +99,8 @@ def input_field_style(style):
 
 
 def field_record(
-    style, placement, name, element_id, pattern, *, open_button=None, choice_button=None, mask="", multiline=False
+    style, placement, name, element_id, pattern, *, open_button=None, choice_button=None,
+    choice_from_list=False, mask="", multiline=False,
 ):
     """Build the input-field record with the declared value pattern."""
     style = input_field_style(style)
@@ -139,7 +140,7 @@ def field_record(
         "1",
         "0",
         ["1", "0"],
-        "0",
+        str(int(choice_from_list)),
     ]
     return [
         "381ed624-9217-4e63-85db-c4c3cb87daae",
