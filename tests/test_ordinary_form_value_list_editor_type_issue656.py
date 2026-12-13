@@ -50,6 +50,20 @@ def test_standard_column_editor_pattern_is_independent_of_row_order_and_bound_do
     ]
 
 
+def test_explicit_value_list_provider_keeps_binding_and_initial_display(tmp_path):
+    source = _source(tmp_path, "string", [
+        {"providerType": "valueList", "editorType": "valueList", "initialListDisplay": 4294967295},
+    ])
+    artifact = generate(source, tmp_path / "out")
+    elements = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    table = json.loads(elements.read_bytes())["data"]["Main/Grid0"]
+    config = table["raw"][2]
+    assert table["prop"] == "Rows0"
+    assert config[1] == ['"Pattern"', ['"S"']]
+    assert config[2][1][20] == "4294967295"
+    assert config[3][1] == ["2", ['"Pattern"', ['"#"', _VALUE_LIST]], "1"]
+
+
 @pytest.mark.parametrize(("domain", "editor", "error"), [
     ("valueTree", "string", r"\.editorType: requires a valueList table provider"),
     ("valueList", "unknown", r"\.editorType: unsupported type"),
