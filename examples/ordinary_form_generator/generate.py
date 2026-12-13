@@ -139,7 +139,10 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 node["type"] = "Table"
                 tables[control.name.casefold()] = element_id
                 assert binding.domain is not None
-                raw = table_record(placement, control.name, element_id, binding.domain, control.events)
+                raw = table_record(
+                    placement, control.name, element_id, binding.domain, control.events,
+                    change_row_composition=control.change_row_composition is not False,
+                )
                 if control.hierarchical_view is not None:
                     set_catalog_hierarchical_view(raw, control.hierarchical_view)
                 if control.reorder_rows is not None:

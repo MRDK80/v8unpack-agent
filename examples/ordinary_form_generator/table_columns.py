@@ -83,7 +83,8 @@ def _screen_settings(control: Control) -> list[str]:
     lines = [f"    ТаблицаФормы = ЭлементыФормы[{quoted(control.name)}];"]
     if control.read_only is None:
         lines.append("    ТаблицаФормы.ТолькоПросмотр = Ложь;")
-    lines.append("    ТаблицаФормы.ИзменятьСоставСтрок = Истина;")
+    composition = "Ложь" if control.change_row_composition is False else "Истина"
+    lines.append(f"    ТаблицаФормы.ИзменятьСоставСтрок = {composition};")
     if control.static_columns is not None:
         handlers = {col.name.casefold(): col.on_change for col in control.columns if col.on_change}
         for screen in control.static_columns:
