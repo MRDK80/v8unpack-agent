@@ -2,13 +2,73 @@
   "version": 1,
   "title": "Receipt entry",
   "size": [
-    615,
-    280
+    660,
+    392
   ],
   "attributes": [
     {
       "name": "Rows",
       "type": "valueTable"
+    },
+    {
+      "name": "ReceiptDate",
+      "type": {
+        "kind": "date",
+        "parts": "datetime"
+      }
+    },
+    {
+      "name": "Organization",
+      "type": {
+        "kind": "reference",
+        "name": "CatalogRef.Организации"
+      }
+    },
+    {
+      "name": "Supplier",
+      "type": {
+        "kind": "reference",
+        "name": "CatalogRef.Контрагенты"
+      }
+    },
+    {
+      "name": "Agreement",
+      "type": {
+        "kind": "reference",
+        "name": "CatalogRef.ДоговорыКонтрагентов"
+      }
+    },
+    {
+      "name": "Warehouse",
+      "type": {
+        "kind": "reference",
+        "name": "CatalogRef.Склады"
+      }
+    },
+    {
+      "name": "Currency",
+      "type": {
+        "kind": "reference",
+        "name": "CatalogRef.Валюты"
+      }
+    },
+    {
+      "name": "Rate",
+      "type": {
+        "kind": "number",
+        "digits": 10,
+        "fraction": 4,
+        "sign": "nonnegative"
+      }
+    },
+    {
+      "name": "RateFactor",
+      "type": {
+        "kind": "number",
+        "digits": 10,
+        "fraction": 0,
+        "sign": "nonnegative"
+      }
     }
   ],
   "pages": [
@@ -22,7 +82,7 @@
           "rect": [
             10,
             6,
-            602,
+            648,
             38
           ],
           "commands": [
@@ -37,10 +97,197 @@
               "handler": "SaveReceipt"
             },
             {
+              "name": "Post",
+              "title": "Post saved receipt",
+              "handler": "PostReceipt"
+            },
+            {
               "name": "Native",
               "title": "Open native form",
               "handler": "OpenNative"
             }
+          ]
+        },
+        {
+          "kind": "label",
+          "name": "ReceiptDateLabel",
+          "title": "Date",
+          "rect": [
+            10,
+            48,
+            114,
+            71
+          ]
+        },
+        {
+          "kind": "field",
+          "name": "ReceiptDateField",
+          "attribute": "ReceiptDate",
+          "rect": [
+            117,
+            48,
+            315,
+            71
+          ]
+        },
+        {
+          "kind": "label",
+          "name": "OrganizationLabel",
+          "title": "Organization",
+          "rect": [
+            10,
+            77,
+            114,
+            100
+          ]
+        },
+        {
+          "kind": "field",
+          "name": "OrganizationField",
+          "attribute": "Organization",
+          "rect": [
+            117,
+            77,
+            315,
+            100
+          ]
+        },
+        {
+          "kind": "label",
+          "name": "SupplierLabel",
+          "title": "Supplier",
+          "rect": [
+            10,
+            106,
+            114,
+            129
+          ]
+        },
+        {
+          "kind": "field",
+          "name": "SupplierField",
+          "attribute": "Supplier",
+          "rect": [
+            117,
+            106,
+            315,
+            129
+          ],
+          "events": {
+            "onChange": "SupplierChanged"
+          }
+        },
+        {
+          "kind": "label",
+          "name": "AgreementLabel",
+          "title": "Agreement",
+          "rect": [
+            10,
+            135,
+            114,
+            158
+          ]
+        },
+        {
+          "kind": "field",
+          "name": "AgreementField",
+          "attribute": "Agreement",
+          "rect": [
+            117,
+            135,
+            315,
+            158
+          ],
+          "events": {
+            "onBeginChoice": "BeginAgreementChoice"
+          }
+        },
+        {
+          "kind": "label",
+          "name": "WarehouseLabel",
+          "title": "Warehouse",
+          "rect": [
+            343,
+            48,
+            447,
+            71
+          ]
+        },
+        {
+          "kind": "field",
+          "name": "WarehouseField",
+          "attribute": "Warehouse",
+          "rect": [
+            450,
+            48,
+            648,
+            71
+          ]
+        },
+        {
+          "kind": "label",
+          "name": "CurrencyLabel",
+          "title": "Currency",
+          "rect": [
+            343,
+            77,
+            447,
+            100
+          ]
+        },
+        {
+          "kind": "field",
+          "name": "CurrencyField",
+          "attribute": "Currency",
+          "rect": [
+            450,
+            77,
+            648,
+            100
+          ]
+        },
+        {
+          "kind": "label",
+          "name": "RateLabel",
+          "title": "Exchange rate",
+          "rect": [
+            343,
+            106,
+            447,
+            129
+          ]
+        },
+        {
+          "kind": "field",
+          "name": "RateField",
+          "attribute": "Rate",
+          "rect": [
+            450,
+            106,
+            648,
+            129
+          ]
+        },
+        {
+          "kind": "label",
+          "name": "RateFactorLabel",
+          "title": "Rate multiplicity",
+          "rect": [
+            343,
+            135,
+            447,
+            158
+          ]
+        },
+        {
+          "kind": "field",
+          "name": "RateFactorField",
+          "attribute": "RateFactor",
+          "rect": [
+            450,
+            135,
+            648,
+            158
           ]
         },
         {
@@ -49,9 +296,9 @@
           "attribute": "Rows",
           "rect": [
             10,
-            48,
-            602,
-            255
+            167,
+            648,
+            372
           ],
           "columns": [
             {
@@ -60,6 +307,15 @@
               "type": {
                 "kind": "reference",
                 "name": "CatalogRef.Номенклатура"
+              },
+              "onChange": "ItemChanged"
+            },
+            {
+              "name": "Unit",
+              "title": "Unit",
+              "type": {
+                "kind": "reference",
+                "name": "CatalogRef.ЕдиницыИзмерения"
               }
             },
             {

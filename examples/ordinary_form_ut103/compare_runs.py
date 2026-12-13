@@ -35,6 +35,7 @@ def compare(root: Path) -> list[tuple[str, bool]]:
     party_labels = _rows(root, generated_party, "LABELS ")
     party_reliability = _row(root, "counterparty-native.log", "LABEL Надежность|")
     generated_contact = _rows(root, generated_party, "CONTACT ")
+    event_owners = _rows(root, generated_party, "EVENT OWNER ")
     native_text = _row(root, "contact-native-text.log", "CONTACT ")
     native_reference = _row(root, "contact-native-reference.log", "CONTACT ")
     generated_receipt = "receipt-epf-record.log"
@@ -47,6 +48,35 @@ def compare(root: Path) -> list[tuple[str, bool]]:
         _row(root, "receipt-native-two.log", "ITEM "),
         _row(root, "receipt-native-three.log", "ITEM "),
     ]
+    if event_owners:
+        native_owner = _row(root, "counterparty-native.log", "EVENT OWNER ")
+        names = ("Надежность", "СтадияВзаимоотношений", "ABCКлассПокупателя", "ИсточникИнформации")
+        native_labels = [_row(root, "counterparty-native.log", f"LABEL {name}|")[0] for name in names]
+        party_title = "Головной контрагент, владелец события и показатели карточки"
+        party_matches = bool(party_labels) and all(row == native_labels for row in party_labels)
+        party_matches = party_matches and event_owners == [native_owner, native_owner]
+        contact_title = "Отказ от создания контакта сохраняет пустую типизированную ссылку"
+        expected_contact = ["Reference", *native_text[1:]]
+    else:
+        party_title = "Контрагент: головной контрагент и надпись надёжности"
+        party_matches = (
+            bool(party_labels) and all(row[0] == party_reliability[0] for row in party_labels)
+            and party_reliability == ["Высокая", "String"]
+        )
+        contact_title = "Контактное лицо: ожидаемое различие для свободного текста"
+        expected_contact = ["String", "Demo"]
+
+    terms_written = _rows(root, generated_receipt, "SAVED TERMS ")
+    units_written = _rows(root, generated_receipt, "SAVED UNIT ")
+    receipt_extra_matches = True
+    if terms_written or units_written:
+        receipt_extra_matches = (
+            bool(terms_written) and terms_written == _rows(root, generated_receipt, "NATIVE TERMS ")
+            == _rows(root, "receipt-native-written.log", "TERMS ") == _rows(root, "receipt-native-reopen.log", "TERMS ")
+            and bool(units_written) and units_written == _rows(root, generated_receipt, "NATIVE UNIT ")
+            == _rows(root, "receipt-native-written.log", "UNIT ") == _rows(root, "receipt-native-reopen.log", "UNIT ")
+        )
+
     return [
         (
             "Договор: при смене вида сразу пустая ссылка поставщика",
@@ -65,11 +95,8 @@ def compare(root: Path) -> list[tuple[str, bool]]:
             and native_price[1] == "UT591 Price2",
         ),
         (
-            "Контрагент: головной контрагент и надпись надёжности",
-            _rows(root, generated_party, "HEAD ") == [native_party, native_party]
-            and bool(party_labels)
-            and all(row[0] == party_reliability[0] for row in party_labels)
-            and party_reliability == ["Высокая", "String"],
+            party_title,
+            _rows(root, generated_party, "HEAD ") == [native_party, native_party] and party_matches,
         ),
         (
             "Контактное лицо: одинаковые имя и UUID при выборе ссылки",
@@ -77,8 +104,8 @@ def compare(root: Path) -> list[tuple[str, bool]]:
             and native_reference[1] == "UT591 Contact",
         ),
         (
-            "Контактное лицо: ожидаемое различие для свободного текста",
-            generated_contact[0] == ["String", "Demo"]
+            contact_title,
+            generated_contact[0] == expected_contact
             and native_text[1:] == ["", "00000000-0000-0000-0000-000000000000"],
         ),
         (
@@ -92,6 +119,7 @@ def compare(root: Path) -> list[tuple[str, bool]]:
             and generated_written == generated_reopen
             and native_reopen[1:] == generated_reopen[1:]
             and native_reopen[1:4] == ["1", "300", "No"]
+            and receipt_extra_matches
             and _row(root, "receipt-native-reopen.log", "ITEM ")
             == _row(root, generated_receipt, "NATIVE ITEM ")
             == native_lines[-1],

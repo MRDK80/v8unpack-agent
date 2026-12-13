@@ -15,6 +15,10 @@ CATALOGS = (
     "КонтактныеЛицаКонтрагентов",
     "ИсточникиИнформацииПриОбращенииПокупателей",
     "Номенклатура",
+    "Организации",
+    "Склады",
+    "Валюты",
+    "ЕдиницыИзмерения",
 )
 
 
@@ -58,6 +62,9 @@ def _metadata(root):
     )
     _write_metadata(
         root, "Catalogs", "Catalog", "ДоговорыКонтрагентов",
+        '<InternalInfo><GeneratedType name="CatalogRef.ДоговорыКонтрагентов">'
+        f'<TypeId>{_type_id("Catalog", "ДоговорыКонтрагентов")}</TypeId>'
+        '</GeneratedType></InternalInfo>'
         f"<ChildObjects>{child_objects}</ChildObjects>",
     )
     _write_metadata(root, "Documents", "Document", "ПоступлениеТоваровУслуг")
@@ -115,11 +122,37 @@ def test_counterparty_epf_preserves_head_labels_and_contact_types(tmp_path):
 
 
 def test_receipt_epf_preserves_table_binding_and_recalculation(tmp_path):
-    controls, _, module = _build("record_receipt", tmp_path)
+    controls, attributes, module = _build("record_receipt", tmp_path)
+    assert attributes["ReceiptDate"] == ['"Pattern"', ['"D"']]
+    for attribute, catalog in {
+        "Organization": "Организации", "Supplier": "Контрагенты", "Agreement": "ДоговорыКонтрагентов",
+        "Warehouse": "Склады", "Currency": "Валюты",
+    }.items():
+        assert attributes[attribute] == ['"Pattern"', ['"#"', _type_id("Catalog", catalog)]]
+        assert controls[f"Card/{attribute}Field"]["prop"] == attribute
     assert controls["Card/Items"]["prop"] == "Rows"
     assert 'Новый ОписаниеТипов("СправочникСсылка.Номенклатура")' in module
+    assert 'Новый ОписаниеТипов("СправочникСсылка.ЕдиницыИзмерения")' in module
+    assert 'УстановитьДействие("НачалоВыбора", Новый Действие("BeginUnitChoice"))' in module
+    assert "Документ.ВалютаДокумента = Currency;" in module
+    assert "НоваяСтрока.ЕдиницаИзмерения = СтрокаЧерновика.Unit;" in module
+    assert "НоваяСтрока.Коэффициент = СтрокаЧерновика.Unit.Коэффициент;" in module
     assert "КвалификаторыЧисла(15, 3, ДопустимыйЗнак.Неотрицательный)" in module
     for column in ("Quantity", "Price"):
         assert f'Колонки.{column}.ЭлементУправления.УстановитьДействие("ПриИзменении",' in module
     assert "Колонки.Amount.ТолькоПросмотр = Истина;" in module
     assert "РежимЗаписиДокумента.Запись" in module
+
+
+def test_receipt_post_command_can_be_invoked_from_the_epf(tmp_path):
+    controls, _, module = _build("record_receipt", tmp_path)
+    panel_commands = controls["Card/Actions"]["raw"][2][1][7]
+    action_count = int(panel_commands[4])
+    handlers = {action[4][1] for action in panel_commands[5:5 + action_count]}
+    assert {'"SaveReceipt"', '"PostReceipt"'} <= handlers
+    load_receipt = module.split("Процедура LoadSavedReceipt(Ссылка) Экспорт", 1)[1]
+    load_receipt = load_receipt.split("КонецПроцедуры", 1)[0]
+    assert "ReceiptDate = Документ.Дата;" in load_receipt
+    assert "Organization = Документ.Организация;" in load_receipt
+    assert "Запись.Unit = Товар.ЕдиницаИзмерения;" in load_receipt
+    assert "Документ.Записать(РежимЗаписиДокумента.Проведение, РежимПроведенияДокумента.Неоперативный)" in module
