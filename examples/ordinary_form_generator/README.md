@@ -934,6 +934,14 @@ BSL. Генератор заменит маркер процедурой `Initia
   заданном `valueType`. `editorType: []` задаёт поле ввода с пустым
   доменом. Для служебной колонки списка метаданных можно указать
   `systemColumn: true`, например для колонки «Картинка».
+- В `staticColumns[].valueType` и `staticColumns[].editorType` строка
+  `"null"` задаёт тип `Null`, а `[]` — пустое описание типов. Доступны
+  `typeDescription`, `entext:ReportBuilderDimensionType`, `sortDirection`,
+  `accumulationMovementType`, `horizontalAlign`, `accountingMovementType`
+  и `accountType`. Также принимаются UUID подтверждённых типов, включая
+  наборы ссылок на точки маршрута и планы видов характеристик. Известные
+  имена и UUID для этих полей перечислены в [словаре генератора](type_patterns.py).
+  Неизвестный UUID выдаёт ошибку с путём до соответствующего поля (#699).
 - `editorKind` задаёт класс вложенного редактора. Значения `field`,
   `checkBox` и `selectField` соответствуют полю ввода, флажку и полю
   выбора. По умолчанию используется `field`. Для флажка и поля выбора

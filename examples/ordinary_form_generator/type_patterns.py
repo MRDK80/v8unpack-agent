@@ -14,7 +14,7 @@ from v8unpack_agent.platform_reference_types import (
 from .generated_types import MetadataExport
 from .report_builder import REPORT_BUILDER_PROVIDERS, REPORT_BUILDER_UUID
 
-_TYPES = {"string": "S", "number": "N", "date": "D", "boolean": "B", "reference": "#"}
+_TYPES = {"string": "S", "number": "N", "date": "D", "boolean": "B", "null": "L", "reference": "#"}
 _LENGTH = {"fixed": 0, "variable": 1}
 _SIGN = {"any": 0, "nonnegative": 1}
 _DATE = {"datetime": (), "date": ('"D"',), "time": ('"T"',)}
@@ -31,6 +31,23 @@ _PLATFORM_IDS.update({
 _KNOWN_PLATFORM_IDS = {*_PLATFORM_IDS.values(), *REPORT_BUILDER_PROVIDERS, *PLATFORM_TYPES_WITHOUT_XDTO_NAME}
 _COLLECTION_NAMES = {"valueTable": "v8:ValueTable", "valueList": "v8:ValueListType", "valueTree": "v8:ValueTree"}
 VALUE_TABLE_UUID = _PLATFORM_IDS["v8:ValueTable"]
+_SCREEN_COLUMN_TYPES = {
+    "typeDescription": "f5c65050-3bbb-11d5-b988-0050bae0a95d",
+    "entext:ReportBuilderDimensionType": "90d4887a-f541-490b-b51b-c8a00bb332de",
+    "accumulationMovementType": "5a49abd5-936d-4f46-8499-9cb204efe378",
+    "horizontalAlign": "43f9c095-40e8-441a-8fad-20a45798c71b",
+    "accountingMovementType": "741ae838-6e42-4ac0-b6a4-17e5604b0669",
+    "accountType": "872f7198-7083-4e3e-b57e-a2a9802c769e",
+}
+_SCREEN_COLUMN_TYPE_IDS = frozenset({
+    *_SCREEN_COLUMN_TYPES.values(),
+    "11e5f865-1501-40c6-b4d4-022095a296a5",  # All business process route-point reference types.
+    "99892482-ed55-4fb5-a7f7-20888820a758",  # All characteristic type plan references.
+    "4652c4ec-1d1d-4af4-b835-e33fcb43af8c",  # Отбор
+    "287c6d39-f32c-4cc3-b973-8a57caadc645",  # Область оформления
+    "2f82c87b-0ca7-456d-b853-51bed6f08f90",  # Настройка оформления
+    "aad92bb0-9ded-4842-994d-df04e4a3daa9",  # Поле построителя отчета
+})
 
 
 
@@ -74,8 +91,15 @@ def _platform(uid: str) -> ValueType:
     return ValueType("platform", (uid,))
 
 
-def _primitive(value, root: MetadataRoot, path: str, *, bound_metadata_column: bool) -> ValueType:
+def _primitive(
+    value, root: MetadataRoot, path: str, *, screen_column: bool, bound_metadata_column: bool,
+) -> ValueType:
     if isinstance(value, str):
+        if screen_column:
+            if value == "null":
+                return ValueType("null")
+            if value in _SCREEN_COLUMN_TYPES:
+                return _platform(_SCREEN_COLUMN_TYPES[value])
         if value in _PLATFORM_IDS:
             return _platform(_PLATFORM_IDS[value])
         if value in ("string", "number", "date", "boolean") or value in _COLLECTION_NAMES:
@@ -93,8 +117,10 @@ def _primitive(value, root: MetadataRoot, path: str, *, bound_metadata_column: b
             raise ValueError(f"{path}.historicalTypeId: expected a UUID")
         if value.keys() == {"typeId"}:
             uid = value["typeId"]
-            if isinstance(uid, str) and uid.lower() in _KNOWN_PLATFORM_IDS:
-                return _platform(uid.lower())
+            if isinstance(uid, str):
+                normalized = uid.lower()
+                if normalized in _KNOWN_PLATFORM_IDS or (screen_column and normalized in _SCREEN_COLUMN_TYPE_IDS):
+                    return _platform(normalized)
             raise ValueError(f"{path}.typeId: unknown platform type UUID {uid!r}")
         kind = value.get("kind")
         if kind == "string" and value.keys() == {"kind", "length", "mode"}:
@@ -119,9 +145,14 @@ def _primitive(value, root: MetadataRoot, path: str, *, bound_metadata_column: b
     raise ValueError(f"{path}: unsupported type or qualifiers {value!r}")
 
 
-def parse_domain(value, root: MetadataRoot, path: str, *, bound_metadata_column: bool = False) -> Domain:
+def parse_domain(
+    value, root: MetadataRoot, path: str, *, screen_column: bool = False, bound_metadata_column: bool = False,
+) -> Domain:
     variants = value if isinstance(value, list) else [value]
-    types = tuple(_primitive(item, root, path, bound_metadata_column=bound_metadata_column) for item in variants)
+    types = tuple(
+        _primitive(item, root, path, screen_column=screen_column, bound_metadata_column=bound_metadata_column)
+        for item in variants
+    )
     identities = {(item.kind, item.qualifiers if item.reference or item.kind == "platform" else ()) for item in types}
     if len(identities) != len(types):
         raise ValueError(f"{path}: repeated type alternative")

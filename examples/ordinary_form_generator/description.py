@@ -698,7 +698,8 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         value_type = inferred
         if "valueType" in item:
             value_type = parse_domain(
-                item["valueType"], root, loc + ".valueType", bound_metadata_column=bound_metadata_column,
+                item["valueType"], root, loc + ".valueType",
+                screen_column=True, bound_metadata_column=bound_metadata_column,
             )
         editor_kind = item.get("editorKind", "field")
         if editor_kind not in ("field", "checkBox", "selectField"):
@@ -716,7 +717,10 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         elif "editorType" in item:
             setting = item["editorType"]
             editor_type = (
-                parse_domain(setting, root, loc + ".editorType", bound_metadata_column=bound_metadata_column)
+                parse_domain(
+                    setting, root, loc + ".editorType",
+                    screen_column=True, bound_metadata_column=bound_metadata_column,
+                )
                 if setting is not None else None
             )
         elif editor_type is None and not flags["systemColumn"]:

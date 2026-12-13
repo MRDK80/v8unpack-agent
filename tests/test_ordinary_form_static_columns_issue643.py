@@ -106,6 +106,44 @@ def test_check_mark_style_rejects_non_native_codes(tmp_path, invalid):
         generate(source, tmp_path / "out")
 
 
+def test_native_column_patterns_keep_header_and_input_editor_types_separate(tmp_path):
+    type_description = "f5c65050-3bbb-11d5-b988-0050bae0a95d"
+    sort_direction = "8acd280e-c29c-4543-8be7-7f78cad52c06"
+    dimension_type = "90d4887a-f541-490b-b51b-c8a00bb332de"
+    description = _source(tmp_path, [
+        _column(name="Domain", data="Value", valueType=["null", {"typeId": type_description.upper()}],
+                editorType="typeDescription"),
+        _column(name="Order", data="Order", valueType="sortDirection",
+                editorType={"typeId": dimension_type}),
+        _column(name="Empty", data="Empty", valueType=[], editorType=[]),
+    ])
+
+    records, module = _recovered(generate(description, tmp_path / "out"))
+    domain, order, empty = (record[1][1][1] for record in records[1:])
+    assert domain[35] == ['"Pattern"', ['"L"'], ['"#"', type_description]]
+    assert order[35] == ['"Pattern"', ['"#"', sort_direction]]
+    assert empty[35] == ['"Pattern"']
+    for header, editor_pattern in ((domain, ['"#"', type_description]), (order, ['"#"', dimension_type])):
+        compressed = b64decode(header[39][0][0].removeprefix("#base64:"))
+        framed = zlib.decompress(compressed[18:], -15)
+        config, = JsonContainerDecoder().decode_file(StringIO(framed[8:].decode("utf-8-sig")))
+        assert config[1] == ['"Pattern"', editor_pattern]
+    assert module == MODULE
+
+
+@pytest.mark.parametrize(("options", "error"), [
+    ({"valueType": ["typeDescription", {"typeId": "f5c65050-3bbb-11d5-b988-0050bae0a95d"}]},
+     "repeated type alternative"),
+    ({"editorType": {"typeId": "00000000-0000-0000-0000-000000000001"}}, "unknown platform type UUID"),
+    ({"valueType": {"nativeTypeCode": "L", "qualifiers": []}}, "unsupported type or qualifiers"),
+])
+def test_native_column_pattern_keeps_type_validation(tmp_path, options, error):
+    description = _source(tmp_path, [_column(**options)])
+    with pytest.raises(ValueError, match=error):
+        generate(description, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
 def test_typed_data_initializer_keeps_native_columns_and_does_not_replace_rows(tmp_path):
     module = """// @DeclaredTables
 
