@@ -37,6 +37,7 @@ from .table_providers import (
     DIALOG_EDIT_COMMAND_SLOTS,
     EDIT_MODE_SLOTS,
     EDIT_MODES,
+    CatalogTreeLink,
     ColumnProvider,
     catalog_list,
     column_provider,
@@ -107,6 +108,7 @@ class Control:
     action_source: int | str = 0
     tab_order: int | None = None
     tab_display: int | None = None
+    catalog_tree: bool | None = None
     read_only: bool | None = None
     enabled: bool | None = None
     choices: ChoiceList | None = None
@@ -120,6 +122,7 @@ class Control:
     hyperlink: bool | None = None
     edit_mode: int | None = None
     dialog_edit_command: bool | None = None
+    tree_links: tuple[CatalogTreeLink, ...] = ()
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -286,6 +289,30 @@ def _name(value, path: str, seen: set[str] | None = None) -> str:
             raise ValueError(f"{path}: duplicate name {value!r}")
         seen.add(key)
     return value
+
+
+def _catalog_tree_link(value, path: str) -> CatalogTreeLink:
+    item = _object(value, set(), path, optional=frozenset({"control", "selector", "path"}))
+    control = _name(item["control"], path + ".control") if "control" in item else None
+    if ("selector" in item) == ("path" in item):
+        raise ValueError(f"{path}: specify exactly one of selector and path")
+    if "selector" in item:
+        if control is None:
+            raise ValueError(f"{path}: missing keys: control")
+        selector = item["selector"]
+        if type(selector) is not int or selector not in (34, 35):
+            raise ValueError(f"{path}.selector: expected 34 or 35")
+        return CatalogTreeLink(control, selector=selector)
+    segments = _array(item["path"], path + ".path")
+    if not segments:
+        raise ValueError(f"{path}.path: expected a nonempty selection path")
+    parts = []
+    for index, entry in enumerate(segments):
+        segment = _array(entry, f"{path}.path[{index}]")
+        if not segment or any(type(part) is not int or not -(2**31) <= part < 2**31 for part in segment):
+            raise ValueError(f"{path}.path[{index}]: expected a nonempty array of signed 32-bit integers")
+        parts.append(tuple(segment))
+    return CatalogTreeLink(control, path=tuple(parts))
 
 
 def _attribute_name(value, names: Collection[str], path: str, *, missing: str) -> str:
@@ -586,7 +613,7 @@ def _columns(value, handlers: set[str], path: str, root: MetadataRoot) -> tuple[
 
 
 _VALUE_LIST_SELECTORS = {"значение": 0, "представление": 1, "пометка": 2, "картинка": 3}
-_SCREEN_FLAGS = {"readOnly": False, "visible": True, "enabled": True, "systemColumn": False}
+_SCREEN_FLAGS = {"readOnly": False, "visible": True, "enabled": True, "systemColumn": False, "showHierarchy": False}
 _SCREEN_SELECTOR_KEYS = ("data", "checkData", "pictureData")
 
 
@@ -681,6 +708,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             name, title, width, pixels, selectors, value_type, editor_type,
             flags["readOnly"], flags["visible"], flags["enabled"], flags["systemColumn"],
             editor_kind=editor_kind, editor_choices=editor_choices, editor_events=editor_events,
+            show_hierarchy=flags["showHierarchy"],
         ))
     return tuple(result)
 
@@ -767,7 +795,7 @@ def _control(
     if kind == "table":
         optional.update({
             "availableFields", "choiceMode", "columns", "dialogEditCommand", "editMode", "events",
-            "hierarchicalView", "reorderRows", "staticColumns",
+            "hierarchicalView", "reorderRows", "staticColumns", "tree", "treeLink",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -877,6 +905,22 @@ def _control(
                 raise ValueError(f"{path}.availableFields: expected order or select")
             if domain != (ValueType("platform", (AVAILABLE_FIELDS_UUID,)),):
                 raise ValueError(f"{path}.availableFields: requires the report builder's available fields")
+        tree_links: tuple[CatalogTreeLink, ...] = ()
+        if "treeLink" in item:
+            if table_provider_family(domain) != "CatalogList":
+                raise ValueError(f"{path}.treeLink: requires a CatalogList provider")
+            links = item["treeLink"]
+            if isinstance(links, list):
+                tree_links = tuple(_catalog_tree_link(link, f"{path}.treeLink[{index}]")
+                                   for index, link in enumerate(links))
+            else:
+                tree_links = (_catalog_tree_link(links, path + ".treeLink"),)
+        catalog_tree = item.get("tree")
+        if "tree" in item:
+            if type(catalog_tree) is not bool:
+                raise ValueError(f"{path}.tree: expected true or false")
+            if table_provider_family(domain) != "CatalogList":
+                raise ValueError(f"{path}.tree: requires a CatalogList provider")
         if "columns" in item and not is_value_table:
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
@@ -948,6 +992,8 @@ def _control(
             visible=visible,
             hyperlink=hyperlink,
             edit_mode=edit_mode, dialog_edit_command=dialog_edit_command,
+            tree_links=tree_links,
+            catalog_tree=catalog_tree,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
@@ -1092,6 +1138,14 @@ def load_description(
             target = controls.get(action_source.casefold())
             if target is None or target.kind not in {"table", "fieldHtml"}:
                 raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
+        for link in control.tree_links:
+            if link.control is None:
+                continue
+            target = controls.get(link.control.casefold())
+            if target is None or target.kind != "table":
+                raise ValueError(f"{control.name}.treeLink.control: expected a named table")
+            if target is control and link.selector is not None:
+                raise ValueError(f"{control.name}.treeLink.control: selector requires another named table")
     return Description(title, width, height, attributes, pages, module, main_attribute, service_attribute, events,
                        tab_display=_tab_display(document, "description"),
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),

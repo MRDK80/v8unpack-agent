@@ -43,6 +43,7 @@ class ScreenColumn:
     editor_kind: str = "field"
     editor_choices: ChoiceList | None = None
     editor_events: tuple[tuple[str, str], ...] = ()
+    show_hierarchy: bool = False
 
 
 def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
@@ -71,7 +72,8 @@ def _column_header(column: ScreenColumn, position: int, style: list) -> list:
     color = [3, 4, [0]]
     font = [6, 3, 0, 1]
     picture = [3, 0, [0], '""', -1, -1, 1, 0]
-    flags = 0xC01800 | (int(column.visible) << 10) | (int(column.enabled) << 9) | (int(column.read_only) << 1)
+    flags = (0xC01800 | (int(column.visible) << 10) | (int(column.enabled) << 9)
+             | (int(column.read_only) << 1) | int(column.show_hierarchy))
     pattern = wire_pattern(column.value_type)
     header = [
         16, localized(column.title) if column.title else [1, 0], [1, 0], [1, 0],
