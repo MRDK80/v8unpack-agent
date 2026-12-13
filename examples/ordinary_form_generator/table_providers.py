@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .report_builder import REPORT_BUILDER_PROVIDERS
-from .type_patterns import Domain
+from .type_patterns import Domain, wire_pattern
 
 _DOCUMENT_LIST = ["8d9c2111-ed81-11d5-b9b6-0050bae0a95d", [2, [0], [3, 1, [0, 1]]]]
 EDIT_MODES = {"list": 0, "dialog": 1}
@@ -59,6 +59,11 @@ def table_provider(domain: Domain) -> list | None:
     if family.endswith("TabularSection"):
         return ["51d1e122-c0f3-496f-901e-806df8206ba9", [2, 1, [0, 1]]]
     return _PROVIDERS.get(family)
+
+
+def set_value_list_editor_type(raw: list, domain: Domain) -> None:
+    """Set the editor pattern of the value list's standard Value column."""
+    raw[2][3][1][1] = wire_pattern(domain)
 
 
 def catalog_list(domain: Domain) -> bool:

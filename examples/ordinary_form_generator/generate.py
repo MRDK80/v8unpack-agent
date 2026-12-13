@@ -60,6 +60,7 @@ from .table_providers import (
     set_dialog_edit_command,
     set_list_edit_mode,
     set_reorder_rows,
+    set_value_list_editor_type,
     table_provider_family,
 )
 from .type_patterns import MetadataRoot, wire_pattern
@@ -155,6 +156,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 change_row_composition=control.change_row_composition is not False,
                 pattern_domain=control.binding.domain if control.binding is not None else None,
             )
+            if control.editor_type is not None:
+                set_value_list_editor_type(raw, control.editor_type)
             if control.hierarchical_view is not None:
                 set_catalog_hierarchical_view(raw, control.hierarchical_view)
             if control.reorder_rows is not None:

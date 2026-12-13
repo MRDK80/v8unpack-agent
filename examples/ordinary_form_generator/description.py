@@ -858,7 +858,7 @@ def _control(
     if kind == "table":
         optional.update({
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
-            "dialogEditCommand", "editMode", "events",
+            "dialogEditCommand", "editMode", "editorType", "events",
             "hierarchicalView", "ownerFilter", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
         })
     if kind == "label" or kind in DATA_WIDGETS:
@@ -1027,6 +1027,8 @@ def _control(
                 raise ValueError(f"{path}.dialogEditCommand: requires an InformationRegisterList or CatalogList provider")
         editor_type: Domain | None = None
         if "editorType" in item:
+            if kind == "table" and column_provider(provider_domain) != "valueList":
+                raise ValueError(f"{path}.editorType: requires a valueList table provider")
             editor_type = parse_domain(item["editorType"], metadata_root, path + ".editorType")
             if editor_type and editor_type[0].kind == "valueTable":
                 raise ValueError(f"{path}.editorType: expected a scalar type")
