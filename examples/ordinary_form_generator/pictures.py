@@ -6,7 +6,7 @@ from uuid import UUID
 
 from .generated_types import MetadataExport
 
-_FORMATS = (b"\x89PNG\r\n\x1a\n", b"BM", b"GIF87a", b"GIF89a", b"\xff\xd8\xff")
+_FORMATS = (b"\x89PNG\r\n\x1a\n", b"BM", b"GIF87a", b"GIF89a", b"\xff\xd8\xff", b"\x00\x00\x01\x00")
 _REFERENCE_KEYS = {"commonPicture", "pictureId", "standardId"}
 
 
@@ -59,6 +59,6 @@ def read_picture(value, directory: Path, export: MetadataExport | None, path: st
     except OSError as error:
         raise ValueError(f"{path}.file: cannot read picture {name!r}") from error
     if not payload.startswith(_FORMATS):
-        raise ValueError(f"{path}.file: expected a BMP, GIF, JPEG or PNG picture")
+        raise ValueError(f"{path}.file: expected a BMP, GIF, ICO, JPEG or PNG picture")
     data = "#base64:" + b64encode(payload).decode("ascii")
     return [4, 3, ref, '""', *pixel, transparent, [[data]], 0, '""']

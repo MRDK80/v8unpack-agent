@@ -74,7 +74,7 @@ def test_images_can_be_embedded_and_linked_independently(tmp_path):
 @pytest.mark.parametrize(("picture", "error"), [
     ({}, r"expected a picture file or reference"),
     ({"file": "../escape.png"}, r"expected a filename alongside the description"),
-    ({"file": "bad.png"}, r"expected a BMP, GIF, JPEG or PNG picture"),
+    ({"file": "bad.png"}, r"expected a BMP, GIF, ICO, JPEG or PNG picture"),
     ({"standardId": True}, r"expected a negative built-in picture ID"),
     ({"file": "bad.png", "transparentPixel": [0, -2]}, r"expected two coordinates"),
     ({"pictureId": "invalid"}, r"expected a picture UUID"),

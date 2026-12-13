@@ -1,6 +1,8 @@
 """Standard ordinary actions survive packing alongside BSL and automatic commands."""
 
 import json
+from base64 import b64decode
+from struct import pack
 
 import pytest
 
@@ -128,6 +130,28 @@ def test_bsl_command_picture_and_tooltip_survive_inside_submenu(tmp_path):
     assert built_in[5] == "1"
     assert built_in[6][:3] == ["4", "1", ["-9"]]
     assert linked[-1] == built_in[-1] == "0"
+
+
+def test_nested_bsl_command_preserves_embedded_ico(tmp_path):
+    png = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+    )
+    header = pack("<HHH", 0, 1, 1)
+    directory = pack("<BBBBHHII", 1, 1, 0, 0, 1, 32, len(png), 22)
+    ico = header + directory + png
+    (tmp_path / "asset.ico").write_bytes(ico)
+    source = _write_source(tmp_path, [_panel("Menu", 4, commands=[
+        {"kind": "submenu", "name": "More", "title": "More", "commands": [
+            {"name": "Run", "title": "Run", "handler": "Handle", "picture": {"file": "asset.ico"}},
+        ]},
+    ])])
+    artifact = generate(source, tmp_path / "out")
+    repeat = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    records = json.loads(repeat.read_bytes())["data"]["Main/Menu"]["raw"][2][1][7]
+    action = records[6]
+    assert action[4][1] == '"Handle"'
+    assert action[5] == "1"
+    assert b64decode(action[6][7][0][0].removeprefix("#base64:")) == ico
 
 
 @pytest.mark.parametrize(("control", "error"), [
