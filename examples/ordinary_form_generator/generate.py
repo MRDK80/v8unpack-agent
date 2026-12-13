@@ -56,7 +56,7 @@ def _read(path: Path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def _caption_record(title: str) -> list:
+def _caption_record(title: str | dict[str, str]) -> list:
     return localized(title) if title else [1, 0]
 
 

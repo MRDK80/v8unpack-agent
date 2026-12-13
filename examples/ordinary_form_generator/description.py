@@ -133,7 +133,7 @@ class SheetControl:
 @dataclass(frozen=True)
 class Page:
     name: str
-    title: str
+    title: str | dict[str, str]
     controls: tuple[Control, ...]
 
 
@@ -484,7 +484,7 @@ def _pages(
         location = f"{path}[{index}]"
         page = _object(page, {"name", "title", "controls"}, location)
         name = "" if page["name"] == "" else _name(page["name"], location + ".name", seen)
-        title = _caption(page["title"], location + ".title")
+        title = _command_caption(page["title"], location + ".title")
         controls = tuple(
             _control(
                 item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root, source_dir,
