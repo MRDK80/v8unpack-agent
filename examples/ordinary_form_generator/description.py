@@ -334,7 +334,7 @@ _CONTROL_KEYS = {
     "group": {"title"},
     "table": {"attribute"},
     "checkBox": {"attribute", "title"},
-    "selectField": {"attribute"},
+    "selectField": set(),
     "panel": {"pages"},
     "commandPanel": {"commands"},
 }
@@ -760,6 +760,8 @@ def _control(
         optional.update({"document", "controls"})
     if kind == "field":
         optional.update({"choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton"})
+    if kind == "selectField":
+        optional.update({"attribute", "openButton"})
     if kind == "table":
         optional.update({
             "availableFields", "choiceMode", "columns", "dialogEditCommand", "editMode", "events",
@@ -841,6 +843,15 @@ def _control(
                        anchors=anchors, tab_order=tab_order, enabled=enabled, binding=binding,
                        option=option_value(item.get("value"), metadata_root, path + ".value"),
                        group_start=group_start, events=radio_events, visible=visible)
+    if kind == "selectField" and "attribute" not in item:
+        open_button = item.get("openButton")
+        if "openButton" in item and type(open_button) is not bool:
+            raise ValueError(f"{path}.openButton: expected a boolean")
+        select_events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
+        return Control(name, kind, rect, anchors=anchors, tab_order=tab_order, enabled=enabled,
+                       read_only=read_only, events=select_events, open_button=open_button, visible=visible,
+                       choices=_select_choices(item["choices"], metadata_root, path + ".choices")
+                       if "choices" in item else None)
     if kind in _BOUND_KINDS or "attribute" in item:
         binding = resolver.resolve(item["attribute"], path + ".attribute")
         if binding.domain is None and kind not in {"label", "selectField"} and not (kind == "field" and "editorType" in item):

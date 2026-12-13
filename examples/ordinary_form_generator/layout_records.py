@@ -104,10 +104,13 @@ def check_box_record(style, placement, name, element_id, title):
     ]
 
 
-def select_field_record(style, placement, name, element_id, choices: ChoiceList | None = None):
+def select_field_record(style, placement, name, element_id, choices: ChoiceList | None = None,
+                        *, open_button: bool | None = None):
     """Build the selection control independently of the bound value pattern."""
     presentation = input_field_style(style)
     presentation[6], presentation[14], presentation[24] = 1, 255, 1
+    if open_button is not None:
+        presentation[10] = int(open_button)
     if choices is not None:
         # The marker introduces an optional record before the remaining appearance fields.
         presentation[25] = 1

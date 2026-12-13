@@ -125,6 +125,10 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                         encoder.Panel.encode(encoder, "", child_node, child_data)
                     children.append(child_data["raw"])
                 raw[-1] = [len(children), *children]
+        elif control.kind == "selectField":
+            node["type"] = "SelectField"
+            raw = select_field_record(button_style, placement, control.name, element_id,
+                                      control.choices, open_button=control.open_button)
         elif control.binding is not None:
             binding = control.binding
             if control.kind == "table":
@@ -156,9 +160,6 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 raw = check_box_record(
                     button_style, placement, control.name, element_id, control.title
                 )
-            elif control.kind == "selectField":
-                node["type"] = "SelectField"
-                raw = select_field_record(button_style, placement, control.name, element_id, control.choices)
             else:
                 node["type"] = "Field"
                 domain = control.editor_type
