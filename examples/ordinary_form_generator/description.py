@@ -113,6 +113,7 @@ class Control:
     sheet_controls: tuple["SheetControl", ...] = ()
     standard_action: list | None = None
     auto_fill: bool = False
+    leading_commands: int = 0
     button_alignment: int = 2
     button_frame_flags: int = 7
     secondary: bool = False
@@ -463,7 +464,7 @@ def _commands(
         common = {"kind", "display"}
         if kind == "submenu":
             item = _object(item, {"name", "title", "commands"}, location,
-                           optional=frozenset(common | {"menuId", "menuNamespace", "overrideTitle"}))
+                           optional=frozenset(common | {"menuId", "menuNamespace", "overrideTitle", "autoMenu"}))
         elif kind == "separator":
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
@@ -484,6 +485,14 @@ def _commands(
             commands.append(Command(name, title, display=display, kind=kind))
             continue
         if kind == "submenu":
+            auto_menu = item.get("autoMenu")
+            if "autoMenu" in item:
+                if not auto_fill:
+                    raise ValueError(f"{location}.autoMenu: requires an automatically filled command panel")
+                if auto_menu != "actions":
+                    raise ValueError(f"{location}.autoMenu: expected actions")
+                if "menuId" in item or "menuNamespace" in item:
+                    raise ValueError(f"{location}.autoMenu: cannot specify a separate menu ID")
             override_title = item.get("overrideTitle", True)
             if type(override_title) is not bool:
                 raise ValueError(f"{location}.overrideTitle: expected true or false")
@@ -521,7 +530,8 @@ def _commands(
                 children = _commands(item["commands"], handlers, child_path, source_dir, metadata_root,
                                      menu_definitions=menu_definitions)
             commands.append(Command(name, title, display=display, kind=kind, commands=children,
-                                    override_title=override_title, menu_id=menu_id, menu_namespace=namespace))
+                                    override_title=override_title, menu_id=menu_id, menu_namespace=namespace,
+                                    auto_menu=auto_menu))
             continue
         if ("handler" in item) == ("standardAction" in item):
             raise ValueError(f"{location}: specify exactly one of handler and standardAction")
@@ -917,7 +927,8 @@ def _control(
     if kind == "fieldHtml":
         optional.add("frame")
     if kind == "commandPanel":
-        optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags", "secondary"})
+        optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags", "secondary",
+                         "leadingCommands"})
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
     required = {"kind", "name"} | _CONTROL_KEYS[kind]
@@ -1196,6 +1207,13 @@ def _control(
         raise ValueError(f"{path}.autoFill: expected a boolean")
     commands = _commands(item["commands"], handlers, path + ".commands", source_dir, metadata_root,
                          auto_fill=auto_fill)
+    if sum(command.auto_menu is not None for command in commands) > 1:
+        raise ValueError(f"{path}.commands: the automatic actions menu can only be extended once")
+    leading_commands = item.get("leadingCommands", 0)
+    if type(leading_commands) is not int or not 0 <= leading_commands <= len(commands):
+        raise ValueError(f"{path}.leadingCommands: expected an integer from 0 to the number of commands")
+    if leading_commands and not auto_fill:
+        raise ValueError(f"{path}.leadingCommands: requires an automatically filled command panel")
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
     alignment = item.get("buttonAlignment", "right")
     if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
@@ -1207,7 +1225,8 @@ def _control(
     if type(secondary) is not bool:
         raise ValueError(f"{path}.secondary: expected true or false")
     return Control(name, kind, rect, key=key, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
-                   auto_fill=auto_fill, action_source=source, button_alignment=_BUTTON_ALIGNMENT[alignment],
+                   auto_fill=auto_fill, leading_commands=leading_commands, action_source=source,
+                   button_alignment=_BUTTON_ALIGNMENT[alignment],
                    button_frame_flags=frame_flags, secondary=secondary, visible=visible)
 
 

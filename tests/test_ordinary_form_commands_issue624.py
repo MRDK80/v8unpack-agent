@@ -77,6 +77,52 @@ def test_standard_commands_and_auto_fill_survive_reextraction(tmp_path):
     assert standalone[2][2] == ["1", ["0", STANDARD_GUID, payload]]
 
 
+def test_auto_filled_menu_keeps_leading_commands_and_links_the_actions_group(tmp_path):
+    source = _write_source(tmp_path, [
+        _panel("Leading", 4, autoFill=True, leadingCommands=2, commands=[
+            {"name": "Select", "title": "", "standardAction": CLOSE, "overrideTitle": False},
+            {"kind": "separator", "name": "Divider"},
+        ]),
+        _panel("Extending", 30, autoFill=True, commands=[
+            {"kind": "submenu", "name": "Group", "title": "", "autoMenu": "actions", "commands": [
+                {"name": "Extra", "title": "Extra caption", "handler": "Handle"},
+            ]},
+        ]),
+    ])
+    artifact = generate(source, tmp_path / "out")
+    repeat = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    recovered = json.loads(repeat.read_bytes())["data"]
+    leading, extending = (recovered[f"Main/{name}"]["raw"][2][1][7] for name in ("Leading", "Extending"))
+    assert leading[-1][-1] == ["2", "0", ["0"]]
+    assert leading[-1][6][5] == "0"
+    parent, children = extending[-2:]
+    row = parent[6]
+    assert [row[index] for index in (3, 5, 8, 9, 13)] == ["0", "0", "99", "1", "0"]
+    assert parent[-1] == ["0", "1", extending[1], row[7], ["1", extending[1], row[7], "0"]]
+    assert extending[5][4][2] == children[2] == "55"
+    assert children[3] == "1" and children[-1] == ["0", "0", ["0"]]
+    assert [children[6][index] for index in (2, 5, 9, 13)] == ["1", "0", "0", "0"]
+    assert extending[6][4][2][2][2][1] == '"Extra caption"'
+
+
+def test_leading_commands_do_not_move_a_namespaced_child_menu(tmp_path):
+    namespace = "357c6a54-357d-425d-a2bd-22f4f6e86c87"
+    source = _write_source(tmp_path, [_panel("Mixed", 4, autoFill=True, leadingCommands=1, commands=[
+        {"name": "Select", "title": "", "standardAction": CLOSE},
+        {"kind": "submenu", "name": "Named", "title": "Named", "menuId": 4,
+         "menuNamespace": namespace, "commands": [
+             {"name": "Run", "title": "Run", "handler": "Handle"},
+         ]},
+    ])])
+    artifact = generate(source, tmp_path / "out")
+    data = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
+    records = data["Main/Mixed"]["raw"][2][1][7]
+    root, child = records[-2:]
+    assert root[-1] == ["1", "0", ["0"]]
+    assert child[1:3] == [namespace, "4"]
+    assert child[-1] == ["-1", "0", ["0"]]
+
+
 def test_command_panel_frame_flags_survive_reextraction_without_changing_actions(tmp_path):
     source = _write_source(tmp_path, [
         _panel(f"Bar{index}", 4 + 30 * index, **options, commands=[
@@ -185,6 +231,13 @@ def test_secondary_command_panel_keeps_its_own_traversal_flag(tmp_path):
     ]), "picture: requires a BSL handler"),
     (_panel("BadSource", 4, autoFill=True, actionSource={"control": "Absent"}), "named table"),
     (_panel("BadAuto", 4, autoFill=1), "expected a boolean"),
+    (_panel("PrefixTooLong", 4, autoFill=True, leadingCommands=1), "leadingCommands: expected"),
+    (_panel("WithoutAutoFill", 4, commands=[
+        {"kind": "submenu", "name": "More", "title": "", "autoMenu": "actions", "commands": []},
+    ]), "requires an automatically filled command panel"),
+    (_panel("AutoMenuWithID", 4, autoFill=True, commands=[
+        {"kind": "submenu", "name": "More", "title": "", "autoMenu": "actions", "menuId": 6, "commands": []},
+    ]), "cannot specify a separate menu ID"),
     (_panel("BadFrame", 4, buttonFrameFlags=3), "buttonFrameFlags: expected 4, 5, 6 or 7"),
     (_panel("BadSecondary", 4, secondary=1), "secondary: expected true or false"),
     ({"name": "Invalid", "kind": "button", "rect": [4, 4, 80, 29],
