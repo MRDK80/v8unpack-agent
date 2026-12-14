@@ -6,13 +6,24 @@ from .table_providers import table_provider_family
 from .type_patterns import Domain
 
 _CHANGE = 2147483647
+_FIELD_CODES = {
+    "onChange": _CHANGE,
+    "onBeginChoiceFromList": 1,
+    "onBeginChoice": 2,
+    "onClear": 3,
+    "onAdjust": 4,
+    "onOpen": 5,
+    "onChoice": 7,
+    "onEndTextInput": 10,
+    "onAutoCompleteText": 11,
+}
 _SELECT_FIELD_CODES = {
     "onChange": _CHANGE, "onBeginChoiceFromList": 1, "onClear": 3, "onOpen": 5, "onChoice": 7,
 }
 _EVENT_CODES = {
     "button": {"onClick": 0},
     "label": {"onClick": 0},
-    "field": {"onChange": _CHANGE, "onBeginChoice": 2, "onClear": 3, "onOpen": 5},
+    "field": _FIELD_CODES,
     "selectField": _SELECT_FIELD_CODES,
     "checkBox": {"onChange": _CHANGE},
     "radioBtn": {"onChange": _CHANGE},
@@ -36,17 +47,7 @@ _EVENT_CODES = {
     },
 }
 _EDITOR_EVENT_RECORDS = {
-    "field": (4, {
-        "onChange": _CHANGE,
-        "onBeginChoiceFromList": 1,
-        "onBeginChoice": 2,
-        "onClear": 3,
-        "onAdjust": 4,
-        "onOpen": 5,
-        "onChoice": 7,
-        "onEndTextInput": 10,
-        "onAutoCompleteText": 11,
-    }),
+    "field": (4, _FIELD_CODES),
     "selectField": (2, _SELECT_FIELD_CODES),
     "checkBox": (2, {"onChange": _CHANGE}),
 }
