@@ -888,6 +888,9 @@ def _control(
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
     required = {"kind", "name"} | _CONTROL_KEYS[kind]
+    if kind == "label" and "attribute" in value:
+        required.remove("title")
+        optional.add("title")
     if not cell_placement:
         required.add("rect")
     item = _object(value, required, path, optional=frozenset(optional))
@@ -1049,7 +1052,7 @@ def _control(
         multiline = item.get("multiline", False)
         if type(multiline) is not bool:
             raise ValueError(f"{path}.multiline: expected a boolean")
-        title = (_blank_control_caption(item["title"], path + ".title") if kind == "label"
+        title = (_blank_control_caption(item.get("title", ""), path + ".title") if kind == "label"
                  else _text(item["title"], path + ".title") if kind == "checkBox" else "")
         columns = (
             _columns(item["columns"], handlers, path + ".columns", metadata_root)

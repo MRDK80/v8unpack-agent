@@ -63,12 +63,14 @@ def test_business_process_primary_is_seeded_and_original_action_retained(tmp_pat
         assert "OriginalBeforeOpen(Отказ, СтандартнаяОбработка);" not in module
 
 
-def test_other_primary_type_keeps_original_module_and_events(tmp_path: Path) -> None:
+def test_string_primary_keeps_original_events_and_initialization(tmp_path: Path) -> None:
     source = _source(tmp_path, business_process=False, before_open=True)
     artifact = generate(source, tmp_path / "out", tmp_path)
     folder = artifact.parent / "repeat/Form/MainForm"
-    assert (folder / "Form.obj.bsl").read_text(encoding="utf-8-sig") == (
-        source.with_name("form.bsl").read_text(encoding="utf-8")
-    )
+    original = source.with_name("form.bsl").read_text(encoding="utf-8")
+    reset = ('\nЕсли Process = Строка(ОбработкаОбъект) Тогда\n'
+             '    Process = "";\nКонецЕсли;\n')
+    expected = original.replace('Marker = 1;\n', reset + 'Marker = 1;\n')
+    assert (folder / "Form.obj.bsl").read_text(encoding="utf-8-sig") == expected
     actions = json.loads((folder / "Form.json").read_text(encoding="utf-8-sig"))["form"][0][0][4]
     assert actions[1][2][1] == '"OriginalBeforeOpen"'

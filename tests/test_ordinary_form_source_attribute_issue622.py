@@ -58,7 +58,10 @@ def test_service_and_source_have_distinct_ids_and_correct_bindings(tmp_path, opt
     assert layout[2][0] == [expected]
     assert layout[2][3] == ["1", [field["id"], ["1", ["3"]]]]
     assert field["prop"] == NAME
-    assert (form / "Form.obj.bsl").read_text(encoding="utf-8-sig") == MODULE
+    module = MODULE
+    if options.get("mainAttribute") == "Other":
+        module += f'\nЕсли Other = Строка({SERVICE}3) Тогда\n    Other = "";\nКонецЕсли;\n'
+    assert (form / "Form.obj.bsl").read_text(encoding="utf-8-sig") == module
 
 
 def test_source_string_and_case_insensitive_duplicate(tmp_path):
