@@ -133,6 +133,7 @@ class Control:
     change_row_composition: bool | None = None
     image_size_mode: int = 0
     tooltip: str | dict[str, str] | None = None
+    owner_filter: str = ""
 
 
 def walk_controls(controls: Iterable[Control]) -> Iterator[Control]:
@@ -858,7 +859,7 @@ def _control(
         optional.update({
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "events",
-            "hierarchicalView", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
+            "hierarchicalView", "ownerFilter", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -1066,6 +1067,13 @@ def _control(
                 item["events"], supported, path + ".events", handlers,
                 allow_unresolved=kind in {"table", "field"},
             )
+        owner_filter = item.get("ownerFilter", "")
+        if "ownerFilter" in item and (not isinstance(owner_filter, str) or not owner_filter.isidentifier()):
+            raise ValueError(f"{path}.ownerFilter: expected a form attribute name")
+        if owner_filter and kind == "table" and (
+            len(domain) != 1 or domain[0].reference.partition(".")[0] != "CatalogList"
+        ):
+            raise ValueError(f"{path}.ownerFilter: expected a CatalogList table")
         return Control(
             name, kind, rect, attribute=(binding.root or "") if binding else "", binding=binding,
             title=title, anchors=anchors,
@@ -1086,6 +1094,7 @@ def _control(
             catalog_tree=catalog_tree,
             change_row_composition=change_row_composition,
             tooltip=tooltip,
+            owner_filter=owner_filter,
         )
     if kind == "tableField":
         document = read_document(item["document"], source_dir, path + ".document") if "document" in item else None
@@ -1244,6 +1253,15 @@ def load_description(
             raise ValueError("description.initialFocus: expected a declared control")
         initial_focus = target.name
     for control in controls.values():
+        if control.owner_filter:
+            owner_name = _attribute_name(
+                control.owner_filter, attributes, f"{control.name}.ownerFilter", missing="unknown"
+            )
+            domain = attributes[owner_name]
+            if len(domain) != 1 or domain[0].reference.partition(".")[0] not in {
+                "CatalogObject", "ChartOfCharacteristicTypesObject",
+            }:
+                raise ValueError(f"{control.name}.ownerFilter: expected a catalog or characteristic plan object")
         action_source = control.action_source
         if isinstance(action_source, str):
             target = controls.get(action_source.casefold())
