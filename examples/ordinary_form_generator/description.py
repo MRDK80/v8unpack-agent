@@ -176,6 +176,7 @@ class Page:
 
 
 _SERVICE_ATTRIBUTE = "ОбработкаОбъект"
+_WINDOW_LOCATIONS = {"auto": 0, "center": 1}
 _AUTO_NUMBERING_OBJECTS = {
     "DocumentObject", "CatalogObject", "ChartOfCharacteristicTypesObject", "BusinessProcessObject", "TaskObject",
 }
@@ -198,6 +199,8 @@ class Description:
     initial_focus: str | None = None
     main_object_creation: str | None = None
     allow_docking: bool = False
+    resizable: bool = True
+    window_location: int = 0
 
 
 def _object(
@@ -1242,7 +1245,8 @@ def load_description(
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
         optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay",
-                            "choiceMode", "autoNumbering", "initialFocus", "allowDocking"}),
+                            "choiceMode", "autoNumbering", "initialFocus", "allowDocking", "resizable",
+                            "windowLocation"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1250,6 +1254,13 @@ def load_description(
     width, height = _coordinates(document["size"], 2, "description.size")
     if not width or not height:
         raise ValueError("description.size: width and height must be positive")
+    resizable = document.get("resizable", True)
+    if type(resizable) is not bool:
+        raise ValueError("description.resizable: expected true or false")
+    location = document.get("windowLocation", "auto")
+    if not isinstance(location, str) or location not in _WINDOW_LOCATIONS:
+        raise ValueError("description.windowLocation: expected auto or center")
+    window_location = _WINDOW_LOCATIONS[location]
 
     export = MetadataExport(metadata_root) if isinstance(metadata_root, Path) else metadata_root
     attributes: dict[str, Domain] = {}
@@ -1361,4 +1372,5 @@ def load_description(
                        tab_display=_tab_display(document, "description"),
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),
                        auto_numbering=auto_numbering, initial_focus=initial_focus,
-                       main_object_creation=main_object_creation, allow_docking=allow_docking)
+                       main_object_creation=main_object_creation, allow_docking=allow_docking,
+                       resizable=resizable, window_location=window_location)
