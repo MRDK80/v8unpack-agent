@@ -92,6 +92,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
     layout[1][1][0] = _caption_record(description.title)
     layout[1][3:5] = [width, height]
     layout[1][11:13] = [width, height]
+    layout[9] = description.window_location  # WindowLocationVariant.
+    layout[10] = int(not description.resizable)  # WindowSizeChange: 0 = Change, 1 = DontChange.
 
     page_record = elements["data"]["MainPage"]
     button_style = elements["data"]["MainPage/HelloButton"]["raw"][2][1][0]
