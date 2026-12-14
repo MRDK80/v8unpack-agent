@@ -65,6 +65,7 @@ def group_record(style, placement, name, element_id, title):
 def table_record(
     placement, name, element_id, domain: Domain, events: tuple[tuple[str, str], ...] = (),
     *, change_row_composition: bool = True, pattern_domain: Domain | None = None,
+    initial_list_display: int = 0,
 ):
     """Build the table control. Use the native data provider for its declared domain."""
     color = [3, 4, [0]]
@@ -75,7 +76,7 @@ def table_record(
     ]
     columns = [
         15, 117643277, color, color, color, color, [3, 3, [-14]], [3, 3, [-15]],
-        [3, 3, [-13]], 2, 2, 0, 0, 0, 0, 0, 1, 1, font, font, 0, 0,
+        [3, 3, [-13]], 2, 2, 0, 0, 0, 0, 0, 1, 1, font, font, initial_list_display, 0,
         int(change_row_composition), [0], 0, 0, 0, 0,
     ]
     config = [
