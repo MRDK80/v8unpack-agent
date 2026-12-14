@@ -24,6 +24,7 @@ _LIST_COLUMN = "48a6ebc3-fcc8-4f8f-b399-459fb32aa46b"
 _SECTION_COLUMN = "c2cf1953-2796-4fe2-b78c-ff84140b124e"
 _NAMED_COLUMN = "737535a4-21e6-4971-8513-3e3173a9fedd"
 _VALUE_LIST_COLUMN = "fbacf851-e6ff-4107-9e08-4302dda1d14d"
+COLUMN_POSITIONS = {"newColumn": 0, "nextRow": 1, "sameColumn": 2}
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class ScreenColumn:
     show_hierarchy: bool = False
     row_pictures: list | None = None
     check_mark_style: int = 1
+    position: int = 0
 
 
 def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
@@ -70,7 +72,7 @@ def _editor_configuration(config: list) -> list:
     return [["#base64:" + b64encode(data).decode("ascii")], 0]
 
 
-def _column_header(column: ScreenColumn, position: int, style: list) -> list:
+def _column_header(column: ScreenColumn, index: int, style: list) -> list:
     color = [3, 4, [0]]
     font = [6, 3, 0, 1]
     picture = [3, 0, [0], '""', -1, -1, 1, 0]
@@ -79,9 +81,9 @@ def _column_header(column: ScreenColumn, position: int, style: list) -> list:
     pattern = wire_pattern(column.value_type)
     header = [
         16, localized(column.title) if column.title else [1, 0], [1, 0], [1, 0],
-        column.pixel_width, position, -1, -1, -1, flags, picture, column.row_pictures or picture, picture, 16, 16,
+        column.pixel_width, index, -1, -1, -1, flags, picture, column.row_pictures or picture, picture, 16, 16,
         "d2314b5d-8da4-4e0f-822b-45e7500eae09", color, color, color, color, color, color,
-        font, font, font, column.check_mark_style, 0, 0, 4, 0, quoted(column.name), [""], column.width, 0,
+        font, font, font, column.check_mark_style, column.position, 0, 4, 0, quoted(column.name), [""], column.width, 0,
         [1, 0], pattern, 0, 1,
     ]
     if column.editor_type is None:
@@ -90,8 +92,8 @@ def _column_header(column: ScreenColumn, position: int, style: list) -> list:
     return [*header, editor_class, _editor_configuration(config)]
 
 
-def _column_record(column: ScreenColumn, position: int, provider: ColumnProvider, style: list) -> list:
-    header = _column_header(column, position, style)
+def _column_record(column: ScreenColumn, index: int, provider: ColumnProvider, style: list) -> list:
+    header = _column_header(column, index, style)
     if provider == "named":
         names = [quoted(selector) for selector in column.selectors]
         return [_NAMED_COLUMN, [8, [8, header, [-1], [-1], [-1]], *names, 0]]

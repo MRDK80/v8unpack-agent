@@ -206,9 +206,10 @@ class BindingResolver:
             if not isinstance(control, dict):
                 continue
             location = f"{path}[{j}]"
-            if control.get("kind") == "table" and isinstance(control.get("name"), str):
+            identifier = control.get("key", control.get("name"))
+            if control.get("kind") == "table" and isinstance(identifier, str):
                 source_key = next((key for key in ("provider", "providerType") if key in control), "attribute")
-                self.tables[control["name"].casefold()] = (
+                self.tables[identifier.casefold()] = (
                     control.get(source_key), location + "." + source_key, source_key,
                 )
             if control.get("kind") == "panel":

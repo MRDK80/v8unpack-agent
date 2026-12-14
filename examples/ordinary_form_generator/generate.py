@@ -107,7 +107,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         )
 
     controls = walk_controls(control for page in description.pages for control in page.controls)
-    identifiers = {control.name.casefold(): str(index) for index, control in enumerate(controls, start=2)}
+    identifiers = {control.identifier.casefold(): str(index) for index, control in enumerate(controls, start=2)}
     bindings: list[tuple[str, Binding]] = []
     tables: dict[str, str] = {}
 
@@ -131,7 +131,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 for item in control.sheet_controls:
                     child = item.control
                     child_records: dict = {}
-                    child_id = identifiers[child.name.casefold()]
+                    child_id = identifiers[child.identifier.casefold()]
                     child_node = make_control(child, child_id, item.placement(), "", "", child.name, child_records)
                     child_data = child_records[child.name]
                     if child.kind == "panel":
@@ -150,7 +150,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                                       control.choices, open_button=control.open_button)
         elif control.kind == "table":
             node["type"] = "Table"
-            tables[control.name.casefold()] = element_id
+            tables[control.identifier.casefold()] = element_id
             domain = control.table_provider_domain
             assert domain is not None
             raw = table_record(
@@ -203,6 +203,16 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     open_button=control.open_button, choice_button=control.choice_button,
                     choice_from_list=control.choice_from_list, mask=control.mask, multiline=control.multiline,
                 )
+        elif control.kind == "field":
+            node["type"] = "Field"
+            raw = field_record(
+                button_style, placement, control.name, element_id, wire_pattern(control.editor_type or ()),
+                open_button=control.open_button, choice_button=control.choice_button,
+                choice_from_list=control.choice_from_list, mask=control.mask, multiline=control.multiline,
+            )
+        elif control.kind == "checkBox":
+            node["type"] = "CheckBox"
+            raw = check_box_record(button_style, placement, control.name, element_id, control.title)
         elif control.kind == "group":
             node["type"] = "Group"
             raw = group_record(
@@ -292,7 +302,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             records[path] = record
             for control in page.controls:
                 key = f"{path}/{control.name}"
-                element_id = identifiers[control.name.casefold()]
+                element_id = identifiers[control.identifier.casefold()]
                 assert control.rect is not None
                 placement = position(*control.rect)
                 placement[5] = int(control.visible)
