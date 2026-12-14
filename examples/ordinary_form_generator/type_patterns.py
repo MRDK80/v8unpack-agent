@@ -223,7 +223,7 @@ def owner_domain(owner, attribute, root: MetadataRoot, path: str) -> Domain:
             break
         if len(atom) == 0 and not (atom.text or "").strip():
             return ()
-        values = [tag.text for tag in atom if tag.tag.split("}")[-1] in {"Type", "TypeSet"} and tag.text]
+        values = export.type_names(atom)
         if values:
             try:
                 return tuple(xml_type(atom, value, export, path) for value in values)

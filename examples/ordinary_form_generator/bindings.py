@@ -53,7 +53,7 @@ def _member_type(node: ElementTree.Element, export: MetadataExport, path: str) -
         return None
     if len(type_node) == 0 and not (type_node.text or "").strip():
         return ()
-    names = [child.text for child in type_node if child.tag.split("}")[-1] in {"Type", "TypeSet"} and child.text]
+    names = export.type_names(type_node)
     if not names:
         raise ValueError(f"{path}: unsupported metadata type description")
     try:

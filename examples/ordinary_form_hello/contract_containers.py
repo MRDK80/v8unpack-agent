@@ -29,6 +29,7 @@ class Command:
     action_title: str | dict[str, str] | None = None
     menu_id: int | None = None
     menu_namespace: str = DEFAULT_MENU_NAMESPACE
+    auto_menu: str | None = None
     tooltip: str | dict[str, str] | None = None
     picture: list | None = None
 
@@ -76,7 +77,8 @@ def command_bar(style, element_id):
 
 
 def command_bar_record(style, placement, name, element_id, commands: tuple[Command, ...], *,
-                       auto_fill=False, action_source=0, button_alignment=2, button_frame_flags=7, secondary=False):
+                       auto_fill=False, action_source=0, button_alignment=2, button_frame_flags=7, secondary=False,
+                       leading_commands=0):
     """Make actions and menu entries in declaration order, linked by UUID."""
     commands = tuple(
         command if isinstance(command, Command) else Command(
@@ -102,23 +104,29 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
 
     reserve_ids(commands)
 
-    def add_menu(entries: tuple[Command, ...], namespace: str, menu_id: int, autofill: bool) -> None:
+    def add_menu(entries: tuple[Command, ...], namespace: str, menu_id: int, *, automatic_group: bool = False) -> None:
         key = namespace, menu_id
         if key in written_menus:
             return
         written_menus.add(key)
-        menu = [5, namespace, menu_id, 0, len(entries)]
+        menu = [5, namespace, menu_id, int(automatic_group), len(entries)]
         menus.append(menu)
+        is_root = namespace == DEFAULT_MENU_NAMESPACE and menu_id == ROOT_MENU_ID
+        position = leading_commands if is_root and auto_fill else -1
+        tail = [0 if automatic_group else position, 0, [0]]
         for command in entries:
             command_id = str(uuid4())
             item_id = len(actions) + 1
             caption = localized(command.title) if command.title else [1, 0]
             role = 0
             child_id = None
+            link_to_actions = command.auto_menu is not None
             if command.kind == "submenu":
                 role = 1
                 child_namespace = command.menu_namespace
-                if command.menu_id is not None:
+                if link_to_actions:
+                    child_id = AUTO_ACTIONS_MENU_ID
+                elif command.menu_id is not None:
                     child_id = command.menu_id
                 else:
                     child_id = ROOT_MENU_ID + len(menus)
@@ -150,13 +158,18 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
                 definition = [6, command_id, 1, STANDARD_ACTION_ID, command.action, 0]
             item = [8, quoted(command.name), 0, 1, caption, int(role != 2 and command.override_title), bar_id, item_id, "1e2",
                     role, command.display, 1, 0, 1, 0, 0]
+            if automatic_group:
+                item[2], item[5], item[13] = 1, 0, 0
+            if link_to_actions:
+                item[3], item[5], item[8], item[13] = 0, 0, "99", 0
+                tail = [leading_commands, 1, bar_id, item_id, [1, bar_id, item_id, 0]]
             actions.append(definition)
             menu.extend([command_id, item])
             if child_id is not None:
-                add_menu(command.commands, child_namespace, child_id, False)
-        menu.append([0 if autofill else -1, 0, [0]])
+                add_menu(command.commands, child_namespace, child_id, automatic_group=link_to_actions)
+        menu.append(tail)
 
-    add_menu(commands, DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID, bool(auto_fill))
+    add_menu(commands, DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID)
     command_records = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, len(menus), *menus]
     # The style and placement match a horizontal bar with custom actions.
     style = deepcopy(style)
