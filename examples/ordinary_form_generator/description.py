@@ -2,6 +2,7 @@
 
 import json
 import re
+import warnings
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
@@ -16,6 +17,7 @@ from examples.ordinary_form_hello.contract_containers import (
     ROOT_MENU_ID,
     Command,
 )
+from examples.ordinary_form_hello.create_from_scratch import DEFAULT_FORM_NAME
 
 from .action_source_transfer import resolve_action_sources
 from .availability import ENABLED_KINDS
@@ -201,6 +203,7 @@ class Description:
     allow_docking: bool = False
     resizable: bool = True
     window_location: int = 0
+    form_name: str = DEFAULT_FORM_NAME
 
 
 def _object(
@@ -605,7 +608,7 @@ def _pages(
     path: str,
     metadata_root: MetadataExport | None,
     source_dir: Path,
-    *, in_sheet: bool = False,
+    *, in_sheet: bool = False, container_size: tuple[int, int] | None = None,
 ) -> tuple[Page, ...]:
     seen: set[str] = set()
     pages = []
@@ -617,7 +620,7 @@ def _pages(
         controls = tuple(
             _control(
                 item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root, source_dir,
-                in_sheet=in_sheet,
+                in_sheet=in_sheet, container_size=container_size,
             )
             for i, item in enumerate(_array(page["controls"], location + ".controls"))
         )
@@ -875,6 +878,7 @@ def _control(
     metadata_root: MetadataExport | None,
     source_dir: Path,
     *, in_sheet: bool = False, cell_placement: bool = False,
+    container_size: tuple[int, int] | None = None,
 ) -> Control:
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
@@ -895,7 +899,7 @@ def _control(
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
-        optional.update({"attribute", "choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton"})
+        optional.update({"attribute", "choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton", "stretch"})
     if kind == "checkBox":
         optional.add("attribute")
     if kind == "selectField":
@@ -905,7 +909,7 @@ def _control(
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "editorType", "events",
             "hierarchicalView", "initialListDisplay", "ownerFilter", "providerType", "reorderRows",
-            "staticColumns", "tree", "treeLink",
+            "staticColumns", "tree", "treeLink", "stretch",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -971,6 +975,20 @@ def _control(
         left, top, right, bottom = _coordinates(item["rect"], 4, path + ".rect")
         rect = (left, top, right, bottom)
         anchors = _anchors(item.get("anchors", {}), path + ".anchors", key or name, rect)
+        if "stretch" in item:
+            stretch = item["stretch"]
+            if stretch not in ("horizontal", "vertical", "both") or type(stretch) is not str:
+                raise ValueError(f"{path}.stretch: expected horizontal, vertical or both")
+            if item.get("anchors"):
+                raise ValueError(f"{path}.stretch: cannot be combined with anchors")
+            if container_size is None:
+                raise ValueError(f"{path}.stretch: requires an ordinary page")
+            extra = []
+            if stretch in ("horizontal", "both"):
+                extra.append(Anchor("right", "right", right - container_size[0], None, 1))
+            if stretch in ("vertical", "both"):
+                extra.append(Anchor("bottom", "bottom", bottom - container_size[1], None, 1))
+            anchors = tuple(extra)
     if kind in {"indicator", "trackBar"}:
         minimum, maximum = item.get("minimum", 0), item.get("maximum", 100)
         step, page_step = item.get("step", 1), item.get("pageStep", 10)
@@ -1201,7 +1219,9 @@ def _control(
                        picture_position=position_code, events=events, hyperlink=hyperlink, visible=visible,
                        tooltip=tooltip)
     if kind == "panel":
-        pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir, in_sheet=in_sheet)
+        panel_size = (right - left, bottom - top) if rect is not None else None
+        pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir,
+                       in_sheet=in_sheet, container_size=panel_size)
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, key=key, pages=pages, anchors=anchors, tab_order=tab_order,
                        enabled=enabled, tab_display=_tab_display(item, path), events=events, visible=visible)
@@ -1246,10 +1266,11 @@ def load_description(
         "description",
         optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay",
                             "choiceMode", "autoNumbering", "initialFocus", "allowDocking", "resizable",
-                            "windowLocation"}),
+                            "windowLocation", "formName", "layoutDiagnostics"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
+    form_name = _name(document.get("formName", DEFAULT_FORM_NAME), "description.formName")
     title = _caption(document["title"], "description.title")
     width, height = _coordinates(document["size"], 2, "description.size")
     if not width or not height:
@@ -1257,6 +1278,9 @@ def load_description(
     resizable = document.get("resizable", True)
     if type(resizable) is not bool:
         raise ValueError("description.resizable: expected true or false")
+    diagnostics = document.get("layoutDiagnostics", "off")
+    if diagnostics not in ("off", "warn") or type(diagnostics) is not str:
+        raise ValueError("description.layoutDiagnostics: expected off or warn")
     location = document.get("windowLocation", "auto")
     if not isinstance(location, str) or location not in _WINDOW_LOCATIONS:
         raise ValueError("description.windowLocation: expected auto or center")
@@ -1325,7 +1349,17 @@ def load_description(
     events = _events(document.get("events", {}), frozenset(FORM_EVENT_CODES), "description.events")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
     resolver = BindingResolver(attributes, export, document["pages"])
-    pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export, source.parent)
+    pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export, source.parent,
+                   container_size=(width, height))
+    if diagnostics == "warn" and resizable:
+        for page_index, page in enumerate(pages):
+            for control_index, control in enumerate(page.controls):
+                if control.kind in {"field", "table"} and not control.anchors:
+                    warnings.warn(
+                        f"description.pages[{page_index}].controls[{control_index}]: resizable form; "
+                        "control keeps its rect size without stretch or anchors",
+                        UserWarning, stacklevel=2,
+                    )
     controls = {control.identifier.casefold(): control for control in walk_controls(
         control for page in pages for control in page.controls
     )}
@@ -1373,4 +1407,4 @@ def load_description(
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),
                        auto_numbering=auto_numbering, initial_focus=initial_focus,
                        main_object_creation=main_object_creation, allow_docking=allow_docking,
-                       resizable=resizable, window_location=window_location)
+                       resizable=resizable, window_location=window_location, form_name=form_name)
