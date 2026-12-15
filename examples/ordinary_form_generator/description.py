@@ -16,6 +16,7 @@ from examples.ordinary_form_hello.contract_containers import (
     ROOT_MENU_ID,
     Command,
 )
+from examples.ordinary_form_hello.create_from_scratch import DEFAULT_FORM_NAME
 
 from .action_source_transfer import resolve_action_sources
 from .availability import ENABLED_KINDS
@@ -201,6 +202,7 @@ class Description:
     allow_docking: bool = False
     resizable: bool = True
     window_location: int = 0
+    form_name: str = DEFAULT_FORM_NAME
 
 
 def _object(
@@ -1246,10 +1248,11 @@ def load_description(
         "description",
         optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay",
                             "choiceMode", "autoNumbering", "initialFocus", "allowDocking", "resizable",
-                            "windowLocation"}),
+                            "windowLocation", "formName"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
+    form_name = _name(document.get("formName", DEFAULT_FORM_NAME), "description.formName")
     title = _caption(document["title"], "description.title")
     width, height = _coordinates(document["size"], 2, "description.size")
     if not width or not height:
@@ -1373,4 +1376,4 @@ def load_description(
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),
                        auto_numbering=auto_numbering, initial_focus=initial_focus,
                        main_object_creation=main_object_creation, allow_docking=allow_docking,
-                       resizable=resizable, window_location=window_location)
+                       resizable=resizable, window_location=window_location, form_name=form_name)

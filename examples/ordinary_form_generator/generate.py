@@ -440,7 +440,7 @@ def generate(
     module = module_with_owner_filters(description, module)
     description, module = with_document_catalog_context(description, module)
     module, object_module = with_characteristic_plan_context(description, module)
-    root = write_source(output)
+    root = write_source(output, form_name=description.form_name)
     if object_module is None:
         object_module = factory_object_module(description)
     if object_module is not None:
@@ -449,7 +449,8 @@ def generate(
         processor["code_info_obj"] = "file"
         processor["code_encoding_obj"] = "utf-8"
         write(root / "ExternalDataProcessor.json", processor)
-    folder = root / "Form" / "MainForm"
+    form_path = Path("Form") / description.form_name
+    folder = root / form_path
     form = _read(folder / "Form.json")
     elements = _read(folder / "Form.elem.json")
     mappings = _populate(form, elements, description)
@@ -469,7 +470,7 @@ def generate(
     repeat = output / "repeat"
     options = {"auto_include": False}
     build(str(root), str(artifact), processes=1, options=options)
-    recovered = repeat / "Form" / "MainForm"
+    recovered = repeat / form_path
     if any("@" in key for key in elements["data"]):
         with TemporaryDirectory() as work:
             extract(str(artifact), str(repeat), processes=1, options=options, temp_dir=work)
@@ -480,12 +481,18 @@ def generate(
             write(recovered / "Form.elem.json", actual)
     else:
         extract(str(artifact), str(repeat), processes=1, options=options)
-    if _read(repeat / "ExternalDataProcessor.json")["copyinfo"] != wire(header["copyinfo"]):
+    recovered_processor = _read(repeat / "ExternalDataProcessor.json")
+    if recovered_processor["header"] != wire(header["header"]):
+        raise ValueError("Re-extracted processing metadata differs from the generated metadata")
+    if recovered_processor["copyinfo"] != wire(header["copyinfo"]):
         raise ValueError("Re-extracted metadata property mappings differ from the generated form")
+    recovered_form = _read(recovered / "Form.json")
+    if recovered_form["name"] != description.form_name:
+        raise ValueError("Re-extracted form name differs from the generated form")
     actual_elements = _element_wire_with_label_newlines(_read(recovered / "Form.elem.json"))
     if actual_elements != _element_wire_with_label_newlines(elements):
         raise ValueError("Re-extracted Form.elem.json differs from the generated form")
-    if wire(_read(recovered / "Form.json")["form"]) != wire(form["form"]):
+    if wire(recovered_form["form"]) != wire(form["form"]):
         raise ValueError("Re-extracted layout and bindings differ from the generated form")
     if _read(recovered / "Form.id.json") != _read(folder / "Form.id.json"):
         raise ValueError("Re-extracted form identity differs from the generated form")
