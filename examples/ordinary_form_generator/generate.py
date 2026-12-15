@@ -439,7 +439,7 @@ def generate(
     description, module = with_business_process_context(description, module)
     module = module_with_owner_filters(description, module)
     description, module = with_document_catalog_context(description, module)
-    module, object_module = with_characteristic_plan_context(description, module)
+    description, module, object_module = with_characteristic_plan_context(description, module)
     root = write_source(output, form_name=description.form_name)
     if object_module is None:
         object_module = factory_object_module(description)
