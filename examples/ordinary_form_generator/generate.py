@@ -256,7 +256,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 panel_width, panel_height = right - left, bottom - top
             node["child"] = make_pages(
                 f"{key}/", control.pages, panel_width, panel_height, panel[1], raw[-1], records,
-                tab_display=control.tab_display,
+                tab_display=control.tab_display, auto_tab_order=control.auto_tab_order,
             )
         if control.kind == "label":
             raw[2][1][5] = int(bool(control.events) if control.hyperlink is None else control.hyperlink)
@@ -285,7 +285,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         panel_style: list,
         child_record: list,
         records: dict,
-        *, tab_display: int | None,
+        *, tab_display: int | None, auto_tab_order: bool | None,
     ) -> list[dict]:
         records[parent + "-pages-"] = [page_key(page.name, i) for i, page in enumerate(pages)]
         nodes = []
@@ -325,11 +325,14 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         if not nodes:
             child_record[:] = [0]
         attach_edges(panel_style, children)
+        if auto_tab_order is not None:
+            pages_offset = FormElements27.Panel.pages_offset(panel_style)
+            panel_style[pages_offset + 2] = int(auto_tab_order)
         return nodes
 
     elements["tree"] = make_pages(
         "", description.pages, width, height, root_panel[1][1], root_panel[2], data,
-        tab_display=description.tab_display,
+        tab_display=description.tab_display, auto_tab_order=description.auto_tab_order,
     )
     if description.initial_focus is not None:
         root_panel[1][1][_INITIAL_FOCUS_SLOT] = identifiers[description.initial_focus.casefold()]
