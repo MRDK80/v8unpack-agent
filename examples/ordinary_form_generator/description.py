@@ -92,6 +92,7 @@ class Control:
     editor_type: Domain | None = None
     open_button: bool | None = None
     choice_button: bool | None = None
+    clear_button: bool | None = None
     choice_from_list: bool = False
     mask: str = ""
     multiline: bool = False
@@ -207,6 +208,8 @@ class Description:
     window_location: int = 0
     form_name: str = DEFAULT_FORM_NAME
     auto_tab_order: bool | None = None
+    initial_list_order: tuple[str, str] | None = None
+    initial_list_order_explicit: bool = False
 
 
 def _object(
@@ -903,7 +906,7 @@ def _control(
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
-        optional.update({"attribute", "choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton", "stretch"})
+        optional.update({"attribute", "choiceButton", "choiceFromList", "clearButton", "editorType", "mask", "multiline", "openButton", "stretch"})
     if kind == "checkBox":
         optional.add("attribute")
     if kind == "selectField":
@@ -1115,6 +1118,9 @@ def _control(
         choice_button = item.get("choiceButton")
         if "choiceButton" in item and type(choice_button) is not bool:
             raise ValueError(f"{path}.choiceButton: expected a boolean")
+        clear_button = item.get("clearButton")
+        if "clearButton" in item and type(clear_button) is not bool:
+            raise ValueError(f"{path}.clearButton: expected a boolean")
         choice_from_list = item.get("choiceFromList", False)
         if type(choice_from_list) is not bool:
             raise ValueError(f"{path}.choiceFromList: expected true or false")
@@ -1161,7 +1167,8 @@ def _control(
         return Control(
             name, kind, rect, key=key, attribute=(binding.root or "") if binding else "", binding=binding,
             title=title, anchors=anchors,
-            editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
+            editor_type=editor_type, open_button=open_button, choice_button=choice_button,
+            clear_button=clear_button, mask=mask,
             choice_from_list=choice_from_list, multiline=multiline, font=font, columns=columns, events=events,
             static_columns=static_columns, initial_list_display=initial_list_display,
             table_provider_domain=provider_domain if kind == "table" else None,
@@ -1271,7 +1278,8 @@ def load_description(
         "description",
         optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay",
                             "choiceMode", "autoNumbering", "initialFocus", "allowDocking", "resizable",
-                            "windowLocation", "formName", "layoutDiagnostics", "autoTabOrder"}),
+                            "windowLocation", "formName", "layoutDiagnostics", "autoTabOrder",
+                            "initialListOrder"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1328,6 +1336,15 @@ def load_description(
         main_attribute = _attribute_name(
             main_attribute, (*attributes, service_attribute), "description.mainAttribute", missing="unknown"
         )
+    initial_list_order = None
+    if "initialListOrder" in document and document["initialListOrder"] is not None:
+        order = _object(document["initialListOrder"], {"field"}, "description.initialListOrder",
+                        optional=frozenset({"direction"}))
+        field = _name(order["field"], "description.initialListOrder.field")
+        direction = order.get("direction", "ascending")
+        if direction not in {"ascending", "descending"} or type(direction) is not str:
+            raise ValueError("description.initialListOrder.direction: expected ascending or descending")
+        initial_list_order = (field, direction)
     auto_numbering = document.get("autoNumbering")
     if "autoNumbering" in document:
         if not isinstance(auto_numbering, str) or auto_numbering not in {"auto", "disabled"}:
@@ -1413,4 +1430,6 @@ def load_description(
                        auto_numbering=auto_numbering, initial_focus=initial_focus,
                        main_object_creation=main_object_creation, allow_docking=allow_docking,
                        resizable=resizable, window_location=window_location, form_name=form_name,
-                       auto_tab_order=_optional_boolean(document, "autoTabOrder", "description"))
+                       auto_tab_order=_optional_boolean(document, "autoTabOrder", "description"),
+                       initial_list_order=initial_list_order,
+                       initial_list_order_explicit="initialListOrder" in document)
