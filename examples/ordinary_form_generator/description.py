@@ -175,6 +175,7 @@ class Page:
     name: str
     title: str | dict[str, str]
     controls: tuple[Control, ...]
+    visible: bool = True
 
 
 _SERVICE_ATTRIBUTE = "ОбработкаОбъект"
@@ -614,9 +615,10 @@ def _pages(
     pages = []
     for index, page in enumerate(_array(value, path)):
         location = f"{path}[{index}]"
-        page = _object(page, {"name", "title", "controls"}, location)
+        page = _object(page, {"name", "title", "controls"}, location, optional=frozenset({"visible"}))
         name = "" if page["name"] == "" else _name(page["name"], location + ".name", seen)
         title = _command_caption(page["title"], location + ".title")
+        visible = _optional_boolean(page, "visible", location)
         controls = tuple(
             _control(
                 item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root, source_dir,
@@ -624,7 +626,7 @@ def _pages(
             )
             for i, item in enumerate(_array(page["controls"], location + ".controls"))
         )
-        pages.append(Page(name, title, controls))
+        pages.append(Page(name, title, controls, visible=True if visible is None else visible))
     if not pages:
         raise ValueError(f"{path}: at least one page is required")
     sibling_keys = {control.identifier.casefold() for page in pages for control in page.controls}
