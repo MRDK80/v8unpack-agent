@@ -13,6 +13,8 @@ from uuid import UUID
 
 from examples.ordinary_form_hello.contract_containers import (
     AUTO_ACTIONS_MENU_ID,
+    AUTO_GOTO_MENU_ID,
+    AUTO_GOTO_MENU_NAMESPACE,
     DEFAULT_MENU_NAMESPACE,
     ROOT_MENU_ID,
     Command,
@@ -501,15 +503,19 @@ def _commands(
             if "autoMenu" in item:
                 if not auto_fill:
                     raise ValueError(f"{location}.autoMenu: requires an automatically filled command panel")
-                if auto_menu != "actions":
-                    raise ValueError(f"{location}.autoMenu: expected actions")
+                if auto_menu not in ("actions", "goTo"):
+                    raise ValueError(f"{location}.autoMenu: expected actions or goTo")
                 if "menuId" in item or "menuNamespace" in item:
                     raise ValueError(f"{location}.autoMenu: cannot specify a separate menu ID")
             override_title = item.get("overrideTitle", True)
             if type(override_title) is not bool:
                 raise ValueError(f"{location}.overrideTitle: expected true or false")
+            if auto_menu == "goTo" and (override_title or display != 0):
+                raise ValueError(f"{location}.autoMenu: goTo requires overrideTitle=false and display=auto")
             menu_id = item.get("menuId")
-            namespace = DEFAULT_MENU_NAMESPACE
+            namespace = AUTO_GOTO_MENU_NAMESPACE if auto_menu == "goTo" else DEFAULT_MENU_NAMESPACE
+            if auto_menu == "goTo":
+                menu_id = AUTO_GOTO_MENU_ID
             if "menuNamespace" in item:
                 if "menuId" not in item:
                     raise ValueError(f"{location}.menuNamespace: requires an explicit menuId")
@@ -521,7 +527,7 @@ def _commands(
                 except ValueError as exc:
                     raise ValueError(f"{location}.menuNamespace: expected a UUID") from exc
             child_path = location + ".commands"
-            if "menuId" in item:
+            if "menuId" in item or auto_menu == "goTo":
                 if type(menu_id) is not int or not 1 <= menu_id <= 2**31 - 1:
                     raise ValueError(f"{location}.menuId: expected a positive 32-bit menu number")
                 key = namespace, menu_id
@@ -1250,6 +1256,8 @@ def _control(
     if leading_commands and not auto_fill:
         raise ValueError(f"{path}.leadingCommands: requires an automatically filled command panel")
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
+    if any(command.auto_menu == "goTo" for command in commands) and (source != 0 or leading_commands):
+        raise ValueError(f"{path}.commands: goTo requires actionSource=form and leadingCommands=0")
     alignment = item.get("buttonAlignment", "right")
     if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
         raise ValueError(f"{path}.buttonAlignment: expected left, center or right")
