@@ -208,6 +208,8 @@ class Description:
     window_location: int = 0
     form_name: str = DEFAULT_FORM_NAME
     auto_tab_order: bool | None = None
+    initial_list_order: tuple[str, str] | None = None
+    initial_list_order_explicit: bool = False
 
 
 def _object(
@@ -1276,7 +1278,8 @@ def load_description(
         "description",
         optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay",
                             "choiceMode", "autoNumbering", "initialFocus", "allowDocking", "resizable",
-                            "windowLocation", "formName", "layoutDiagnostics", "autoTabOrder"}),
+                            "windowLocation", "formName", "layoutDiagnostics", "autoTabOrder",
+                            "initialListOrder"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1333,6 +1336,15 @@ def load_description(
         main_attribute = _attribute_name(
             main_attribute, (*attributes, service_attribute), "description.mainAttribute", missing="unknown"
         )
+    initial_list_order = None
+    if "initialListOrder" in document and document["initialListOrder"] is not None:
+        order = _object(document["initialListOrder"], {"field"}, "description.initialListOrder",
+                        optional=frozenset({"direction"}))
+        field = _name(order["field"], "description.initialListOrder.field")
+        direction = order.get("direction", "ascending")
+        if direction not in {"ascending", "descending"} or type(direction) is not str:
+            raise ValueError("description.initialListOrder.direction: expected ascending or descending")
+        initial_list_order = (field, direction)
     auto_numbering = document.get("autoNumbering")
     if "autoNumbering" in document:
         if not isinstance(auto_numbering, str) or auto_numbering not in {"auto", "disabled"}:
@@ -1418,4 +1430,6 @@ def load_description(
                        auto_numbering=auto_numbering, initial_focus=initial_focus,
                        main_object_creation=main_object_creation, allow_docking=allow_docking,
                        resizable=resizable, window_location=window_location, form_name=form_name,
-                       auto_tab_order=_optional_boolean(document, "autoTabOrder", "description"))
+                       auto_tab_order=_optional_boolean(document, "autoTabOrder", "description"),
+                       initial_list_order=initial_list_order,
+                       initial_list_order_explicit="initialListOrder" in document)

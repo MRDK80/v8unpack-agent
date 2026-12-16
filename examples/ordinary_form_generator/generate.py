@@ -43,6 +43,7 @@ from .document_catalog_context import (
     with_document_catalog_context,
 )
 from .events import set_events, set_form_events
+from .generated_types import MetadataExport
 from .layout_records import (
     attach_edges,
     check_box_record,
@@ -50,6 +51,7 @@ from .layout_records import (
     select_field_record,
     table_record,
 )
+from .list_order import with_list_order
 from .owner_filters import module_with_owner_filters
 from .page_keys import page_key, recover_page_keys
 from .report_builder import AVAILABLE_FIELDS_SETTINGS
@@ -437,7 +439,8 @@ def generate(
     source: Path, output: Path, metadata_root: MetadataRoot = None, *, native_controls: Mapping[int, str] | None = None,
 ) -> Path:
     """Generate an EPF and verify the ordinary form after re-extraction."""
-    description = load_description(source, metadata_root, native_controls=native_controls)
+    export = MetadataExport(metadata_root) if isinstance(metadata_root, Path) else metadata_root
+    description = load_description(source, export, native_controls=native_controls)
     module = module_with_tables(description)
     module = _module_with_primary_string_default(description, module)
     module = _module_with_choice_modes(description, module)
@@ -446,6 +449,7 @@ def generate(
     module = module_with_owner_filters(description, module)
     description, module = with_document_catalog_context(description, module)
     description, module, object_module = with_characteristic_plan_context(description, module)
+    description, module = with_list_order(description, module, export)
     root = write_source(output, form_name=description.form_name)
     if object_module is None:
         object_module = factory_object_module(description)
