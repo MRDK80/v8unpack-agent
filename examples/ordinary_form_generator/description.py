@@ -1074,7 +1074,8 @@ def _control(
                 raise ValueError(f"{path}.availableFields: requires the report builder's available fields")
         tree_links: tuple[CatalogTreeLink, ...] = ()
         if "treeLink" in item:
-            if table_provider_family(provider_domain) != "CatalogList":
+            provider_family = table_provider_family(provider_domain)
+            if provider_family not in {"CatalogList", "ChartOfCharacteristicTypesList"}:
                 raise ValueError(f"{path}.treeLink: requires a CatalogList provider")
             links = item["treeLink"]
             if isinstance(links, list):
@@ -1082,11 +1083,19 @@ def _control(
                                    for index, link in enumerate(links))
             else:
                 tree_links = (_catalog_tree_link(links, path + ".treeLink"),)
+            if provider_family == "ChartOfCharacteristicTypesList" and (
+                len(tree_links) != 1 or tree_links[0].selector != 34
+            ):
+                raise ValueError(f"{path}.treeLink: characteristic-plan list requires one control with selector 34")
         catalog_tree = item.get("tree")
         if "tree" in item:
             if type(catalog_tree) is not bool:
                 raise ValueError(f"{path}.tree: expected true or false")
-            if table_provider_family(provider_domain) != "CatalogList":
+            provider_family = table_provider_family(provider_domain)
+            if provider_family == "ChartOfCharacteristicTypesList":
+                if catalog_tree is not True:
+                    raise ValueError(f"{path}.tree: characteristic-plan tree requires true")
+            elif provider_family != "CatalogList":
                 raise ValueError(f"{path}.tree: requires a CatalogList provider")
         if "columns" in item and (not is_value_table or not provider_is_value_table):
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
@@ -1429,6 +1438,12 @@ def load_description(
                 raise ValueError(f"{control.name}.treeLink.control: expected a named table")
             if target is control and link.selector is not None:
                 raise ValueError(f"{control.name}.treeLink.control: selector requires another named table")
+            if table_provider_family(control.table_provider_domain or ()) == "ChartOfCharacteristicTypesList" and (
+                table_provider_family(target.table_provider_domain or ()) != "ChartOfCharacteristicTypesList"
+                or target.catalog_tree is not True
+                or target.table_provider_domain != control.table_provider_domain
+            ):
+                raise ValueError(f"{control.name}.treeLink.control: expected a tree bound to the same characteristic-plan list")
     allow_docking = document.get("allowDocking", False)
     if type(allow_docking) is not bool:
         raise ValueError("description.allowDocking: expected a boolean")
