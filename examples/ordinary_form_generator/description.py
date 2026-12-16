@@ -143,6 +143,7 @@ class Control:
     owner_filter: str = ""
     key: str | None = None
     html_frame: list | None = None
+    auto_tab_order: bool | None = None
 
     @property
     def identifier(self) -> str:
@@ -175,6 +176,7 @@ class Page:
     name: str
     title: str | dict[str, str]
     controls: tuple[Control, ...]
+    visible: bool = True
 
 
 _SERVICE_ATTRIBUTE = "ОбработкаОбъект"
@@ -204,6 +206,7 @@ class Description:
     resizable: bool = True
     window_location: int = 0
     form_name: str = DEFAULT_FORM_NAME
+    auto_tab_order: bool | None = None
 
 
 def _object(
@@ -614,9 +617,10 @@ def _pages(
     pages = []
     for index, page in enumerate(_array(value, path)):
         location = f"{path}[{index}]"
-        page = _object(page, {"name", "title", "controls"}, location)
+        page = _object(page, {"name", "title", "controls"}, location, optional=frozenset({"visible"}))
         name = "" if page["name"] == "" else _name(page["name"], location + ".name", seen)
         title = _command_caption(page["title"], location + ".title")
+        visible = _optional_boolean(page, "visible", location)
         controls = tuple(
             _control(
                 item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root, source_dir,
@@ -624,7 +628,7 @@ def _pages(
             )
             for i, item in enumerate(_array(page["controls"], location + ".controls"))
         )
-        pages.append(Page(name, title, controls))
+        pages.append(Page(name, title, controls, visible=True if visible is None else visible))
     if not pages:
         raise ValueError(f"{path}: at least one page is required")
     sibling_keys = {control.identifier.casefold() for page in pages for control in page.controls}
@@ -895,7 +899,7 @@ def _control(
     if kind == "selectField":
         optional.add("choices")
     if kind == "panel":
-        optional.add("tabDisplay")
+        optional.update({"tabDisplay", "autoTabOrder"})
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
@@ -1224,7 +1228,8 @@ def _control(
                        in_sheet=in_sheet, container_size=panel_size)
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         return Control(name, kind, rect, key=key, pages=pages, anchors=anchors, tab_order=tab_order,
-                       enabled=enabled, tab_display=_tab_display(item, path), events=events, visible=visible)
+                       enabled=enabled, tab_display=_tab_display(item, path), events=events, visible=visible,
+                       auto_tab_order=_optional_boolean(item, "autoTabOrder", path))
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
@@ -1266,7 +1271,7 @@ def load_description(
         "description",
         optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay",
                             "choiceMode", "autoNumbering", "initialFocus", "allowDocking", "resizable",
-                            "windowLocation", "formName", "layoutDiagnostics"}),
+                            "windowLocation", "formName", "layoutDiagnostics", "autoTabOrder"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1407,4 +1412,5 @@ def load_description(
                        choice_mode=_optional_boolean(document, "choiceMode", "description"),
                        auto_numbering=auto_numbering, initial_focus=initial_focus,
                        main_object_creation=main_object_creation, allow_docking=allow_docking,
-                       resizable=resizable, window_location=window_location, form_name=form_name)
+                       resizable=resizable, window_location=window_location, form_name=form_name,
+                       auto_tab_order=_optional_boolean(document, "autoTabOrder", "description"))
