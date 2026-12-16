@@ -28,6 +28,19 @@ def _picture() -> dict:
             "stateToken": "1", "unverifiedSlot7": "0", "unverifiedSlot8": '""'}
 
 
+def _built_in_picture(standard_id: str) -> dict:
+    picture = _picture()
+    picture["modeToken"] = "1"
+    picture["references"]["firstToken"] = standard_id
+    return picture
+
+
+def _as_embedded_with_negative_id(picture: dict) -> None:
+    picture.pop("unverifiedSlot7")
+    picture.update(kind="embedded", modeToken="3", unverifiedSlot8="0", unverifiedSlot9='""',
+                   imageDataToken="#base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")
+
+
 def _model() -> dict:
     return {
         "schemaVersion": 0, "rootKey": [_ROOT, "4"],
@@ -131,6 +144,60 @@ def test_observed_extended_action_masks_roundtrip(tmp_path, action_class, flags,
         assert action[7][0] == "4"
     if action_class == "separator" and flags == 15:
         assert action[-2] == ["0", "117", "0"]
+
+
+@pytest.mark.parametrize("standard_id", ["-13", "-10"])
+def test_explicit_menu_preserves_built_in_picture_id(tmp_path, standard_id):
+    model = _observed_mask_model("separator", 1)
+    model["actions"][0]["pictureOverride"] = _built_in_picture(standard_id)
+    artifact = generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    assert artifact.is_file()
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    picture = repeated["data"]["Main/Bar"]["raw"][2][1][7][5][6]
+    assert picture == ["4", "1", [standard_id], '""', "-1", "-1", "1", "0", '""']
+
+
+@pytest.mark.parametrize("kind", ["uuid", "embedded"])
+def test_explicit_menu_keeps_previous_picture_variants(tmp_path, kind):
+    model = _observed_mask_model("separator", 1)
+    picture = _picture()
+    picture["references"]["additionalTokens"] = [_PANEL]
+    if kind == "uuid":
+        picture["modeToken"] = "1"
+    else:
+        picture.pop("unverifiedSlot7")
+        picture.update(kind="embedded", modeToken="3", unverifiedSlot8="0", unverifiedSlot9='""',
+                       imageDataToken="#base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")
+    model["actions"][0]["pictureOverride"] = picture
+    artifact = generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    assert artifact.is_file()
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    actual = repeated["data"]["Main/Bar"]["raw"][2][1][7][5][6]
+    assert actual[:3] == ["4", "1" if kind == "uuid" else "3", ["0", _PANEL]]
+    if kind == "embedded":
+        assert actual[7][0][0] == picture["imageDataToken"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda p: p.update(modeToken="0"),
+    lambda p: p.update(modeToken="3"),
+    lambda p: p["references"].update(additionalTokens=[_PANEL]),
+    lambda p: p.update(pathToken='"other"'),
+    lambda p: p.update(widthToken="0"),
+    lambda p: p.update(stateToken="0"),
+    lambda p: p.update(unverifiedSlot7="1"),
+    lambda p: p["references"].update(firstToken="-0"),
+    lambda p: p["references"].update(firstToken="-2147483649"),
+    lambda p: p["references"].update(firstToken="--13"),
+    _as_embedded_with_negative_id,
+])
+def test_explicit_menu_rejects_other_negative_picture_shapes(tmp_path, change):
+    model = _observed_mask_model("separator", 1)
+    picture = _built_in_picture("-13")
+    change(picture)
+    model["actions"][0]["pictureOverride"] = picture
+    with pytest.raises((ValueError, TypeError)):
+        load_description(_write_description(tmp_path, _control(model)))
 
 
 @pytest.mark.parametrize("action_class,flags", [

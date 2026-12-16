@@ -131,9 +131,20 @@ def _picture(value, path: str) -> list:
     keys = common | ({"unverifiedSlot7"} if kind == "reference" else {"imageDataToken", "unverifiedSlot9"})
     row = _record(value, keys, path)
     refs = _record(row["references"], {"firstToken", "additionalTokens"}, path + ".references")
-    reference_tokens = [_number(refs["firstToken"], path + ".references.firstToken")]
-    reference_tokens.extend(_uuid(token, path + ".references.additionalTokens")
-                            for token in _list(refs["additionalTokens"], path + ".references.additionalTokens", maximum=16))
+    first_token = _text(refs["firstToken"], path + ".references.firstToken")
+    if first_token.startswith("-"):
+        # Confirmed native built-in picture layout: mode 1 and one signed ID.
+        _signed(first_token, path + ".references.firstToken")
+        if (kind != "reference" or row["modeToken"] != "1" or refs["additionalTokens"] != []
+                or row["pathToken"] != '""' or row["widthToken"] != "-1"
+                or row["heightToken"] != "-1" or row["stateToken"] != "1"
+                or row["unverifiedSlot7"] != "0" or row["unverifiedSlot8"] != '""'):
+            raise ValueError(f"{path}: unsupported built-in picture layout")
+        reference_tokens = [first_token]
+    else:
+        reference_tokens = [_number(first_token, path + ".references.firstToken")]
+        reference_tokens.extend(_uuid(token, path + ".references.additionalTokens")
+                                for token in _list(refs["additionalTokens"], path + ".references.additionalTokens", maximum=16))
     result = [_literal(row["tagToken"], "4", path + ".tagToken"),
               _number(row["modeToken"], path + ".modeToken"), reference_tokens,
               _quoted(row["pathToken"], path + ".pathToken"),
