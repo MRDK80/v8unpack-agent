@@ -1,0 +1,174 @@
+"""Synthetic contract for the optional explicit ordinary-panel menu format."""
+
+import json
+from copy import deepcopy
+
+import pytest
+
+from examples.ordinary_form_generator.description import load_description
+from examples.ordinary_form_generator.generate import generate
+
+_ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
+_PANEL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+_ACTION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+_BSL = "e1692cc2-605b-4535-84dd-28440238746c"
+_SUBMENU = "c93a51ed-b2d1-47f1-948d-38373f8710af"
+
+
+def _caption(text: str) -> dict:
+    return {"versionToken": "1", "languageCountToken": "1",
+            "languages": [{"languageToken": '"ru"', "textToken": f'"{text}"'}]}
+
+
+def _picture() -> dict:
+    return {"kind": "reference", "tagToken": "4", "modeToken": "0",
+            "references": {"firstToken": "0", "additionalTokens": []},
+            "pathToken": '""', "widthToken": "-1", "heightToken": "-1",
+            "stateToken": "1", "unverifiedSlot7": "0", "unverifiedSlot8": '""'}
+
+
+def _model() -> dict:
+    return {
+        "schemaVersion": 0, "rootKey": [_ROOT, "4"],
+        "sectionHeader": {"tagToken": "5", "actionNamespace": _PANEL,
+                          "nextActionNumberToken": "2", "modeToken": "1"},
+        "actions": [{
+            "order": 0, "recordTag": "7", "uuid": _ACTION,
+            "availabilityToken": "1", "classUuid": _BSL, "className": "bsl",
+            "payload": {"payloadTag": "3", "handlerToken": '"DoWork"',
+                        "presentation": {"tagToken": "1", "handlerToken": '"DoWork"',
+                                         "captionRecords": [_caption("Run")] * 3,
+                                         "picture": _picture(),
+                                         "unverifiedTail": {"slot0": "0", "slot1": "0", "slot2": "0"}}},
+            "flagsToken": "14", "captionRecords": [_caption("First"), _caption("Second")],
+            "pictureOverride": None,
+            "bslActionExtension": {"auxiliary": {"slot0": "0", "slot1": "122", "slot2": "0"}},
+            "auxiliaryOtherClass": None, "trailerToken": "1",
+        }],
+        "collections": [{
+            "order": 0, "key": {"namespace": _ROOT, "number": "4"},
+            "collectionTag": "5", "headerMarker": "0",
+            "entries": [{"actionUuid": _ACTION, "actionClass": _BSL, "itemTag": "8",
+                         "nameToken": '"Run"', "displayName": "Run", "caption": _caption("Run"),
+                         "overrideFlag": "1", "identity": {"namespace": _PANEL, "number": "1"},
+                         "role": "0", "display": "0",
+                         "unverifiedSlots": {"slot2": "0", "slot3": "1", "slot8": "1e2",
+                                             "slot11": "1", "slot12": "0", "slot13": "1",
+                                             "slot14": "0", "slot15": "0"}}],
+            "tail": {"leadingToken": "-1", "modeToken": "0", "anchorCountToken": "0", "anchors": []},
+        }],
+    }
+
+
+def _write_description(tmp_path, control: dict):
+    description = {"version": 1, "title": "", "size": [180, 90], "module": "module.bsl",
+                   "attributes": [], "pages": [{"name": "Main", "title": "", "controls": [control]}]}
+    path = tmp_path / "description.json"
+    path.write_text(json.dumps(description, ensure_ascii=False))
+    (tmp_path / "module.bsl").write_text("Процедура DoWork(Кнопка)\nКонецПроцедуры\n")
+    return path
+
+
+def _submenu_model() -> dict:
+    model = _model()
+    action = model["actions"][0]
+    action.update(classUuid=_SUBMENU, className="submenu", flagsToken="0", captionRecords=[],
+                  payload={"payloadTag": "4", "childNamespace": _PANEL, "childNumberToken": "5",
+                           "parentReference": {"tagToken": "1", "kindToken": "99",
+                                               "namespace": _ROOT, "numberToken": "4", "markerToken": "1"},
+                           "unverifiedSlot4": "0", "unverifiedSlot5": "0"},
+                  bslActionExtension=None)
+    root = model["collections"][0]
+    root["entries"][0].update(actionClass=_SUBMENU, role="1")
+    root["tail"] = {"leadingToken": "1", "modeToken": "0", "anchorCountToken": "1",
+                    "anchors": [{"namespace": _PANEL, "itemNumber": "1", "marker": "0"}]}
+    model["collections"].append({"order": 1, "key": {"namespace": _PANEL, "number": "5"},
+                                 "collectionTag": "5", "headerMarker": "0", "entries": [],
+                                 "tail": {"leadingToken": "-1", "modeToken": "0",
+                                          "anchorCountToken": "0", "anchors": []}})
+    return model
+
+
+def _control(model: dict) -> dict:
+    return {"kind": "commandPanel", "name": "Bar", "rect": [4, 4, 175, 30],
+            "explicitMenu": model}
+
+
+def test_explicit_menu_roundtrip(tmp_path):
+    path = _write_description(tmp_path, _control(_model()))
+    artifact = generate(path, tmp_path / "build")
+    assert artifact.is_file()
+    source = json.loads((tmp_path / "build/source/Form/MainForm/Form.elem.json").read_text())
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    panel = repeated["data"]["Main/Bar"]["raw"]
+    assert panel == source["data"]["Main/Bar"]["raw"]
+    assert panel[2][1][8:10] == [_ROOT, "4"]
+    section = panel[2][1][7]
+    assert section[:5] == ["5", _PANEL, "2", "1", "1"]
+    assert section[5][1:4] == [_ACTION, "1", _BSL]
+    assert section[5][5] == "14"
+    assert section[5][-2:] == [["0", "122", "0"], "1"]
+    assert section[7][5] == _ACTION
+
+
+def test_legacy_commands_keep_working(tmp_path):
+    control = {"kind": "commandPanel", "name": "Bar", "rect": [4, 4, 175, 30],
+               "commands": [{"name": "Run", "title": "Run", "handler": "DoWork"}]}
+    artifact = generate(_write_description(tmp_path, control), tmp_path / "build")
+    assert artifact.is_file()
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
+    assert int(section[4]) == 1
+    assert int(section[7][4]) == 1
+
+
+def test_explicit_submenu_and_tail_links(tmp_path):
+    artifact = generate(_write_description(tmp_path, _control(_submenu_model())), tmp_path / "build")
+    assert artifact.is_file()
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[5][4][1:3] == [_PANEL, "5"]
+    assert section[7][-1][2] == ["1", _PANEL, "1", "0"]
+    assert section[8][1:3] == [_PANEL, "5"]
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda m: m.update(schemaVersion=1),
+    lambda m: m.update(raw=["5", "unbounded"]),
+    lambda m: m["actions"][0].update(classUuid="cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+    lambda m: m["actions"][0].update(flagsToken="4"),
+    lambda m: m["actions"][0]["payload"].update(handlerToken='"Other"'),
+    lambda m: m["collections"][0]["entries"][0].update(actionUuid="cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+    lambda m: m["collections"][0]["entries"][0]["identity"].update(namespace=_ROOT),
+    lambda m: m["collections"][0].update(key={"namespace": _PANEL, "number": "99"}),
+    lambda m: m["collections"][0]["tail"].update(anchorCountToken="1"),
+])
+def test_rejects_unverified_shapes_and_links(tmp_path, mutation):
+    model = deepcopy(_model())
+    mutation(model)
+    path = _write_description(tmp_path, _control(model))
+    with pytest.raises((ValueError, TypeError)):
+        load_description(path)
+
+
+@pytest.mark.parametrize("change", [
+    lambda c: c.update(commands=[]),
+    lambda c: c.update(autoFill=True),
+])
+def test_rejects_conflicting_panel_modes(tmp_path, change):
+    control = _control(_model())
+    change(control)
+    with pytest.raises(ValueError):
+        load_description(_write_description(tmp_path, control))
+
+
+@pytest.mark.parametrize("change", [
+    lambda m: m["collections"].pop(),
+    lambda m: m["collections"][0]["tail"]["anchors"][0].update(itemNumber="99"),
+    lambda m: m["collections"][1].update(key={"namespace": _ROOT, "number": "4"}),
+])
+def test_rejects_broken_submenu_and_tail_links(tmp_path, change):
+    model = _submenu_model()
+    change(model)
+    with pytest.raises(ValueError):
+        load_description(_write_description(tmp_path, _control(model)))

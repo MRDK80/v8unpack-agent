@@ -258,6 +258,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 action_source=source, button_alignment=control.button_alignment,
                 button_frame_flags=control.button_frame_flags, secondary=control.secondary,
             )
+            if control.explicit_menu is not None:
+                raw[2][1][7] = deepcopy(control.explicit_menu.section)
+                raw[2][1][8:10] = list(control.explicit_menu.root_key)
         else:
             node["type"] = "Panel"
             panel = deepcopy(root_panel[1])
