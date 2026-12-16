@@ -92,6 +92,7 @@ class Control:
     editor_type: Domain | None = None
     open_button: bool | None = None
     choice_button: bool | None = None
+    clear_button: bool | None = None
     choice_from_list: bool = False
     mask: str = ""
     multiline: bool = False
@@ -903,7 +904,7 @@ def _control(
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
-        optional.update({"attribute", "choiceButton", "choiceFromList", "editorType", "mask", "multiline", "openButton", "stretch"})
+        optional.update({"attribute", "choiceButton", "choiceFromList", "clearButton", "editorType", "mask", "multiline", "openButton", "stretch"})
     if kind == "checkBox":
         optional.add("attribute")
     if kind == "selectField":
@@ -1115,6 +1116,9 @@ def _control(
         choice_button = item.get("choiceButton")
         if "choiceButton" in item and type(choice_button) is not bool:
             raise ValueError(f"{path}.choiceButton: expected a boolean")
+        clear_button = item.get("clearButton")
+        if "clearButton" in item and type(clear_button) is not bool:
+            raise ValueError(f"{path}.clearButton: expected a boolean")
         choice_from_list = item.get("choiceFromList", False)
         if type(choice_from_list) is not bool:
             raise ValueError(f"{path}.choiceFromList: expected true or false")
@@ -1161,7 +1165,8 @@ def _control(
         return Control(
             name, kind, rect, key=key, attribute=(binding.root or "") if binding else "", binding=binding,
             title=title, anchors=anchors,
-            editor_type=editor_type, open_button=open_button, choice_button=choice_button, mask=mask,
+            editor_type=editor_type, open_button=open_button, choice_button=choice_button,
+            clear_button=clear_button, mask=mask,
             choice_from_list=choice_from_list, multiline=multiline, font=font, columns=columns, events=events,
             static_columns=static_columns, initial_list_display=initial_list_display,
             table_provider_domain=provider_domain if kind == "table" else None,
