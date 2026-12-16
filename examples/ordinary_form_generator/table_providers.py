@@ -21,6 +21,15 @@ _PROVIDERS = {
     "ChartOfCharacteristicTypesList": [
         "1685b1cc-4969-4b26-a18f-606e51619e38", [1, 1, 0, 1, 1, 1, 1, 0, [0], [1, 0]],
     ],
+    "ChartOfAccountsList": [
+        "29740085-e60d-473b-9547-7cce00f1a9be", [2, 0, 1, 0, 1, 1, 0, [0], [3, 1]],
+    ],
+    "ChartOfCalculationTypesList": [
+        "c6f12194-16b7-44bd-b89f-b20cbf809622", [2, 1, 0, [0], [1, 0], [3, 1]],
+    ],
+    "AccountingRegisterList": [
+        "3d98de7a-e9b4-4676-b7b0-78bf54cea449", [1, [1, 0], [3, 1, [0, 1]]],
+    ],
     "DocumentJournalList": _DOCUMENT_LIST,
     "DocumentList": _DOCUMENT_LIST,
     "ExchangePlanList": ["ed6303ae-cf75-43a2-a6c9-eba5e30352a7", [1, 1, 0, [0], [1, 0], [3, 1]]],

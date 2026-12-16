@@ -1,0 +1,76 @@
+"""BP 2.0 ordinary tables retain their named list providers and binding."""
+
+import json
+
+import pytest
+
+from examples.ordinary_form_generator.generate import generate
+
+
+@pytest.mark.parametrize(("owner", "family", "provider_id", "provider_data"), [
+    ("ChartOfAccounts", "ChartOfAccountsList", "29740085-e60d-473b-9547-7cce00f1a9be",
+     ["2", "0", "1", "0", "1", "1", "0", ["0"], ["3", "1"]]),
+    ("ChartOfCalculationTypes", "ChartOfCalculationTypesList", "c6f12194-16b7-44bd-b89f-b20cbf809622",
+     ["2", "1", "0", ["0"], ["1", "0"], ["3", "1"]]),
+    ("AccountingRegister", "AccountingRegisterList", "3d98de7a-e9b4-4676-b7b0-78bf54cea449",
+     ["1", ["1", "0"], ["3", "1", ["0", "1"]]]),
+])
+def test_bp2_named_list_provider_roundtrips(tmp_path, owner, family, provider_id, provider_data):
+    metadata = tmp_path / "metadata"
+    metadata.mkdir()
+    type_id = "00000000-0000-4000-8000-000000000800"
+    (metadata / "Demo.xml").write_text(
+        f'<MetaDataObject><{owner}><Properties><Name>Demo</Name></Properties>'
+        f'<InternalInfo><GeneratedType name="{family}.Demo"><TypeId>{type_id}</TypeId>'
+        f'</GeneratedType></InternalInfo></{owner}></MetaDataObject>', encoding="utf-8",
+    )
+    spec = {
+        "version": 1, "title": "BP list", "size": [180, 90], "module": "form.bsl",
+        "attributes": [{"name": "Items", "type": {"kind": "reference", "name": f"{family}.Demo"}}],
+        "pages": [{"name": "Main", "title": "", "controls": [
+            {"kind": "table", "name": "List", "attribute": "Items", "rect": [2, 2, 175, 85]},
+        ]}],
+    }
+    source = tmp_path / "form.json"
+    source.write_text(json.dumps(spec), encoding="utf-8")
+    (tmp_path / "form.bsl").write_text("// BP list\n", encoding="utf-8")
+    artifact = generate(source, tmp_path / "out", metadata)
+    for stage in ("source", "repeat"):
+        result = json.loads((artifact.parent / stage / "Form/MainForm/Form.elem.json").read_text())
+        table = result["data"]["Main/List"]
+        assert table["prop"] == "Items"
+        assert table["raw"][2][1] == ['"Pattern"', ['"#"', type_id]]
+        assert table["raw"][2][3] == [provider_id, provider_data]
+
+
+def test_chart_of_accounts_parent_change_handler_uses_provider_event_slot(tmp_path):
+    metadata = tmp_path / "metadata"
+    metadata.mkdir()
+    (metadata / "Demo.xml").write_text(
+        '<MetaDataObject><ChartOfAccounts><Properties><Name>Demo</Name></Properties>'
+        '<InternalInfo><GeneratedType name="ChartOfAccountsList.Demo">'
+        '<TypeId>00000000-0000-4000-8000-000000000801</TypeId>'
+        '</GeneratedType></InternalInfo></ChartOfAccounts></MetaDataObject>', encoding="utf-8",
+    )
+    spec = {
+        "version": 1, "title": "Accounts", "size": [180, 90], "module": "form.bsl",
+        "attributes": [{"name": "Accounts", "type": {
+            "kind": "reference", "name": "ChartOfAccountsList.Demo",
+        }}],
+        "pages": [{"name": "Main", "title": "", "controls": [
+            {"kind": "table", "name": "List", "attribute": "Accounts", "rect": [2, 2, 175, 85],
+             "events": {"onBeforeChangeParent": "BeforeChangeParent"}},
+        ]}],
+    }
+    source = tmp_path / "form.json"
+    source.write_text(json.dumps(spec), encoding="utf-8")
+    (tmp_path / "form.bsl").write_text(
+        "Процедура BeforeChangeParent()\nКонецПроцедуры\n", encoding="utf-8",
+    )
+    artifact = generate(source, tmp_path / "out", metadata)
+    for stage in ("source", "repeat"):
+        result = json.loads((artifact.parent / stage / "Form/MainForm/Form.elem.json").read_text())
+        provider_events = result["data"]["Main/List"]["raw"][2][3][1][7]
+        assert provider_events[0] == "1"
+        assert provider_events[1][0] == "10000"
+        assert '"BeforeChangeParent"' in str(provider_events)

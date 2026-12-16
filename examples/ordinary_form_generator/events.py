@@ -90,6 +90,7 @@ _TABLE_EVENT_CODES = {
 }
 _PROVIDER_EVENTS = {
     "CatalogList": (8, {"onBeforeSetDeletionMark": 10001}),
+    "ChartOfAccountsList": (7, {"onBeforeChangeParent": 10000}),
     "DocumentJournalList": (1, {"onBeforeSetDeletionMark": 10000}),
     "DocumentList": (1, {"onBeforeSetDeletionMark": 10000}),
     "valueTree": (3, {"onBeforeExpand": 10000}),
