@@ -14,8 +14,8 @@ from uuid import UUID
 from .native_locales import serialized_text
 
 _CLASSES = {
-    "e1692cc2-605b-4535-84dd-28440238746c": ("bsl", {0, 1, 6, 7, 8, 9, 14, 15}),
-    "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6": ("separator", {0, 3, 6, 7}),
+    "e1692cc2-605b-4535-84dd-28440238746c": ("bsl", {0, 1, 2, 3, 6, 7, 8, 9, 11, 14, 15}),
+    "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6": ("separator", {0, 1, 3, 5, 6, 7, 15}),
     "fbe38877-b914-4fd5-8540-07dde06ba2e1": ("standard", {0, 6}),
     "c93a51ed-b2d1-47f1-948d-38373f8710af": ("submenu", {0}),
 }
@@ -217,16 +217,19 @@ def _action(value, order: int, path: str) -> list:
     flags = int(flags_token)
     if flags not in allowed_flags:
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
-    caption_count = 2 if flags & 4 else 1 if flags & 2 else 0
+    # Native separator flag 5 carries one caption and one picture. Its field
+    # count differs from the otherwise observed bit-2/bit-4 caption pattern.
+    caption_count = 1 if class_name == "separator" and flags == 5 else 2 if flags & 4 else 1 if flags & 2 else 0
     captions = _list(row["captionRecords"], path + ".captionRecords", maximum=2)
     if len(captions) != caption_count:
         raise ValueError(f"{path}.captionRecords: count differs from flags")
     if bool(row["pictureOverride"] is not None) != bool(flags & 1):
         raise ValueError(f"{path}.pictureOverride: differs from flags")
-    if row["auxiliaryOtherClass"] is not None:
-        raise ValueError(f"{path}.auxiliaryOtherClass: unverified for this class")
+    auxiliary_other = row["auxiliaryOtherClass"]
+    if bool(auxiliary_other is not None) != (class_name == "separator" and flags == 15):
+        raise ValueError(f"{path}.auxiliaryOtherClass: unsupported for this class and flags")
     extension = row["bslActionExtension"]
-    if bool(extension is not None) != bool(flags & 8) or (extension is not None and class_name != "bsl"):
+    if bool(extension is not None) != (class_name == "bsl" and bool(flags & 8)):
         raise ValueError(f"{path}.bslActionExtension: differs from verified BSL flags")
     result = [_literal(row["recordTag"], "7", path + ".recordTag"),
               _uuid(row["uuid"], path + ".uuid"),
@@ -241,6 +244,11 @@ def _action(value, order: int, path: str) -> list:
         result.append([_literal(aux["slot0"], "0", path + ".bslActionExtension.auxiliary.slot0"),
                        _number(aux["slot1"], path + ".bslActionExtension.auxiliary.slot1"),
                        _number(aux["slot2"], path + ".bslActionExtension.auxiliary.slot2")])
+    if auxiliary_other is not None:
+        aux_other = _record(auxiliary_other, {"slot0", "slot1", "slot2"}, path + ".auxiliaryOtherClass")
+        result.append([_literal(aux_other["slot0"], "0", path + ".auxiliaryOtherClass.slot0"),
+                       _number(aux_other["slot1"], path + ".auxiliaryOtherClass.slot1"),
+                       _number(aux_other["slot2"], path + ".auxiliaryOtherClass.slot2")])
     trailer = _text(row["trailerToken"], path + ".trailerToken")
     if trailer not in ("1", "2"):
         raise ValueError(f"{path}.trailerToken: unsupported trailer")

@@ -13,6 +13,7 @@ _PANEL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 _ACTION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 _BSL = "e1692cc2-605b-4535-84dd-28440238746c"
 _SUBMENU = "c93a51ed-b2d1-47f1-948d-38373f8710af"
+_SEPARATOR = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
 
 
 def _caption(text: str) -> dict:
@@ -92,6 +93,79 @@ def _submenu_model() -> dict:
 def _control(model: dict) -> dict:
     return {"kind": "commandPanel", "name": "Bar", "rect": [4, 4, 175, 30],
             "explicitMenu": model}
+
+
+def _observed_mask_model(action_class: str, flags: int) -> dict:
+    model = _model()
+    action = model["actions"][0]
+    action["flagsToken"] = str(flags)
+    action["captionRecords"] = [_caption("First")] * (1 if flags in (2, 3, 5, 11) else 2 if flags == 15 else 0)
+    action["pictureOverride"] = _picture() if flags & 1 else None
+    action["bslActionExtension"] = (
+        {"auxiliary": {"slot0": "0", "slot1": "122", "slot2": "0"}}
+        if action_class == "bsl" and flags & 8 else None
+    )
+    if action_class == "separator":
+        action.update(classUuid=_SEPARATOR, className="separator",
+                      payload={"payloadTag": "1", "styleUuid": _PANEL, "markerToken": "5"},
+                      auxiliaryOtherClass={"slot0": "0", "slot1": "117", "slot2": "0"}
+                      if flags == 15 else None)
+        model["collections"][0]["entries"][0]["actionClass"] = _SEPARATOR
+    return model
+
+
+@pytest.mark.parametrize("action_class,flags,field_count", [
+    ("bsl", 2, 8), ("bsl", 3, 9), ("bsl", 11, 10),
+    ("separator", 1, 8), ("separator", 5, 9), ("separator", 15, 11),
+])
+def test_observed_extended_action_masks_roundtrip(tmp_path, action_class, flags, field_count):
+    model = _observed_mask_model(action_class, flags)
+    artifact = generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    assert artifact.is_file()
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    action = repeated["data"]["Main/Bar"]["raw"][2][1][7][5]
+    assert action[5] == str(flags)
+    assert len(action) == field_count
+    if action_class == "separator" and flags == 5:
+        assert action[6] == ["1", "1", ['"ru"', '"First"']]
+        assert action[7][0] == "4"
+    if action_class == "separator" and flags == 15:
+        assert action[-2] == ["0", "117", "0"]
+
+
+@pytest.mark.parametrize("action_class,flags", [
+    ("bsl", 4), ("bsl", 5), ("bsl", 10),
+    ("separator", 2), ("separator", 4), ("separator", 8),
+    ("separator", 11), ("separator", 14),
+])
+def test_unobserved_action_mask_still_rejected(tmp_path, action_class, flags):
+    model = _observed_mask_model(action_class, flags)
+    with pytest.raises(ValueError, match="unverified flags"):
+        load_description(_write_description(tmp_path, _control(model)))
+
+
+@pytest.mark.parametrize("change", [
+    lambda m: m["actions"][0].update(captionRecords=[_caption("A"), _caption("B")]),
+    lambda m: m["actions"][0].update(pictureOverride=None),
+])
+def test_separator_five_requires_observed_field_layout(tmp_path, change):
+    model = _observed_mask_model("separator", 5)
+    change(model)
+    with pytest.raises(ValueError):
+        load_description(_write_description(tmp_path, _control(model)))
+
+
+@pytest.mark.parametrize("change", [
+    lambda m: m["actions"][0].update(auxiliaryOtherClass=None),
+    lambda m: m["actions"][0]["auxiliaryOtherClass"].update(slot0="1"),
+    lambda m: m["actions"][0]["auxiliaryOtherClass"].update(slot1="-1"),
+    lambda m: m["actions"][0]["auxiliaryOtherClass"].update(extra="0"),
+])
+def test_separator_fifteen_rejects_other_auxiliary_shapes(tmp_path, change):
+    model = _observed_mask_model("separator", 15)
+    change(model)
+    with pytest.raises(ValueError):
+        load_description(_write_description(tmp_path, _control(model)))
 
 
 def test_explicit_menu_roundtrip(tmp_path):
