@@ -61,6 +61,8 @@ from .table_providers import (
     column_provider,
     set_catalog_hierarchical_view,
     set_catalog_tree,
+    set_chart_list_with_tree,
+    set_chart_tree,
     set_dialog_edit_command,
     set_list_edit_mode,
     set_reorder_rows,
@@ -177,10 +179,18 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             if control.dialog_edit_command is not None:
                 set_dialog_edit_command(raw, family, control.dialog_edit_command)
             if control.tree_links:
-                links = [link.wire(identifiers) for link in control.tree_links]
-                raw[2][3][1][9] = [1, len(links), *links]
+                if family == "ChartOfCharacteristicTypesList":
+                    link = control.tree_links[0]
+                    assert link.control is not None
+                    set_chart_list_with_tree(raw, int(identifiers[link.control.casefold()]))
+                else:
+                    links = [link.wire(identifiers) for link in control.tree_links]
+                    raw[2][3][1][9] = [1, len(links), *links]
             if control.catalog_tree is not None:
-                set_catalog_tree(raw, control.catalog_tree)
+                if family == "ChartOfCharacteristicTypesList":
+                    set_chart_tree(raw)
+                else:
+                    set_catalog_tree(raw, control.catalog_tree)
             if control.static_columns is not None:
                 set_static_columns(raw, control.static_columns, column_provider(domain), button_style)
         elif control.binding is not None:

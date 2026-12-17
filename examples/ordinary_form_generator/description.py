@@ -13,6 +13,8 @@ from uuid import UUID
 
 from examples.ordinary_form_hello.contract_containers import (
     AUTO_ACTIONS_MENU_ID,
+    AUTO_GOTO_MENU_ID,
+    AUTO_GOTO_MENU_NAMESPACE,
     DEFAULT_MENU_NAMESPACE,
     ROOT_MENU_ID,
     Command,
@@ -501,15 +503,19 @@ def _commands(
             if "autoMenu" in item:
                 if not auto_fill:
                     raise ValueError(f"{location}.autoMenu: requires an automatically filled command panel")
-                if auto_menu != "actions":
-                    raise ValueError(f"{location}.autoMenu: expected actions")
+                if auto_menu not in ("actions", "goTo"):
+                    raise ValueError(f"{location}.autoMenu: expected actions or goTo")
                 if "menuId" in item or "menuNamespace" in item:
                     raise ValueError(f"{location}.autoMenu: cannot specify a separate menu ID")
             override_title = item.get("overrideTitle", True)
             if type(override_title) is not bool:
                 raise ValueError(f"{location}.overrideTitle: expected true or false")
+            if auto_menu == "goTo" and (override_title or display != 0):
+                raise ValueError(f"{location}.autoMenu: goTo requires overrideTitle=false and display=auto")
             menu_id = item.get("menuId")
-            namespace = DEFAULT_MENU_NAMESPACE
+            namespace = AUTO_GOTO_MENU_NAMESPACE if auto_menu == "goTo" else DEFAULT_MENU_NAMESPACE
+            if auto_menu == "goTo":
+                menu_id = AUTO_GOTO_MENU_ID
             if "menuNamespace" in item:
                 if "menuId" not in item:
                     raise ValueError(f"{location}.menuNamespace: requires an explicit menuId")
@@ -521,7 +527,7 @@ def _commands(
                 except ValueError as exc:
                     raise ValueError(f"{location}.menuNamespace: expected a UUID") from exc
             child_path = location + ".commands"
-            if "menuId" in item:
+            if "menuId" in item or auto_menu == "goTo":
                 if type(menu_id) is not int or not 1 <= menu_id <= 2**31 - 1:
                     raise ValueError(f"{location}.menuId: expected a positive 32-bit menu number")
                 key = namespace, menu_id
@@ -1068,7 +1074,8 @@ def _control(
                 raise ValueError(f"{path}.availableFields: requires the report builder's available fields")
         tree_links: tuple[CatalogTreeLink, ...] = ()
         if "treeLink" in item:
-            if table_provider_family(provider_domain) != "CatalogList":
+            provider_family = table_provider_family(provider_domain)
+            if provider_family not in {"CatalogList", "ChartOfCharacteristicTypesList"}:
                 raise ValueError(f"{path}.treeLink: requires a CatalogList provider")
             links = item["treeLink"]
             if isinstance(links, list):
@@ -1076,11 +1083,19 @@ def _control(
                                    for index, link in enumerate(links))
             else:
                 tree_links = (_catalog_tree_link(links, path + ".treeLink"),)
+            if provider_family == "ChartOfCharacteristicTypesList" and (
+                len(tree_links) != 1 or tree_links[0].selector != 34
+            ):
+                raise ValueError(f"{path}.treeLink: characteristic-plan list requires one control with selector 34")
         catalog_tree = item.get("tree")
         if "tree" in item:
             if type(catalog_tree) is not bool:
                 raise ValueError(f"{path}.tree: expected true or false")
-            if table_provider_family(provider_domain) != "CatalogList":
+            provider_family = table_provider_family(provider_domain)
+            if provider_family == "ChartOfCharacteristicTypesList":
+                if catalog_tree is not True:
+                    raise ValueError(f"{path}.tree: characteristic-plan tree requires true")
+            elif provider_family != "CatalogList":
                 raise ValueError(f"{path}.tree: requires a CatalogList provider")
         if "columns" in item and (not is_value_table or not provider_is_value_table):
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
@@ -1250,6 +1265,8 @@ def _control(
     if leading_commands and not auto_fill:
         raise ValueError(f"{path}.leadingCommands: requires an automatically filled command panel")
     source = _action_source(item.get("actionSource", "form"), path + ".actionSource")
+    if any(command.auto_menu == "goTo" for command in commands) and (source != 0 or leading_commands):
+        raise ValueError(f"{path}.commands: goTo requires actionSource=form and leadingCommands=0")
     alignment = item.get("buttonAlignment", "right")
     if not isinstance(alignment, str) or alignment not in _BUTTON_ALIGNMENT:
         raise ValueError(f"{path}.buttonAlignment: expected left, center or right")
@@ -1421,6 +1438,12 @@ def load_description(
                 raise ValueError(f"{control.name}.treeLink.control: expected a named table")
             if target is control and link.selector is not None:
                 raise ValueError(f"{control.name}.treeLink.control: selector requires another named table")
+            if table_provider_family(control.table_provider_domain or ()) == "ChartOfCharacteristicTypesList" and (
+                table_provider_family(target.table_provider_domain or ()) != "ChartOfCharacteristicTypesList"
+                or target.catalog_tree is not True
+                or target.table_provider_domain != control.table_provider_domain
+            ):
+                raise ValueError(f"{control.name}.treeLink.control: expected a tree bound to the same characteristic-plan list")
     allow_docking = document.get("allowDocking", False)
     if type(allow_docking) is not bool:
         raise ValueError("description.allowDocking: expected a boolean")

@@ -7,6 +7,7 @@ from .report_builder import REPORT_BUILDER_PROVIDERS
 from .type_patterns import Domain, wire_pattern
 
 _DOCUMENT_LIST = ["8d9c2111-ed81-11d5-b9b6-0050bae0a95d", [2, [0], [3, 1, [0, 1]]]]
+_CHART_TREE_LINK = "1fd7d9d4-0172-40e8-a7c6-b17e872d8c75"
 EDIT_MODES = {"list": 0, "dialog": 1}
 EDIT_MODE_SLOTS = {"InformationRegisterList": 1, "CatalogList": 2}
 DIALOG_EDIT_COMMAND_SLOTS = {"InformationRegisterList": 3, "CatalogList": 7}
@@ -98,6 +99,17 @@ def set_dialog_edit_command(raw: list, family: str, enabled: bool) -> None:
 def set_catalog_tree(raw: list, value: bool) -> None:
     """Set the Tree flag on a CatalogList table provider."""
     raw[2][3][1][1] = int(value)
+
+
+def set_chart_tree(raw: list) -> None:
+    """Use the verified characteristic-plan tree provider record."""
+    raw[2][3][1] = [3, 1, 0, 1, 1, 1, 1, 0, [0], [1, 0], [3, 1], 0]
+
+
+def set_chart_list_with_tree(raw: list, target_id: int) -> None:
+    """Link the main characteristic-plan list to its tree by control ID."""
+    link = [0, _CHART_TREE_LINK, [1, target_id, 34]]
+    raw[2][3][1] = [3, 0, 0, 1, 1, 2, 1, 0, [0], [1, 1, link], [3, 1], 1]
 
 
 ColumnProvider = Literal["named", "valueList", "section", "list"]
