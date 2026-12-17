@@ -141,6 +141,7 @@ class Control:
     dialog_edit_command: bool | None = None
     tree_links: tuple[CatalogTreeLink, ...] = ()
     change_row_composition: bool | None = None
+    show_header: bool | None = None
     image_size_mode: int = 0
     tooltip: str | dict[str, str] | None = None
     owner_filter: str = ""
@@ -922,7 +923,7 @@ def _control(
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "editorType", "events",
             "hierarchicalView", "initialListDisplay", "ownerFilter", "providerType", "reorderRows",
-            "staticColumns", "tree", "treeLink", "stretch",
+            "staticColumns", "tree", "treeLink", "stretch", "showHeader",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -1059,6 +1060,9 @@ def _control(
             provider_source = "providerType" if "providerType" in item else "attribute"
             raise ValueError(f"{path}.{provider_source}: no ordinary table provider for this type")
         provider_is_value_table = len(provider_domain) == 1 and provider_domain[0].kind == "valueTable"
+        show_header = _optional_boolean(item, "showHeader", path)
+        if show_header is not None and table_provider_family(provider_domain) not in {"FilterCriterionList", "valueTree"}:
+            raise ValueError(f"{path}.showHeader: requires a FilterCriterionList or valueTree provider")
         hierarchical_view = _optional_boolean(item, "hierarchicalView", path)
         choice_mode = _optional_boolean(item, "choiceMode", path)
         if (hierarchical_view is not None or choice_mode is not None) and not catalog_list(provider_domain):
@@ -1200,6 +1204,7 @@ def _control(
             tree_links=tree_links,
             catalog_tree=catalog_tree,
             change_row_composition=change_row_composition,
+            show_header=show_header,
             tooltip=tooltip,
             owner_filter=owner_filter,
         )

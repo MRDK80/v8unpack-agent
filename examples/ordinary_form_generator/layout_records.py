@@ -66,6 +66,7 @@ def table_record(
     placement, name, element_id, domain: Domain, events: tuple[tuple[str, str], ...] = (),
     *, change_row_composition: bool = True, pattern_domain: Domain | None = None,
     initial_list_display: int = 0,
+    show_header: bool | None = None,
 ):
     """Build the table control. Use the native data provider for its declared domain."""
     color = [3, 4, [0]]
@@ -74,8 +75,12 @@ def table_record(
         10, 1, color, color, [6, 3, 0, 1], 0, [3, 3, [-22]], color, color,
         [3, 3, [-7]], [3, 3, [-21]], [3, 1, [-18], 0, 0, 0], [1, 0],
     ]
+    flags = 117643277
+    if show_header is False:
+        # The low bit controls the visible header strip on the verified providers.
+        flags &= ~1
     columns = [
-        15, 117643277, color, color, color, color, [3, 3, [-14]], [3, 3, [-15]],
+        15, flags, color, color, color, color, [3, 3, [-14]], [3, 3, [-15]],
         [3, 3, [-13]], 2, 2, 0, 0, 0, 0, 0, 1, 1, font, font, initial_list_display, 0,
         int(change_row_composition), [0], 0, 0, 0, 0,
     ]
