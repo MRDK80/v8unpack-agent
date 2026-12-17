@@ -1,4 +1,4 @@
-"""The native Go To group shares the platform button after opening a form."""
+"""The automatic Go To group retains native parent types from #807 and #816."""
 
 import json
 
@@ -33,15 +33,19 @@ def _go_to():
             ]}
 
 
-def test_auto_goto_reuses_native_menu_six_and_keeps_adjacent_action(tmp_path):
-    artifact = generate(_panel(tmp_path, _go_to()), tmp_path / "out")
+@pytest.mark.parametrize("item_type", [None, 7, 8])
+def test_auto_goto_reuses_native_menu_six_and_keeps_adjacent_action(tmp_path, item_type):
+    menu = _go_to()
+    if item_type is not None:
+        menu["goToItemType"] = item_type
+    artifact = generate(_panel(tmp_path, menu), tmp_path / "out")
     data = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
     record = data["Main/Bar"]["raw"][2][1][7]
     root, group = record[-2:]
     parent = root[6]
     assert [root[6][1], root[8][1]] == ['"GoTo"', '"Print"']
-    assert parent[:4] == ["7", '"GoTo"', "0", "0"]
-    assert parent[8:11] == ["99", "1", "0"] and len(parent) == 13
+    assert parent[:4] == [str(item_type or 7), '"GoTo"', "0", "0"]
+    assert parent[8:] == ["99", "1", "0", "1", "0", *(["0", "0", "0"] if item_type == 8 else [])]
     assert root[-1] == ["0", "1", record[1], parent[7], ["1", record[1], parent[7], "1"]]
     assert record[5][4][1:3] == [GO_TO_NAMESPACE, "6"]
     assert group[:5] == ["5", GO_TO_NAMESPACE, "6", "1", "3"]
@@ -65,6 +69,9 @@ def test_explicit_menu_six_retains_previous_record_type(tmp_path):
     ({"display": "text"}, "goTo requires overrideTitle=false"),
     ({"menuId": 6}, "cannot specify a separate menu ID"),
     ({"menuNamespace": GO_TO_NAMESPACE}, "cannot specify a separate menu ID"),
+    ({"goToItemType": 9}, "goToItemType: expected 7 or 8"),
+    ({"goToItemType": "8"}, "goToItemType: expected 7 or 8"),
+    ({"autoMenu": "actions", "goToItemType": 8}, "goToItemType: requires autoMenu=goTo"),
 ])
 def test_auto_goto_rejects_unconfirmed_menu_combinations(tmp_path, change, error):
     menu = _go_to()

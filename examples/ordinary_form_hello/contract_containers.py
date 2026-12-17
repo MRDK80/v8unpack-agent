@@ -34,6 +34,7 @@ class Command:
     auto_menu: str | None = None
     tooltip: str | dict[str, str] | None = None
     picture: list | None = None
+    go_to_item_type: int = 7
 
 
 def position(left, top, right, bottom):
@@ -172,9 +173,11 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
                 item[3], item[5], item[8], item[13] = 0, 0, "99", 0
                 tail = [leading_commands, 1, bar_id, item_id, [1, bar_id, item_id, 0]]
             if link_to_go_to:
-                # The native Go To group is a type-7 link, not a second explicit button.
-                item = [7, quoted(command.name), 0, 0, caption, 0, bar_id, item_id, "99", 1,
-                        command.display, 1, 0]
+                if command.go_to_item_type == 8:
+                    item[3], item[8], item[13] = 0, "99", 0
+                else:
+                    item = [7, quoted(command.name), 0, 0, caption, 0, bar_id, item_id, "99", 1,
+                            command.display, 1, 0]
                 tail = [leading_commands, 1, bar_id, item_id, [1, bar_id, item_id, 1]]
             actions.append(definition)
             menu.extend([command_id, item])

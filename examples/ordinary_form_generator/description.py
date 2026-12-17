@@ -482,7 +482,9 @@ def _commands(
         common = {"kind", "display"}
         if kind == "submenu":
             item = _object(item, {"name", "title", "commands"}, location,
-                           optional=frozenset(common | {"menuId", "menuNamespace", "overrideTitle", "autoMenu"}))
+                           optional=frozenset(common | {
+                               "menuId", "menuNamespace", "overrideTitle", "autoMenu", "goToItemType",
+                           }))
         elif kind == "separator":
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
         elif kind == "action":
@@ -511,6 +513,11 @@ def _commands(
                     raise ValueError(f"{location}.autoMenu: expected actions or goTo")
                 if "menuId" in item or "menuNamespace" in item:
                     raise ValueError(f"{location}.autoMenu: cannot specify a separate menu ID")
+            go_to_item_type = item.get("goToItemType", 7)
+            if "goToItemType" in item and auto_menu != "goTo":
+                raise ValueError(f"{location}.goToItemType: requires autoMenu=goTo")
+            if type(go_to_item_type) is not int or go_to_item_type not in (7, 8):
+                raise ValueError(f"{location}.goToItemType: expected 7 or 8")
             override_title = item.get("overrideTitle", True)
             if type(override_title) is not bool:
                 raise ValueError(f"{location}.overrideTitle: expected true or false")
@@ -553,7 +560,7 @@ def _commands(
                                      menu_definitions=menu_definitions)
             commands.append(Command(name, title, display=display, kind=kind, commands=children,
                                     override_title=override_title, menu_id=menu_id, menu_namespace=namespace,
-                                    auto_menu=auto_menu))
+                                    auto_menu=auto_menu, go_to_item_type=go_to_item_type))
             continue
         if ("handler" in item) == ("standardAction" in item):
             raise ValueError(f"{location}: specify exactly one of handler and standardAction")
