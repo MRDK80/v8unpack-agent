@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "title": "Receipt lines",
+  "size": [
+    615,
+    280
+  ],
+  "attributes": [
+    {
+      "name": "Rows",
+      "type": "valueTable"
+    }
+  ],
+  "pages": [
+    {
+      "name": "Card",
+      "title": "Table",
+      "controls": [
+        {
+          "name": "Actions",
+          "kind": "commandPanel",
+          "rect": [
+            10,
+            6,
+            602,
+            38
+          ],
+          "commands": [
+            {
+              "name": "Summary",
+              "title": "Summary",
+              "handler": "Summary"
+            },
+            {
+              "name": "Refresh",
+              "title": "Refresh",
+              "handler": "RefreshTable"
+            }
+          ]
+        },
+        {
+          "name": "Items",
+          "kind": "table",
+          "attribute": "Rows",
+          "rect": [
+            10,
+            48,
+            602,
+            255
+          ],
+          "columns": [
+            {
+              "name": "Item",
+              "title": "Item",
+              "type": {
+                "kind": "reference",
+                "name": "CatalogRef.Номенклатура"
+              }
+            },
+            {
+              "name": "Quantity",
+              "title": "Quantity",
+              "type": {
+                "kind": "number",
+                "digits": 15,
+                "fraction": 3,
+                "sign": "nonnegative"
+              },
+              "onChange": "CalculateRow"
+            },
+            {
+              "name": "Price",
+              "title": "Price",
+              "type": {
+                "kind": "number",
+                "digits": 15,
+                "fraction": 2,
+                "sign": "nonnegative"
+              },
+              "onChange": "CalculateRow"
+            },
+            {
+              "name": "Amount",
+              "title": "Amount",
+              "type": {
+                "kind": "number",
+                "digits": 15,
+                "fraction": 2,
+                "sign": "nonnegative"
+              },
+              "readOnly": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "module": "receipt_lines.bsl"
+}

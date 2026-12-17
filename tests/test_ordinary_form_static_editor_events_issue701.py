@@ -1,0 +1,112 @@
+"""Preserve actions inside all three static screen-column editor classes."""
+
+import json
+import zlib
+from base64 import b64decode
+from io import StringIO
+
+import pytest
+from v8unpack.json_container_decoder import JsonContainerDecoder
+
+from examples.ordinary_form_generator.generate import generate
+
+_MODULE = """// @DeclaredTables
+Процедура Change(Элемент)
+КонецПроцедуры
+Процедура Pick(Элемент)
+КонецПроцедуры
+Процедура Legacy(Элемент)
+КонецПроцедуры
+InitializeDeclaredTables();
+"""
+
+
+def _source(folder, static_columns, module=_MODULE):
+    source = folder / "form.json"
+    source.write_text(json.dumps({
+        "version": 1, "title": "Grid", "size": [500, 180], "module": "module.bsl",
+        "attributes": [{"name": "Rows", "type": "valueTable"}],
+        "pages": [{"name": "Main", "title": "", "controls": [{
+            "kind": "table", "name": "Grid", "attribute": "Rows", "rect": [10, 10, 490, 170],
+            "columns": [
+                {"name": "Key", "title": "Key", "type": "string", "onChange": "Legacy"},
+                {"name": "Flag", "title": "Flag", "type": "boolean"},
+                {"name": "Variant", "title": "Variant", "type": "string"},
+            ],
+            "staticColumns": static_columns,
+        }]}],
+    }), encoding="utf-8")
+    (folder / "module.bsl").write_text(module, encoding="utf-8")
+    return source
+
+
+def _column(name, data, **extra):
+    return {"name": name, "title": name, "width": 20, "data": data, **extra}
+
+
+def _unpack(artifact):
+    form = artifact.parent / "repeat/Form/MainForm"
+    grid = json.loads((form / "Form.elem.json").read_bytes())["data"]["Main/Grid"]["raw"]
+    return grid[2][2][1][23][1:], (form / "Form.obj.bsl").read_text(encoding="utf-8-sig")
+
+
+def _editor(record, slot):
+    header = record[1][1][1]
+    compressed = b64decode(header[39][0][0].removeprefix("#base64:"))
+    framed = zlib.decompress(compressed[18:], -15)
+    assert int.from_bytes(framed[:8], "little") == len(framed) - 8
+    config, = JsonContainerDecoder().decode_file(StringIO(framed[8:].decode("utf-8-sig")))
+    count, *actions = config[slot]
+    assert int(count) == len(actions)
+    return header[38], [(ordinal, name[1]) for ordinal, _, name in actions]
+
+
+def test_static_editor_actions_preserve_classes_ordinals_and_fallback(tmp_path):
+    field_events = {
+        "onChange": "Change", "onBeginChoiceFromList": "Pick", "onBeginChoice": "Pick",
+        "onClear": "Pick", "onAdjust": "Pick", "onOpen": "Pick", "onChoice": "Pick",
+        "onEndTextInput": "Pick", "onAutoCompleteText": "Pick",
+    }
+    selection_events = {
+        "onChange": "Change", "onBeginChoiceFromList": "Pick", "onClear": "Pick",
+        "onOpen": "Pick", "onChoice": "Pick",
+    }
+    columns = [
+        _column("Text", "Key", events=field_events),
+        _column("Check", "Flag", editorKind="checkBox", valueType="boolean",
+                events={"onChange": "Change"}),
+        _column("Selection", "Variant", editorKind="selectField", valueType="string",
+                editorChoices={"items": [{"value": "A", "presentation": "A"}]}, events=selection_events),
+        _column("Legacy", "Key"),
+    ]
+    records, module = _unpack(generate(_source(tmp_path, columns), tmp_path / "out"))
+    assert [record[0] for record in records] == ["737535a4-21e6-4971-8513-3e3173a9fedd"] * 4
+    assert [_editor(record, slot)[0] for record, slot in zip(records, (4, 2, 2, 4), strict=True)] == [
+        "381ed624-9217-4e63-85db-c4c3cb87daae",
+        "35af3d93-d7c7-4a2e-a8eb-bac87a1a3f26",
+        "64483e7f-3833-48e2-8c75-2c31aac49f6e",
+        "381ed624-9217-4e63-85db-c4c3cb87daae",
+    ]
+    assert [_editor(record, slot)[1] for record, slot in zip(records, (4, 2, 2, 4), strict=True)] == [
+        [(code, '"Change"' if index == 0 else '"Pick"') for index, code in enumerate(
+            ("2147483647", "1", "2", "3", "4", "5", "7", "10", "11"))],
+        [("2147483647", '"Change"')],
+        [(code, '"Change"' if index == 0 else '"Pick"') for index, code in enumerate(
+            ("2147483647", "1", "3", "5", "7"))],
+        [],
+    ]
+    assert 'Колонки["Text"].ЭлементУправления.УстановитьДействие' not in module
+    assert 'Колонки["Legacy"].ЭлементУправления.УстановитьДействие' in module
+    assert 'Новый Действие("Legacy")' in module
+
+
+@pytest.mark.parametrize(("options", "message"), [
+    ({"editorType": None, "events": {"onChange": "Change"}}, "requires an editor"),
+    ({"editorKind": "checkBox", "events": {"onOpen": "Change"}}, "unsupported keys: onOpen"),
+    ({"events": {"onChange": "Missing"}}, "missing from BSL module"),
+])
+def test_invalid_static_editor_events_are_rejected(tmp_path, options, message):
+    source = _source(tmp_path, [_column("Text", "Key", **options)])
+    with pytest.raises(ValueError, match=message):
+        generate(source, tmp_path / "out")
+    assert not (tmp_path / "out").exists()

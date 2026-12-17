@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "title": "Synthetic contract layout",
+  "size": [520, 360],
+  "attributes": [
+    {"name": "ContractNumber", "type": "string"},
+    {"name": "Counterparty", "type": "string"},
+    {"name": "Terms", "type": "valueTable"}
+  ],
+  "pages": [
+    {
+      "name": "Card",
+      "title": "Contract",
+      "controls": [
+        {
+          "name": "Actions",
+          "kind": "commandPanel",
+          "rect": [10, 8, 510, 34],
+          "anchors": {"right": {"edge": "right", "offset": -10}},
+          "commands": [
+            {"name": "ShowContract", "title": "Show contract", "handler": "ShowContract"}
+          ]
+        },
+        {
+          "name": "ContractDetails",
+          "kind": "panel",
+          "rect": [10, 44, 510, 345],
+          "anchors": {
+            "right": {"edge": "right", "offset": -10},
+            "bottom": {"edge": "bottom", "offset": -15}
+          },
+          "pages": [
+            {
+              "name": "General",
+              "title": "General",
+              "controls": [
+                {
+                  "name": "IdentityGroup", "kind": "group", "title": "Contract identity",
+                  "rect": [12, 12, 482, 34],
+                  "anchors": {"right": {"edge": "right", "offset": -18}}
+                },
+                {"name": "NumberLabel", "kind": "label", "title": "Contract number", "rect": [16, 44, 137, 66]},
+                {
+                  "name": "NumberField", "kind": "field", "attribute": "ContractNumber",
+                  "rect": [142, 44, 482, 66],
+                  "anchors": {"right": {"edge": "right", "offset": -18}}
+                },
+                {"name": "PartyLabel", "kind": "label", "title": "Counterparty", "rect": [16, 74, 137, 96]},
+                {
+                  "name": "PartyField", "kind": "field", "attribute": "Counterparty",
+                  "rect": [142, 74, 482, 96],
+                  "anchors": {"right": {"edge": "right", "offset": -18}}
+                }
+              ]
+            },
+            {
+              "name": "TermsPage",
+              "title": "Terms",
+              "controls": [
+                {
+                  "name": "TermsTable", "kind": "table", "attribute": "Terms",
+                  "rect": [12, 16, 482, 255],
+                  "anchors": {
+                    "right": {"edge": "right", "offset": -18},
+                    "bottom": {"edge": "bottom", "offset": -46}
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Additional",
+              "title": "Additional",
+              "controls": [
+                {
+                  "name": "Tax",
+                  "kind": "panel",
+                  "rect": [12, 12, 482, 178],
+                  "anchors": {"right": {"edge": "right", "offset": -18}},
+                  "pages": [
+                    {
+                      "name": "Advance",
+                      "title": "Advance",
+                      "controls": [
+                        {"name": "AdvanceLabel", "kind": "label", "title": "Advance invoice settings", "rect": [12, 20, 365, 42]}
+                      ]
+                    },
+                    {
+                      "name": "Agent",
+                      "title": "Tax agent",
+                      "controls": [
+                        {"name": "AgentLabel", "kind": "label", "title": "Supplier tax agent settings", "rect": [12, 20, 365, 42]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "module": "layout_contract.bsl"
+}
