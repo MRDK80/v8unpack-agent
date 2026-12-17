@@ -195,8 +195,11 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     set_chart_tree(raw)
                 else:
                     set_catalog_tree(raw, control.catalog_tree)
+            if control.initial_tree_root_expanded is not None:
+                raw[2][2][1][21] = int(control.initial_tree_root_expanded)
             if control.static_columns is not None:
-                set_static_columns(raw, control.static_columns, column_provider(domain), button_style)
+                set_static_columns(raw, control.static_columns, column_provider(domain), button_style,
+                                   initial_column=control.initial_column)
         elif control.binding is not None:
             binding = control.binding
             if control.kind == "label":

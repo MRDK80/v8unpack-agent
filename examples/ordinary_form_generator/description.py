@@ -102,6 +102,8 @@ class Control:
     columns: tuple[Column, ...] = ()
     static_columns: tuple[ScreenColumn, ...] | None = None
     initial_list_display: int = 0
+    initial_tree_root_expanded: bool | None = None
+    initial_column: str | None = None
     available_fields: str | None = None
     table_provider_domain: Domain | None = None
     events: tuple[tuple[str, str], ...] = ()
@@ -923,8 +925,9 @@ def _control(
         optional.update({
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "editorType", "events",
-            "hierarchicalView", "initialListDisplay", "ownerFilter", "providerType", "reorderRows",
-            "staticColumns", "tree", "treeLink", "stretch", "showHeader", "chartListProvider",
+            "hierarchicalView", "initialListDisplay", "initialTreeRootExpanded", "initialColumn",
+            "ownerFilter", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
+            "stretch", "showHeader", "chartListProvider",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -1125,6 +1128,7 @@ def _control(
                 or properties.findtext("./{*}DefaultPresentation") != "AsDescription"
             ):
                 raise ValueError(f"{path}.chartListProvider: requires a verified hierarchical plan")
+        initial_tree_root_expanded = _optional_boolean(item, "initialTreeRootExpanded", path)
         if "columns" in item and (not is_value_table or not provider_is_value_table):
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
@@ -1185,6 +1189,22 @@ def _control(
                             source_dir)
             if "staticColumns" in item else None
         )
+        initial_column = None
+        if "initialColumn" in item:
+            column_name = _name(item["initialColumn"], path + ".initialColumn")
+            if (table_provider_family(provider_domain) != "ChartOfCharacteristicTypesList"
+                    or not tree_links or catalog_tree is True or static_columns is None):
+                raise ValueError(f"{path}.initialColumn: requires a linked characteristic-plan list with staticColumns")
+            matches = [column for column in static_columns if column.name.casefold() == column_name.casefold()]
+            if len(matches) != 1 or not matches[0].visible or not matches[0].enabled or matches[0].system_column:
+                raise ValueError(f"{path}.initialColumn: expected one visible, enabled, non-system static column")
+            initial_column = matches[0].name
+        if initial_tree_root_expanded is not None and (
+            table_provider_family(provider_domain) != "ChartOfCharacteristicTypesList"
+            or catalog_tree is not True or static_columns is None
+            or not any(column.show_hierarchy and column.visible and column.enabled for column in static_columns)
+        ):
+            raise ValueError(f"{path}.initialTreeRootExpanded: requires a characteristic-plan tree with a visible hierarchy column")
         change_row_composition = item.get("changeRowComposition") if kind == "table" else None
         if "changeRowComposition" in item and type(change_row_composition) is not bool:
             raise ValueError(f"{path}.changeRowComposition: expected a boolean")
@@ -1214,6 +1234,7 @@ def _control(
             clear_button=clear_button, mask=mask,
             choice_from_list=choice_from_list, multiline=multiline, font=font, columns=columns, events=events,
             static_columns=static_columns, initial_list_display=initial_list_display,
+            initial_tree_root_expanded=initial_tree_root_expanded, initial_column=initial_column,
             table_provider_domain=provider_domain if kind == "table" else None,
             tab_order=tab_order, enabled=enabled, read_only=read_only,
             available_fields=available_fields,
@@ -1440,9 +1461,19 @@ def load_description(
             raise ValueError("description.initialFocus: expected a declared control")
         initial_focus = target.identifier
     native_names = Counter(control.name.casefold() for control in controls.values())
+    linked_chart_trees = {
+        link.control.casefold()
+        for control in controls.values()
+        if table_provider_family(control.table_provider_domain or ()) == "ChartOfCharacteristicTypesList"
+        for link in control.tree_links
+        if link.control is not None and link.selector == 34
+    }
     for control in controls.values():
         if control.chart_list_provider is not None and control.attribute != main_attribute:
             raise ValueError(f"{control.name}.chartListProvider: requires the main attribute")
+        if (control.initial_tree_root_expanded is not None
+                and control.identifier.casefold() not in linked_chart_trees):
+            raise ValueError(f"{control.name}.initialTreeRootExpanded: requires a linked characteristic-plan list")
         if native_names[control.name.casefold()] > 1:
             if control.owner_filter:
                 raise ValueError(f"{control.identifier}.ownerFilter: expected a unique native control name")

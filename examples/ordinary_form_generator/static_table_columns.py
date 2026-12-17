@@ -72,12 +72,13 @@ def _editor_configuration(config: list) -> list:
     return [["#base64:" + b64encode(data).decode("ascii")], 0]
 
 
-def _column_header(column: ScreenColumn, index: int, style: list) -> list:
+def _column_header(column: ScreenColumn, index: int, style: list, initial_column: str | None) -> list:
     color = [3, 4, [0]]
     font = [6, 3, 0, 1]
     picture = [3, 0, [0], '""', -1, -1, 1, 0]
     flags = (0xC01800 | (int(column.visible) << 10) | (int(column.enabled) << 9)
-             | (int(column.read_only) << 1) | int(column.show_hierarchy))
+             | (int(column.read_only) << 1) | int(column.show_hierarchy)
+             | (0x2000 if column.name == initial_column else 0))
     pattern = wire_pattern(column.value_type)
     header = [
         16, localized(column.title) if column.title else [1, 0], [1, 0], [1, 0],
@@ -92,8 +93,9 @@ def _column_header(column: ScreenColumn, index: int, style: list) -> list:
     return [*header, editor_class, _editor_configuration(config)]
 
 
-def _column_record(column: ScreenColumn, index: int, provider: ColumnProvider, style: list) -> list:
-    header = _column_header(column, index, style)
+def _column_record(column: ScreenColumn, index: int, provider: ColumnProvider, style: list,
+                   initial_column: str | None) -> list:
+    header = _column_header(column, index, style, initial_column)
     if provider == "named":
         names = [quoted(selector) for selector in column.selectors]
         return [_NAMED_COLUMN, [8, [8, header, [-1], [-1], [-1]], *names, 0]]
@@ -107,7 +109,8 @@ def _column_record(column: ScreenColumn, index: int, provider: ColumnProvider, s
 
 
 def set_static_columns(raw: list, columns: tuple[ScreenColumn, ...],
-                       provider: ColumnProvider, style: list) -> None:
+                       provider: ColumnProvider, style: list, *, initial_column: str | None = None) -> None:
     raw[2][2][1][23] = [len(columns), *(
-        _column_record(column, index, provider, style) for index, column in enumerate(columns)
+        _column_record(column, index, provider, style, initial_column)
+        for index, column in enumerate(columns)
     )]
