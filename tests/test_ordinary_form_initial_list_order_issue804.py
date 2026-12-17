@@ -15,10 +15,14 @@ _KINDS = {
     "DocumentJournalList": ("DocumentJournal", "DocumentJournals", "Дата"),
     "AccumulationRegisterList": ("AccumulationRegister", "AccumulationRegisters", "Период"),
     "InformationRegisterList": ("InformationRegister", "InformationRegisters", None),
+    "ChartOfCharacteristicTypesList": (
+        "ChartOfCharacteristicTypes", "ChartsOfCharacteristicTypes", "ЭтоГруппа, Наименование",
+    ),
 }
 
 
-def _source(tmp_path, family, *, order="absent", before_open=True, presentation="AsDescription"):
+def _source(tmp_path, family, *, order="absent", before_open=True, presentation="AsDescription",
+            hierarchical=True, folders_on_top=True):
     owner, directory, _ = _KINDS[family]
     metadata = tmp_path / directory / "Sample.xml"
     metadata.parent.mkdir(exist_ok=True)
@@ -26,7 +30,9 @@ def _source(tmp_path, family, *, order="absent", before_open=True, presentation=
       <InternalInfo><GeneratedType name="{family}.Sample">
         <TypeId>d5269a84-46c1-450c-bc43-0ead82bbfb88</TypeId>
       </GeneratedType></InternalInfo>
-      <Properties><Name>Sample</Name><DefaultPresentation>{presentation}</DefaultPresentation></Properties>
+      <Properties><Name>Sample</Name><DefaultPresentation>{presentation}</DefaultPresentation>
+        <Hierarchical>{str(hierarchical).lower()}</Hierarchical>
+        <FoldersOnTop>{str(folders_on_top).lower()}</FoldersOnTop></Properties>
     </{owner}></MetaDataObject>""", encoding="utf-8")
     description = {
         "version": 1, "title": "List", "size": [180, 130], "module": "module.bsl",
@@ -74,6 +80,25 @@ def test_explicit_order_overrides_inference_and_null_disables_it(tmp_path):
     source = _source(tmp_path, "CatalogList", order=None)
     module = _module(generate(source, tmp_path / "disabled", tmp_path))
     assert "Порядок.Установить" not in module
+
+
+@pytest.mark.parametrize("metadata_flags", [
+    {"hierarchical": False},
+    {"folders_on_top": False},
+    {"presentation": "AsCode"},
+])
+def test_chart_list_order_requires_verified_metadata(tmp_path, metadata_flags):
+    source = _source(tmp_path, "ChartOfCharacteristicTypesList", **metadata_flags)
+    module = _module(generate(source, tmp_path / "out", tmp_path))
+    assert "Порядок.Установить" not in module
+
+
+def test_chart_list_explicit_order_is_preserved(tmp_path):
+    source = _source(tmp_path, "ChartOfCharacteristicTypesList",
+                     order={"field": "Код", "direction": "descending"})
+    module = _module(generate(source, tmp_path / "out", tmp_path))
+    assert 'Rows.Порядок.Установить("Код Убыв")' in module
+    assert 'Rows.Порядок.Установить("ЭтоГруппа, Наименование")' not in module
 
 
 @pytest.mark.parametrize("order", [
