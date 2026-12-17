@@ -164,6 +164,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 change_row_composition=control.change_row_composition is not False,
                 pattern_domain=control.binding.domain if control.binding is not None else None,
                 initial_list_display=control.initial_list_display,
+                show_header=control.show_header,
             )
             if control.editor_type is not None:
                 set_value_list_editor_type(raw, control.editor_type)
