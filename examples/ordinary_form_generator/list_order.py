@@ -14,6 +14,7 @@ _DEFAULT_FIELDS = {
     "AccumulationRegisterList": "Период",
 }
 _PRESENTATION_OWNERS = {"CatalogList": "Catalog", "ExchangePlanList": "ExchangePlan"}
+_HIERARCHICAL_CHART_LIST = "ChartOfCharacteristicTypesList"
 _HANDLER = "ВосстановитьНачальныйПорядокСпискаПередОткрытием"
 _ROUTINE = re.compile(r"^[ \t]*(?:Процедура|Функция|Procedure|Function)\s+", re.MULTILINE | re.IGNORECASE)
 
@@ -26,6 +27,18 @@ def _default_order(reference: str, export: MetadataExport | None) -> tuple[str, 
         return None
     if family in _DEFAULT_FIELDS:
         return _DEFAULT_FIELDS[family], "ascending"
+    if family == _HIERARCHICAL_CHART_LIST:
+        owner = export.owner_object(
+            f"ChartOfCharacteristicTypes.{name}", "description.mainAttribute",
+        )
+        properties = owner.find("./{*}Properties")
+        if properties is not None and (
+            properties.findtext("./{*}Hierarchical") == "true"
+            and properties.findtext("./{*}FoldersOnTop") == "true"
+            and properties.findtext("./{*}DefaultPresentation") == "AsDescription"
+        ):
+            return "ЭтоГруппа, Наименование", "ascending"
+        return None
     owner_family = _PRESENTATION_OWNERS.get(family)
     if owner_family is None:
         return None
