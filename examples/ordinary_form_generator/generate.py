@@ -62,6 +62,7 @@ from .table_providers import (
     set_catalog_hierarchical_view,
     set_catalog_tree,
     set_chart_list_with_tree,
+    set_chart_standalone_list,
     set_chart_tree,
     set_dialog_edit_command,
     set_list_edit_mode,
@@ -179,6 +180,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 set_list_edit_mode(raw, family, control.edit_mode)
             if control.dialog_edit_command is not None:
                 set_dialog_edit_command(raw, family, control.dialog_edit_command)
+            if control.chart_list_provider == "standalone":
+                set_chart_standalone_list(raw)
             if control.tree_links:
                 if family == "ChartOfCharacteristicTypesList":
                     link = control.tree_links[0]

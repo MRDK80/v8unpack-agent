@@ -140,6 +140,7 @@ class Control:
     edit_mode: int | None = None
     dialog_edit_command: bool | None = None
     tree_links: tuple[CatalogTreeLink, ...] = ()
+    chart_list_provider: str | None = None
     change_row_composition: bool | None = None
     show_header: bool | None = None
     image_size_mode: int = 0
@@ -923,7 +924,7 @@ def _control(
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "editorType", "events",
             "hierarchicalView", "initialListDisplay", "ownerFilter", "providerType", "reorderRows",
-            "staticColumns", "tree", "treeLink", "stretch", "showHeader",
+            "staticColumns", "tree", "treeLink", "stretch", "showHeader", "chartListProvider",
         })
     if kind == "label" or kind in DATA_WIDGETS:
         optional.add("attribute")
@@ -1076,6 +1077,8 @@ def _control(
                 raise ValueError(f"{path}.availableFields: expected order or select")
             if provider_domain != (ValueType("platform", (AVAILABLE_FIELDS_UUID,)),):
                 raise ValueError(f"{path}.availableFields: requires the report builder's available fields")
+        if "chartListProvider" in item and ("tree" in item or "treeLink" in item):
+            raise ValueError(f"{path}.chartListProvider: cannot be combined with tree or treeLink")
         tree_links: tuple[CatalogTreeLink, ...] = ()
         if "treeLink" in item:
             provider_family = table_provider_family(provider_domain)
@@ -1101,6 +1104,27 @@ def _control(
                     raise ValueError(f"{path}.tree: characteristic-plan tree requires true")
             elif provider_family != "CatalogList":
                 raise ValueError(f"{path}.tree: requires a CatalogList provider")
+        chart_list_provider = item.get("chartListProvider")
+        if "chartListProvider" in item:
+            if chart_list_provider != "standalone" or type(chart_list_provider) is not str:
+                raise ValueError(f"{path}.chartListProvider: expected standalone")
+            if binding is None or binding.segments or "providerType" in item:
+                raise ValueError(f"{path}.chartListProvider: requires a directly bound table attribute")
+            if table_provider_family(provider_domain) != "ChartOfCharacteristicTypesList":
+                raise ValueError(f"{path}.chartListProvider: requires a characteristic-plan list")
+            if metadata_root is None:
+                raise ValueError(f"{path}.chartListProvider: requires metadata-root")
+            owner_name = provider_domain[0].reference.partition(".")[2]
+            owner = metadata_root.owner_object(
+                f"ChartOfCharacteristicTypes.{owner_name}", path + ".chartListProvider",
+            )
+            properties = owner.find("./{*}Properties")
+            if properties is None or (
+                properties.findtext("./{*}Hierarchical") != "true"
+                or properties.findtext("./{*}FoldersOnTop") != "true"
+                or properties.findtext("./{*}DefaultPresentation") != "AsDescription"
+            ):
+                raise ValueError(f"{path}.chartListProvider: requires a verified hierarchical plan")
         if "columns" in item and (not is_value_table or not provider_is_value_table):
             raise ValueError(f"{path}.columns: declared value-table columns require valueTable")
         if kind != "table" and is_value_table:
@@ -1203,6 +1227,7 @@ def _control(
             edit_mode=edit_mode, dialog_edit_command=dialog_edit_command,
             tree_links=tree_links,
             catalog_tree=catalog_tree,
+            chart_list_provider=chart_list_provider,
             change_row_composition=change_row_composition,
             show_header=show_header,
             tooltip=tooltip,
@@ -1416,6 +1441,8 @@ def load_description(
         initial_focus = target.identifier
     native_names = Counter(control.name.casefold() for control in controls.values())
     for control in controls.values():
+        if control.chart_list_provider is not None and control.attribute != main_attribute:
+            raise ValueError(f"{control.name}.chartListProvider: requires the main attribute")
         if native_names[control.name.casefold()] > 1:
             if control.owner_filter:
                 raise ValueError(f"{control.identifier}.ownerFilter: expected a unique native control name")
