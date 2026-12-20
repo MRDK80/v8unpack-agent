@@ -22,10 +22,24 @@ _CLASSES = {
 _ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
 
 
+_FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
+FORM_CLOSE_NUMBER = "10"
+_ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+
+
+def is_form_close_payload(payload: list) -> bool:
+    """Identify the observed form-level Close command, including its context."""
+    return (len(payload) == 7
+            and payload[:4] == ["6", FORM_CLOSE_NUMBER, _ZERO_UUID, "142"]
+            and payload[4] == list(_FORM_COMMAND_CONTEXT)
+            and payload[5:] == ["0", "1"])
+
+
 @dataclass(frozen=True)
 class ExplicitMenu:
     section: list
     root_key: tuple[str, str]
+    has_form_close: bool = False
 
 
 def _record(value, keys: set[str], path: str) -> dict:
@@ -195,13 +209,19 @@ def _payload(value, action_class: str, path: str) -> list:
     if action_class == "standard":
         row = _record(value, {"payloadTag", "platformNumberToken", "platformUuid",
                               "standardActionToken", "parentReference", "unverifiedSlot5", "unverifiedSlot6"}, path)
-        return [_literal(row["payloadTag"], "6", path + ".payloadTag"),
+        parent_path = path + ".parentReference"
+        parent = _record(row["parentReference"],
+                         {"tagToken", "kindToken", "namespace", "numberToken", "markerToken"}, parent_path)
+        wire = [_literal(row["payloadTag"], "6", path + ".payloadTag"),
                 _number(row["platformNumberToken"], path + ".platformNumberToken"),
                 _uuid(row["platformUuid"], path + ".platformUuid"),
                 _number(row["standardActionToken"], path + ".standardActionToken"),
-                _reference(row["parentReference"], path + ".parentReference"),
+                [parent[key] for key in ("tagToken", "kindToken", "namespace", "numberToken", "markerToken")],
                 _number(row["unverifiedSlot5"], path + ".unverifiedSlot5"),
                 _number(row["unverifiedSlot6"], path + ".unverifiedSlot6")]
+        if not is_form_close_payload(wire):
+            wire[4] = _reference(parent, parent_path)
+        return wire
     row = _record(value, {"payloadTag", "childNamespace", "childNumberToken",
                           "parentReference", "unverifiedSlot4", "unverifiedSlot5"}, path)
     return [_literal(row["payloadTag"], "4", path + ".payloadTag"),
@@ -392,4 +412,7 @@ def parse_explicit_menu(value, path: str) -> ExplicitMenu:
                _literal(header["modeToken"], "1", path + ".sectionHeader.modeToken"),
                str(len(rendered_actions)), *rendered_actions,
                str(len(rendered_collections)), *rendered_collections]
-    return ExplicitMenu(section, root_key)
+    return ExplicitMenu(section, root_key, has_form_close=any(
+        action[3].casefold() == "fbe38877-b914-4fd5-8540-07dde06ba2e1"
+        and is_form_close_payload(action[4]) for action in rendered_actions
+    ))

@@ -313,3 +313,50 @@ def test_rejects_broken_submenu_and_tail_links(tmp_path, change):
     change(model)
     with pytest.raises(ValueError):
         load_description(_write_description(tmp_path, _control(model)))
+
+
+def _form_close_model() -> dict:
+    model = _model()
+    standard = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
+    model["actions"][0].update(
+        classUuid=standard, className="standard", flagsToken="6",
+        captionRecords=[_caption("Закрыть")] * 2, bslActionExtension=None,
+        payload={"payloadTag": "6", "platformNumberToken": "10",
+                 "platformUuid": "00000000-0000-0000-0000-000000000000",
+                 "standardActionToken": "142",
+                 "parentReference": {"tagToken": "1", "kindToken": "0",
+                                     "namespace": "357c6a54-357d-425d-a2bd-22f4f6e86c87",
+                                     "numberToken": "2147483647", "markerToken": "0"},
+                 "unverifiedSlot5": "0", "unverifiedSlot6": "1"},
+    )
+    model["collections"][0]["entries"][0].update(
+        actionClass=standard, nameToken='"Close"', displayName="Close", caption=_caption("Закрыть"),
+    )
+    return model
+
+
+def test_form_close_preserves_number_without_allocating_it_to_a_control(tmp_path):
+    model = _form_close_model()
+    path = _write_description(tmp_path, _control(model))
+    description = json.loads(path.read_text())
+    description["pages"][0]["controls"].extend(
+        {"kind": "label", "name": f"Label{index}", "title": f"Label {index}",
+         "rect": [4 + index, 34, 30 + index, 49]} for index in range(10)
+    )
+    path.write_text(json.dumps(description, ensure_ascii=False))
+    generate(path, tmp_path / "build")
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())["data"]
+    assert {entry["id"] for entry in repeated.values() if isinstance(entry, dict) and "id" in entry} == {
+        str(number) for number in range(2, 14) if number != 10
+    }
+    assert repeated["Main/Bar"]["raw"][2][1][7][5][4] == [
+        "6", "10", "00000000-0000-0000-0000-000000000000", "142",
+        ["1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0"], "0", "1",
+    ]
+
+
+def test_form_close_reference_does_not_apply_to_a_different_standard_action(tmp_path):
+    model = _form_close_model()
+    model["actions"][0]["payload"]["standardActionToken"] = "141"
+    with pytest.raises(ValueError, match=r"parentReference\.kindToken"):
+        load_description(_write_description(tmp_path, _control(model)))

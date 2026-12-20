@@ -43,6 +43,7 @@ from .document_catalog_context import (
     with_document_catalog_context,
 )
 from .events import set_events, set_form_events
+from .explicit_menu import FORM_CLOSE_NUMBER
 from .generated_types import MetadataExport
 from .layout_records import (
     attach_edges,
@@ -113,8 +114,11 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             {"name": name, "id": prop_id, "raw": [[prop_id], 0, 0, 1, quoted(name), pattern]}
         )
 
-    controls = walk_controls(control for page in description.pages for control in page.controls)
-    identifiers = {control.identifier.casefold(): str(index) for index, control in enumerate(controls, start=2)}
+    controls = list(walk_controls(control for page in description.pages for control in page.controls))
+    reserved = {FORM_CLOSE_NUMBER} if any(control.explicit_menu and control.explicit_menu.has_form_close
+                                          for control in controls) else set()
+    ids = (str(index) for index in range(2, 2 + len(controls) + len(reserved)) if str(index) not in reserved)
+    identifiers = {control.identifier.casefold(): element_id for control, element_id in zip(controls, ids)}
     bindings: list[tuple[str, Binding]] = []
     tables: dict[str, str] = {}
 
