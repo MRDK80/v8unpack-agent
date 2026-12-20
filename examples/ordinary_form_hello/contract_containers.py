@@ -35,6 +35,9 @@ class Command:
     tooltip: str | dict[str, str] | None = None
     picture: list | None = None
     go_to_item_type: int = 7
+    bsl_caption_records: tuple[str | dict[str, str], str | dict[str, str]] | None = None
+    bsl_auxiliary: tuple[int, int, int] | None = None
+    bsl_trailer: int = 0
 
 
 def position(left, top, right, bottom):
@@ -155,14 +158,22 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
                     action_caption = localized(command.action_title) if command.action_title else [1, 0]
                 presentation = [1, handler, action_caption, caption, caption, picture, [0, 0, 0]]
                 flags = 0
-                overrides = []
-                if command.tooltip is not None:
+                overrides: list = []
+                if command.bsl_caption_records is not None:
+                    flags |= 6
+                    overrides.extend(localized(record) if record else [1, 0]
+                                     for record in command.bsl_caption_records)
+                elif command.tooltip is not None:
                     flags |= 2  # Use the explicit tooltip, including an empty one.
                     overrides.append(localized(command.tooltip) if command.tooltip else [1, 0])
                 if command.picture is not None:
                     flags |= 1
                     overrides.append(command.picture)
-                definition = [7, command_id, 1, _BSL_ACTION_ID, [3, handler, presentation], flags, *overrides, 0]
+                if command.bsl_auxiliary is not None:
+                    flags |= 8
+                    overrides.append(list(command.bsl_auxiliary))
+                definition = [7, command_id, 1, _BSL_ACTION_ID, [3, handler, presentation],
+                              flags, *overrides, command.bsl_trailer]
             else:
                 definition = [6, command_id, 1, STANDARD_ACTION_ID, command.action, 0]
             item = [8, quoted(command.name), 0, 1, caption, int(role != 2 and command.override_title), bar_id, item_id, "1e2",
