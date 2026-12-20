@@ -53,6 +53,26 @@ def test_auto_goto_reuses_native_menu_six_and_keeps_adjacent_action(tmp_path, it
     assert group[-1] == ["3", "0", ["0"]]
 
 
+def test_type_eight_auto_goto_keeps_adjacent_extended_bsl_action(tmp_path):
+    menu = _go_to()
+    menu["goToItemType"] = 8
+    source = _panel(tmp_path, menu)
+    description = json.loads(source.read_text(encoding="utf-8"))
+    adjacent = description["pages"][0]["controls"][0]["commands"][1]
+    adjacent["bslActionExtension"] = {"auxiliary": [0, 122, 0], "trailer": 1}
+    source.write_text(json.dumps(description), encoding="utf-8")
+
+    artifact = generate(source, tmp_path / "out")
+    data = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
+    section = data["Main/Bar"]["raw"][2][1][7]
+    root, group = section[-2:]
+    assert root[6][:4] == ["8", '"GoTo"', "0", "0"]
+    assert group[:5] == ["5", GO_TO_NAMESPACE, "6", "1", "3"]
+    definitions = section[5:5 + int(section[4])]
+    action = next(item for item in definitions if item[1] == root[7])
+    assert action[5:] == ["8", ["0", "122", "0"], "1"]
+
+
 def test_explicit_menu_six_retains_previous_record_type(tmp_path):
     menu = _go_to()
     del menu["autoMenu"]

@@ -490,7 +490,8 @@ def _commands(
         elif kind == "action":
             item = _object(item, {"name", "title"}, location,
                            optional=frozenset(common | {"handler", "standardAction", "overrideTitle",
-                                                       "tooltip", "key", "actionTitle", "picture"}))
+                                                       "tooltip", "key", "actionTitle", "picture",
+                                                       "bslActionExtension"}))
         else:
             raise ValueError(f"{location}.kind: expected action, submenu or separator")
         name = _name(item["name"], location + ".name", None if kind == "separator" or "key" in item else seen)
@@ -587,8 +588,35 @@ def _commands(
             if not isinstance(action, str):
                 raise ValueError(f"{location}.picture: requires a BSL handler")
             picture = read_picture(item["picture"], source_dir, metadata_root, location + ".picture")
+        caption_records = None
+        auxiliary = None
+        trailer = 0
+        if "bslActionExtension" in item:
+            extension_path = location + ".bslActionExtension"
+            if not isinstance(action, str):
+                raise ValueError(f"{extension_path}: requires a BSL handler")
+            extension = _object(item["bslActionExtension"], {"auxiliary", "trailer"}, extension_path,
+                                optional=frozenset({"captionRecords"}))
+            values = _array(extension["auxiliary"], extension_path + ".auxiliary")
+            if (len(values) != 3 or type(values[0]) is not int or values[0] != 0
+                    or any(type(value) is not int or not 0 <= value <= 4294967295 for value in values[1:])):
+                raise ValueError(f"{extension_path}.auxiliary: expected [0, uint32, uint32]")
+            auxiliary = values[0], values[1], values[2]
+            trailer = extension["trailer"]
+            if type(trailer) is not int or trailer not in (1, 2):
+                raise ValueError(f"{extension_path}.trailer: expected 1 or 2")
+            if "captionRecords" in extension:
+                if "tooltip" in item:
+                    raise ValueError(f"{extension_path}.captionRecords: conflicts with tooltip")
+                captions = _array(extension["captionRecords"], extension_path + ".captionRecords")
+                if len(captions) != 2:
+                    raise ValueError(f"{extension_path}.captionRecords: expected two localized captions")
+                caption_records = (_command_caption(captions[0], extension_path + ".captionRecords[0]"),
+                                   _command_caption(captions[1], extension_path + ".captionRecords[1]"))
         commands.append(Command(name, title, action, display, override_title=override_title,
-                                action_title=action_title, tooltip=tooltip, picture=picture))
+                                action_title=action_title, tooltip=tooltip, picture=picture,
+                                bsl_caption_records=caption_records, bsl_auxiliary=auxiliary,
+                                bsl_trailer=trailer))
     return tuple(commands)
 
 
