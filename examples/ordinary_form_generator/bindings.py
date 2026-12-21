@@ -8,6 +8,8 @@ from .generated_types import MetadataExport, UnknownGeneratedType
 from .report_builder import REPORT_BUILDER_PROPERTIES, REPORT_BUILDER_UUID
 from .type_patterns import (
     CONSTANTS_SET_UUID,
+    SETTINGS_COMPOSER_STRUCTURE_UUID,
+    SETTINGS_COMPOSER_UUID,
     Domain,
     UnsupportedMetadataType,
     ValueType,
@@ -109,6 +111,8 @@ def _standard_domain(name: str, node: ElementTree.Element, owner: str, export: M
 
 def _step(step, domain: Domain | None, export: MetadataExport | None, path: str):
     if type(step) is int:
+        if step == 0 and domain == (ValueType("platform", (SETTINGS_COMPOSER_UUID,)),):
+            return ("0",), (ValueType("platform", (SETTINGS_COMPOSER_STRUCTURE_UUID,)),)
         return (str(step),), None
     if domain == (ValueType("platform", (CONSTANTS_SET_UUID,)),):
         if isinstance(step, str) and step.isidentifier():

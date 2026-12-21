@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .report_builder import REPORT_BUILDER_PROVIDERS
-from .type_patterns import Domain, wire_pattern
+from .type_patterns import SETTINGS_COMPOSER_STRUCTURE_UUID, Domain, wire_pattern
 
 _DOCUMENT_LIST = ["8d9c2111-ed81-11d5-b9b6-0050bae0a95d", [2, [0], [3, 1, [0, 1]]]]
 _CHART_TREE_LINK = "1fd7d9d4-0172-40e8-a7c6-b17e872d8c75"
@@ -37,6 +37,7 @@ _PROVIDERS = {
     "InformationRegisterList": ["4b4bf134-a7d5-4277-bb6b-8b3a07fc1527", [5, 0, 0, 0, [1, 0]]],
     "InformationRegisterRecordSet": ["889101b1-b195-4125-88a8-4c7d6ed6d12b", [7, 0, 1, [0, 1]]],
     "TaskList": ["6438f3ff-436d-4690-a134-d62bf247035b", [3, 1, 1, [0], 0, [3, 1, [0, 1]], 0]],
+    SETTINGS_COMPOSER_STRUCTURE_UUID: ["64bbd0e1-5ca6-4df7-aeb6-7a8e825ea9d1", [3, 1, 0]],
     **REPORT_BUILDER_PROVIDERS,
 }
 
