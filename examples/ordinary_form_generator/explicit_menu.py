@@ -13,14 +13,18 @@ from uuid import UUID
 
 from .native_locales import serialized_text
 
+_STANDARD_ACTION = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
 _CLASSES = {
     "e1692cc2-605b-4535-84dd-28440238746c": ("bsl", {0, 1, 2, 3, 6, 7, 8, 9, 11, 14, 15}),
     "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6": ("separator", {0, 1, 3, 5, 6, 7, 15}),
-    "fbe38877-b914-4fd5-8540-07dde06ba2e1": ("standard", {0, 6}),
+    _STANDARD_ACTION: ("standard", {0, 6}),
     "c93a51ed-b2d1-47f1-948d-38373f8710af": ("submenu", {0}),
 }
 _ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
-
+_AUTO_MODES = {
+    ("9d0a2e40-b978-11d4-84b6-008048da06df", "0"),
+    ("328c234b-87b7-4e20-9d41-45ffb6719ed9", "1"),
+}
 
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
 FORM_CLOSE_NUMBER = "10"
@@ -40,6 +44,8 @@ class ExplicitMenu:
     section: list
     root_key: tuple[str, str]
     has_form_close: bool = False
+    auto_mode: tuple[str, str] | None = None
+    target_links: tuple[tuple[str, str], ...] = ()
 
 
 def _record(value, keys: set[str], path: str) -> dict:
@@ -127,8 +133,15 @@ def _caption(value, path: str) -> list:
     return result
 
 
-def _reference(value, path: str) -> list:
+def _reference(value, path: str, *, auto_standard: bool = False) -> list:
     row = _record(value, {"tagToken", "kindToken", "namespace", "numberToken", "markerToken"}, path)
+    if auto_standard:
+        observed = (_FORM_COMMAND_CONTEXT, ("1", "99", _ROOT, "4", "0"))
+        rendered = (row["tagToken"], row["kindToken"], row["namespace"],
+                    row["numberToken"], row["markerToken"])
+        if rendered not in observed:
+            raise ValueError(f"{path}: unverified standard-action parent reference")
+        return list(rendered)
     return [_literal(row["tagToken"], "1", path + ".tagToken"),
             _literal(row["kindToken"], "99", path + ".kindToken"),
             _uuid(row["namespace"], path + ".namespace"),
@@ -181,7 +194,7 @@ def _picture(value, path: str) -> list:
             _quoted(row["unverifiedSlot9"], path + ".unverifiedSlot9")]
 
 
-def _payload(value, action_class: str, path: str) -> list:
+def _payload(value, action_class: str, path: str, *, auto: bool = False) -> list:
     if action_class == "bsl":
         row = _record(value, {"payloadTag", "handlerToken", "presentation"}, path)
         presentation = _record(row["presentation"],
@@ -220,7 +233,7 @@ def _payload(value, action_class: str, path: str) -> list:
                 _number(row["unverifiedSlot5"], path + ".unverifiedSlot5"),
                 _number(row["unverifiedSlot6"], path + ".unverifiedSlot6")]
         if not is_form_close_payload(wire):
-            wire[4] = _reference(parent, parent_path)
+            wire[4] = _reference(parent, parent_path, auto_standard=auto)
         return wire
     row = _record(value, {"payloadTag", "childNamespace", "childNumberToken",
                           "parentReference", "unverifiedSlot4", "unverifiedSlot5"}, path)
@@ -232,10 +245,11 @@ def _payload(value, action_class: str, path: str) -> list:
             _number(row["unverifiedSlot5"], path + ".unverifiedSlot5")]
 
 
-def _action(value, order: int, path: str) -> list:
-    row = _record(value, {"order", "recordTag", "uuid", "availabilityToken", "classUuid",
-                          "className", "payload", "flagsToken", "captionRecords", "pictureOverride",
-                          "bslActionExtension", "auxiliaryOtherClass", "trailerToken"}, path)
+def _action(value, order: int, path: str, *, auto: bool = False) -> list:
+    keys = {"order", "recordTag", "uuid", "availabilityToken", "classUuid",
+            "className", "payload", "flagsToken", "captionRecords", "pictureOverride",
+            "bslActionExtension", "auxiliaryOtherClass", "trailerToken"}
+    row = _record(value, keys | ({"trailerPresent"} if auto else set()), path)
     if type(row["order"]) is not int or row["order"] != order:
         raise ValueError(f"{path}.order: expected {order}")
     class_uuid = _uuid(row["classUuid"], path + ".classUuid")
@@ -262,10 +276,13 @@ def _action(value, order: int, path: str) -> list:
     extension = row["bslActionExtension"]
     if bool(extension is not None) != (class_name == "bsl" and bool(flags & 8)):
         raise ValueError(f"{path}.bslActionExtension: differs from verified BSL flags")
-    result = [_literal(row["recordTag"], "7", path + ".recordTag"),
+    present = row["trailerPresent"] if auto else True
+    if type(present) is not bool:
+        raise ValueError(f"{path}.trailerPresent: expected a boolean")
+    result = [_literal(row["recordTag"], "7" if present else "6", path + ".recordTag"),
               _uuid(row["uuid"], path + ".uuid"),
               _literal(row["availabilityToken"], "1", path + ".availabilityToken"),
-              class_uuid, _payload(row["payload"], class_name, path + ".payload"), flags_token]
+              class_uuid, _payload(row["payload"], class_name, path + ".payload", auto=auto), flags_token]
     result.extend(_caption(c, path + ".captionRecords") for c in captions)
     if flags & 1:
         result.append(_picture(row["pictureOverride"], path + ".pictureOverride"))
@@ -280,41 +297,85 @@ def _action(value, order: int, path: str) -> list:
         result.append([_literal(aux_other["slot0"], "0", path + ".auxiliaryOtherClass.slot0"),
                        _number(aux_other["slot1"], path + ".auxiliaryOtherClass.slot1"),
                        _number(aux_other["slot2"], path + ".auxiliaryOtherClass.slot2")])
-    trailer = _text(row["trailerToken"], path + ".trailerToken")
-    if trailer not in ("1", "2"):
-        raise ValueError(f"{path}.trailerToken: unsupported trailer")
-    result.append(trailer)
+    if not present:
+        if class_name not in ("standard", "separator") or flags != 0 or row["trailerToken"] is not None:
+            raise ValueError(f"{path}.trailerPresent: unverified trailer omission")
+    else:
+        trailer = _text(row["trailerToken"], path + ".trailerToken")
+        allowed_trailers = ("0", "1", "2") if auto and class_name in ("submenu", "separator") else ("1", "2")
+        if trailer not in allowed_trailers:
+            raise ValueError(f"{path}.trailerToken: unsupported trailer")
+        result.append(trailer)
     return result
 
 
-def _item(value, path: str) -> list:
-    row = _record(value, {"actionUuid", "actionClass", "itemTag", "nameToken", "displayName",
-                          "caption", "overrideFlag", "identity", "role", "display", "unverifiedSlots"}, path)
+def _item(value, path: str, *, auto: bool = False) -> list:
+    keys = {"actionUuid", "actionClass", "itemTag", "nameToken", "displayName",
+            "caption", "overrideFlag", "identity", "role", "display", "unverifiedSlots"}
+    row = _record(value, keys | ({"recordShape"} if auto else set()), path)
+    short = auto and row["recordShape"] == "short-7"
+    if auto and (row["recordShape"], row["itemTag"]) not in (("short-7", "7"), ("long-8", "8")):
+        raise ValueError(f"{path}.recordShape: unsupported item shape")
     name = _quoted(row["nameToken"], path + ".nameToken")
     if row["displayName"] != serialized_text(name):
         raise ValueError(f"{path}.displayName: differs from name token")
     identity = _record(row["identity"], {"namespace", "number"}, path + ".identity")
-    slots = _record(row["unverifiedSlots"],
-                    {"slot2", "slot3", "slot8", "slot11", "slot12", "slot13", "slot14", "slot15"},
+    slot_keys = {"slot2", "slot3", "slot8", "slot11", "slot12"}
+    slots = _record(row["unverifiedSlots"], slot_keys if short else slot_keys | {"slot13", "slot14", "slot15"},
                     path + ".unverifiedSlots")
-    return [_literal(row["itemTag"], "8", path + ".itemTag"), name,
-            _literal(slots["slot2"], "0", path + ".unverifiedSlots.slot2"),
-            _number(slots["slot3"], path + ".unverifiedSlots.slot3"),
+    slot2 = _number(slots["slot2"], path + ".unverifiedSlots.slot2", maximum=1) if auto else _literal(
+        slots["slot2"], "0", path + ".unverifiedSlots.slot2")
+    slot3 = _number(slots["slot3"], path + ".unverifiedSlots.slot3")
+    slot8 = _text(slots["slot8"], path + ".unverifiedSlots.slot8")
+    if auto and (slot2 not in ({"0"} if short else {"0", "1"})
+                 or slot3 not in ({"1"} if short else {str(n) for n in range(11)} | {"12", "16"})
+                 or slot8 not in ({"1e2", "100"} if short else {"1e2", "99"})
+                 or row["display"] not in ("0", "1", "2", "3")):
+        raise ValueError(f"{path}: unverified auto-menu item token")
+    if not auto:
+        _literal(slot8, "1e2", path + ".unverifiedSlots.slot8")
+    result = [_literal(row["itemTag"], "7" if short else "8", path + ".itemTag"), name,
+            slot2, slot3,
             _caption(row["caption"], path + ".caption"),
             _number(row["overrideFlag"], path + ".overrideFlag", maximum=1),
             _uuid(identity["namespace"], path + ".identity.namespace"),
             _number(identity["number"], path + ".identity.number"),
-            _literal(slots["slot8"], "1e2", path + ".unverifiedSlots.slot8"),
+            slot8,
             _number(row["role"], path + ".role", maximum=2),
             _number(row["display"], path + ".display"),
             _literal(slots["slot11"], "1", path + ".unverifiedSlots.slot11"),
-            _literal(slots["slot12"], "0", path + ".unverifiedSlots.slot12"),
-            _number(slots["slot13"], path + ".unverifiedSlots.slot13", maximum=1),
-            _literal(slots["slot14"], "0", path + ".unverifiedSlots.slot14"),
-            _literal(slots["slot15"], "0", path + ".unverifiedSlots.slot15")]
+            _literal(slots["slot12"], "0", path + ".unverifiedSlots.slot12")]
+    if not short:
+        result.extend((_number(slots["slot13"], path + ".unverifiedSlots.slot13", maximum=1),
+                       _literal(slots["slot14"], "0", path + ".unverifiedSlots.slot14"),
+                       _literal(slots["slot15"], "0", path + ".unverifiedSlots.slot15")))
+    return result
 
 
-def _collection(value, order: int, path: str) -> list:
+def _auto_placement_tail(value, path: str) -> list:
+    tail = _record(value, {"kind", "leadingToken", "linkCountToken", "placements"}, path)
+    placements = _list(tail["placements"], path + ".placements", maximum=10000)
+    count = _number(tail["linkCountToken"], path + ".linkCountToken")
+    if int(count) != len(placements):
+        raise ValueError(f"{path}: placement count differs")
+    if count not in ("1", "2", "3") or tail["leadingToken"] not in ("0", "2"):
+        raise ValueError(f"{path}: unverified auto-placement tokens")
+    flat: list[str] = []
+    nested: list[str] = [count]
+    for index, placement_value in enumerate(placements):
+        link_path = f"{path}.placements[{index}]"
+        link = _record(placement_value, {"namespace", "itemNumber", "marker"}, link_path)
+        namespace = _uuid(link["namespace"], link_path + ".namespace")
+        number = _number(link["itemNumber"], link_path + ".itemNumber")
+        marker = _number(link["marker"], link_path + ".marker")
+        if marker not in ("0", "1"):
+            raise ValueError(f"{link_path}.marker: unverified auto-placement token")
+        flat.extend((namespace, number))
+        nested.extend((namespace, number, marker))
+    return [tail["leadingToken"], count, *flat, nested]
+
+
+def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
     row = _record(value, {"order", "key", "collectionTag", "headerMarker", "entries", "tail"}, path)
     if type(row["order"]) is not int or row["order"] != order:
         raise ValueError(f"{path}.order: expected {order}")
@@ -324,11 +385,22 @@ def _collection(value, order: int, path: str) -> list:
               _uuid(key["namespace"], path + ".key.namespace"),
               _number(key["number"], path + ".key.number"),
               _number(row["headerMarker"], path + ".headerMarker"), str(len(entries))]
+    if auto and row["headerMarker"] not in ("0", "1"):
+        raise ValueError(f"{path}.headerMarker: unverified auto-menu token")
     for index, entry in enumerate(entries):
         entry_path = f"{path}.entries[{index}]"
-        item = _item(entry, entry_path)
+        item = _item(entry, entry_path, auto=auto)
         result.extend((_uuid(entry["actionUuid"], entry_path + ".actionUuid"), item))
-    tail = _record(row["tail"], {"leadingToken", "modeToken", "anchorCountToken", "anchors"}, path + ".tail")
+    if auto and isinstance(row["tail"], dict) and row["tail"].get("kind") == "auto-placement":
+        result.append(_auto_placement_tail(row["tail"], path + ".tail"))
+        return result
+    tail = _record(row["tail"], {"leadingToken", "modeToken", "anchorCountToken", "anchors"}
+                   | ({"kind"} if auto else set()), path + ".tail")
+    if auto:
+        _literal(tail["kind"], "standard", path + ".tail.kind")
+        if (tail["leadingToken"] not in ("-1", "0", "1", "2", "3", "4", "5", "6")
+                or tail["modeToken"] != "0" or tail["anchorCountToken"] not in ("0", "1")):
+            raise ValueError(f"{path}.tail: unverified standard auto-menu tail tokens")
     anchors = _list(tail["anchors"], path + ".tail.anchors", maximum=10000)
     anchor_count = _number(tail["anchorCountToken"], path + ".tail.anchorCountToken")
     if int(anchor_count) != len(anchors):
@@ -337,6 +409,8 @@ def _collection(value, order: int, path: str) -> list:
     for index, anchor in enumerate(anchors):
         anchor_path = f"{path}.tail.anchors[{index}]"
         link = _record(anchor, {"namespace", "itemNumber", "marker"}, anchor_path)
+        if auto:
+            _literal(link["marker"], "0", anchor_path + ".marker")
         anchor_record.extend((_uuid(link["namespace"], anchor_path + ".namespace"),
                               _number(link["itemNumber"], anchor_path + ".itemNumber"),
                               _number(link["marker"], anchor_path + ".marker")))
@@ -345,11 +419,18 @@ def _collection(value, order: int, path: str) -> list:
     return result
 
 
-def parse_explicit_menu(value, path: str) -> ExplicitMenu:
+def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> ExplicitMenu:
     """Render a bounded, structured declaration and verify its local links."""
-    row = _record(value, {"schemaVersion", "rootKey", "sectionHeader", "actions", "collections"}, path)
-    if type(row["schemaVersion"]) is not int or row["schemaVersion"] != 0:
-        raise ValueError(f"{path}.schemaVersion: expected 0")
+    if not isinstance(value, dict):
+        raise TypeError(f"{path}: expected an object")
+    schema = value.get("schemaVersion")
+    if type(schema) is not int or schema not in (0, 1):
+        raise ValueError(f"{path}.schemaVersion: expected 0 or 1")
+    auto = schema == 1
+    if auto != auto_fill:
+        raise ValueError(f"{path}: schemaVersion 1 requires autoFill; version 0 forbids it")
+    row = _record(value, {"schemaVersion", "rootKey", "sectionHeader", "actions", "collections"}
+                  | ({"autoPanel", "standardTargetLinks"} if auto else set()), path)
     root = _list(row["rootKey"], path + ".rootKey", maximum=2)
     if len(root) != 2:
         raise ValueError(f"{path}.rootKey: expected namespace and number")
@@ -360,11 +441,11 @@ def parse_explicit_menu(value, path: str) -> ExplicitMenu:
     action_namespace = _uuid(header["actionNamespace"], path + ".sectionHeader.actionNamespace")
     actions = _list(row["actions"], path + ".actions", maximum=10000)
     collections = _list(row["collections"], path + ".collections", maximum=10000)
-    if not actions or not collections:
-        raise ValueError(f"{path}: actions and collections must be nonempty")
-    rendered_actions = [_action(action, index, f"{path}.actions[{index}]")
+    if not collections or (not auto and not actions):
+        raise ValueError(f"{path}: collections must be nonempty; static menus also require actions")
+    rendered_actions = [_action(action, index, f"{path}.actions[{index}]", auto=auto)
                         for index, action in enumerate(actions)]
-    rendered_collections = [_collection(collection, index, f"{path}.collections[{index}]")
+    rendered_collections = [_collection(collection, index, f"{path}.collections[{index}]", auto=auto)
                             for index, collection in enumerate(collections)]
     action_ids = [action[1].casefold() for action in rendered_actions]
     if len(set(action_ids)) != len(action_ids):
@@ -400,8 +481,15 @@ def parse_explicit_menu(value, path: str) -> ExplicitMenu:
                 parent = action[4][3][2].casefold(), action[4][3][3]
                 if child not in keys or parent != key or item[9] != "1":
                     raise ValueError(f"{path}: submenu link differs from panel keys")
-        for index in range(int(collection[-1][2][0])):
-            anchor = collection[-1][2][1 + 3 * index].casefold(), collection[-1][2][2 + 3 * index]
+        tail = collections[collection_index]["tail"]
+        if auto and tail["kind"] == "auto-placement":
+            anchors = [(link["namespace"].casefold(), link["itemNumber"])
+                       for link in tail["placements"]]
+        else:
+            anchors = [(collection[-1][2][1 + 3 * index].casefold(),
+                        collection[-1][2][2 + 3 * index])
+                       for index in range(int(collection[-1][2][0]))]
+        for anchor in anchors:
             if anchor not in local_items or local_items[anchor][9] != "1":
                 raise ValueError(f"{path}: tail anchor does not refer to a role-1 item in its collection")
     if len(used_actions) != len(action_ids) or set(used_actions) != set(action_ids):
@@ -412,7 +500,40 @@ def parse_explicit_menu(value, path: str) -> ExplicitMenu:
                _literal(header["modeToken"], "1", path + ".sectionHeader.modeToken"),
                str(len(rendered_actions)), *rendered_actions,
                str(len(rendered_collections)), *rendered_collections]
-    return ExplicitMenu(section, root_key, has_form_close=any(
-        action[3].casefold() == "fbe38877-b914-4fd5-8540-07dde06ba2e1"
-        and is_form_close_payload(action[4]) for action in rendered_actions
-    ))
+    has_form_close = any(action[3].casefold() == _STANDARD_ACTION and is_form_close_payload(action[4])
+                         for action in rendered_actions)
+    if not auto:
+        return ExplicitMenu(section, root_key, has_form_close=has_form_close)
+    panel = _record(row["autoPanel"], {"modeUuid", "modeToken", "rootPlacement"}, path + ".autoPanel")
+    mode = (_uuid(panel["modeUuid"], path + ".autoPanel.modeUuid"),
+            _number(panel["modeToken"], path + ".autoPanel.modeToken"))
+    if mode not in _AUTO_MODES:
+        raise ValueError(f"{path}.autoPanel: unverified auto-fill mode pair")
+    placement = _record(panel["rootPlacement"], {"collectionOrder", "offsetToken", "tailKind"},
+                        path + ".autoPanel.rootPlacement")
+    root_order = keys.index((root_key[0].casefold(), root_key[1]))
+    root_tail = collections[root_order]["tail"]
+    root_offset = _signed(placement["offsetToken"], path + ".autoPanel.rootPlacement.offsetToken")
+    if (type(placement["collectionOrder"]) is not int or placement["collectionOrder"] != root_order
+            or root_offset != root_tail["leadingToken"] or placement["tailKind"] != root_tail["kind"]):
+        raise ValueError(f"{path}.autoPanel.rootPlacement: differs from the declared root collection")
+    expected = {action[1].casefold(): action[4][1] for action in rendered_actions
+                if action[3].casefold() == _STANDARD_ACTION
+                and not is_form_close_payload(action[4])
+                and action[4][1] not in ("0", "4294967295")}
+    links = _list(row["standardTargetLinks"], path + ".standardTargetLinks")
+    targets: list[tuple[str, str]] = []
+    seen_targets: set[str] = set()
+    for index, link_value in enumerate(links):
+        link_path = f"{path}.standardTargetLinks[{index}]"
+        link = _record(link_value, {"actionUuid", "nativeControlId", "control"}, link_path)
+        action_uuid = _uuid(link["actionUuid"], link_path + ".actionUuid").casefold()
+        native_id = _number(link["nativeControlId"], link_path + ".nativeControlId")
+        if action_uuid in seen_targets or expected.get(action_uuid) != native_id:
+            raise ValueError(f"{link_path}: unverified standard-action target")
+        seen_targets.add(action_uuid)
+        targets.append((action_uuid, _text(link["control"], link_path + ".control")))
+    if seen_targets != set(expected):
+        raise ValueError(f"{path}.standardTargetLinks: unresolved standard-action target")
+    return ExplicitMenu(section, root_key, has_form_close=has_form_close, auto_mode=mode,
+                        target_links=tuple(targets))

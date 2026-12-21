@@ -262,9 +262,17 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 action_source=source, button_alignment=control.button_alignment,
                 button_frame_flags=control.button_frame_flags, secondary=control.secondary,
             )
-            if control.explicit_menu is not None:
-                raw[2][1][7] = deepcopy(control.explicit_menu.section)
-                raw[2][1][8:10] = list(control.explicit_menu.root_key)
+            menu = control.explicit_menu
+            if menu is not None:
+                section = deepcopy(menu.section)
+                raw[2][1][7] = section
+                raw[2][1][8:10] = list(menu.root_key)
+                if menu.auto_mode is not None:
+                    raw[2][1][10:12] = list(menu.auto_mode)
+                if menu.target_links:
+                    by_uuid = {action[1].casefold(): action for action in section[5:5 + int(section[4])]}
+                    for action_uuid, target_name in menu.target_links:
+                        by_uuid[action_uuid][4][1] = identifiers[target_name.casefold()]
         else:
             node["type"] = "Panel"
             panel = deepcopy(root_panel[1])
