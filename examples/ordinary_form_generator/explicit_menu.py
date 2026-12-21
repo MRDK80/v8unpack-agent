@@ -14,8 +14,9 @@ from uuid import UUID
 from .native_locales import serialized_text
 
 _STANDARD_ACTION = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
+_BSL_ACTION = "e1692cc2-605b-4535-84dd-28440238746c"
 _CLASSES = {
-    "e1692cc2-605b-4535-84dd-28440238746c": ("bsl", {0, 1, 2, 3, 6, 7, 8, 9, 11, 14, 15}),
+    _BSL_ACTION: ("bsl", {0, 1, 2, 3, 6, 7, 8, 9, 11, 14, 15}),
     "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6": ("separator", {0, 1, 3, 5, 6, 7, 15}),
     _STANDARD_ACTION: ("standard", {0, 6}),
     "c93a51ed-b2d1-47f1-948d-38373f8710af": ("submenu", {0}),
@@ -29,6 +30,8 @@ _AUTO_MODES = {
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
 FORM_CLOSE_NUMBER = "10"
 _ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+# The nonzero token was observed on BSL entries with these action and item fields.
+_SLOT2_VARIANTS = {(_BSL_ACTION, "0", "1", "0", "0"), (_BSL_ACTION, "6", "1", "0", "0")}
 
 
 def is_form_close_payload(payload: list) -> bool:
@@ -323,8 +326,7 @@ def _item(value, path: str, *, auto: bool = False) -> list:
     slot_keys = {"slot2", "slot3", "slot8", "slot11", "slot12"}
     slots = _record(row["unverifiedSlots"], slot_keys if short else slot_keys | {"slot13", "slot14", "slot15"},
                     path + ".unverifiedSlots")
-    slot2 = _number(slots["slot2"], path + ".unverifiedSlots.slot2", maximum=1) if auto else _literal(
-        slots["slot2"], "0", path + ".unverifiedSlots.slot2")
+    slot2 = _number(slots["slot2"], path + ".unverifiedSlots.slot2", maximum=1)
     slot3 = _number(slots["slot3"], path + ".unverifiedSlots.slot3")
     slot8 = _text(slots["slot8"], path + ".unverifiedSlots.slot8")
     if auto and (slot2 not in ({"0"} if short else {"0", "1"})
@@ -476,6 +478,11 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             local_items[item_key] = item
             used_actions.append(action_uuid)
             action = rendered_actions[action_ids.index(action_uuid)]
+            if not auto and item[2] == "1" and (
+                action[3].casefold(), action[5], item[5], item[9], item[10]
+            ) not in _SLOT2_VARIANTS:
+                raise ValueError(f"{path}.collections[{collection_index}].entries[{offset}]"
+                                 ".unverifiedSlots.slot2: unsupported nonzero entry variant")
             if action[3].casefold() == "c93a51ed-b2d1-47f1-948d-38373f8710af":
                 child = action[4][1].casefold(), action[4][2]
                 parent = action[4][3][2].casefold(), action[4][3][3]

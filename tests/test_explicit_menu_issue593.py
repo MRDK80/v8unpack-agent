@@ -360,3 +360,38 @@ def test_form_close_reference_does_not_apply_to_a_different_standard_action(tmp_
     model["actions"][0]["payload"]["standardActionToken"] = "141"
     with pytest.raises(ValueError, match=r"parentReference\.kindToken"):
         load_description(_write_description(tmp_path, _control(model)))
+
+
+def _slot2_model(flags: str) -> dict:
+    model = _model()
+    model["actions"][0].update(
+        flagsToken=flags, captionRecords=[_caption("First"), _caption("Second")] if flags == "6" else [],
+        bslActionExtension=None,
+    )
+    model["collections"][0]["entries"][0]["unverifiedSlots"]["slot2"] = "1"
+    return model
+
+
+@pytest.mark.parametrize("flags", ["0", "6"])
+def test_observed_nonzero_slot2_roundtrips(tmp_path, flags):
+    model = _slot2_model(flags)
+    generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[5][5] == flags
+    assert section[7][6][2] == "1"
+
+
+@pytest.mark.parametrize("field,value", [("role", "1"), ("display", "2"), ("overrideFlag", "0")])
+def test_unverified_nonzero_slot2_item_combinations_are_rejected(tmp_path, field, value):
+    model = _slot2_model("0")
+    model["collections"][0]["entries"][0][field] = value
+    with pytest.raises(ValueError, match=r"unverifiedSlots\.slot2"):
+        load_description(_write_description(tmp_path, _control(model)))
+
+
+def test_unverified_nonzero_slot2_action_mask_is_rejected(tmp_path):
+    model = _model()
+    model["collections"][0]["entries"][0]["unverifiedSlots"]["slot2"] = "1"
+    with pytest.raises(ValueError, match=r"unverifiedSlots\.slot2"):
+        load_description(_write_description(tmp_path, _control(model)))
