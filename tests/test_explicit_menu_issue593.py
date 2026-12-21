@@ -78,8 +78,8 @@ def _write_description(tmp_path, control: dict):
     description = {"version": 1, "title": "", "size": [180, 90], "module": "module.bsl",
                    "attributes": [], "pages": [{"name": "Main", "title": "", "controls": [control]}]}
     path = tmp_path / "description.json"
-    path.write_text(json.dumps(description, ensure_ascii=False))
-    (tmp_path / "module.bsl").write_text("Процедура DoWork(Кнопка)\nКонецПроцедуры\n")
+    path.write_text(json.dumps(description, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "module.bsl").write_text("Процедура DoWork(Кнопка)\nКонецПроцедуры\n", encoding="utf-8")
     return path
 
 
@@ -135,7 +135,7 @@ def test_observed_extended_action_masks_roundtrip(tmp_path, action_class, flags,
     model = _observed_mask_model(action_class, flags)
     artifact = generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
     assert artifact.is_file()
-    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     action = repeated["data"]["Main/Bar"]["raw"][2][1][7][5]
     assert action[5] == str(flags)
     assert len(action) == field_count
@@ -152,7 +152,7 @@ def test_explicit_menu_preserves_built_in_picture_id(tmp_path, standard_id):
     model["actions"][0]["pictureOverride"] = _built_in_picture(standard_id)
     artifact = generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
     assert artifact.is_file()
-    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     picture = repeated["data"]["Main/Bar"]["raw"][2][1][7][5][6]
     assert picture == ["4", "1", [standard_id], '""', "-1", "-1", "1", "0", '""']
 
@@ -171,7 +171,7 @@ def test_explicit_menu_keeps_previous_picture_variants(tmp_path, kind):
     model["actions"][0]["pictureOverride"] = picture
     artifact = generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
     assert artifact.is_file()
-    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     actual = repeated["data"]["Main/Bar"]["raw"][2][1][7][5][6]
     assert actual[:3] == ["4", "1" if kind == "uuid" else "3", ["0", _PANEL]]
     if kind == "embedded":
@@ -239,8 +239,8 @@ def test_explicit_menu_roundtrip(tmp_path):
     path = _write_description(tmp_path, _control(_model()))
     artifact = generate(path, tmp_path / "build")
     assert artifact.is_file()
-    source = json.loads((tmp_path / "build/source/Form/MainForm/Form.elem.json").read_text())
-    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    source = json.loads((tmp_path / "build/source/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     panel = repeated["data"]["Main/Bar"]["raw"]
     assert panel == source["data"]["Main/Bar"]["raw"]
     assert panel[2][1][8:10] == [_ROOT, "4"]
@@ -257,7 +257,7 @@ def test_legacy_commands_keep_working(tmp_path):
                "commands": [{"name": "Run", "title": "Run", "handler": "DoWork"}]}
     artifact = generate(_write_description(tmp_path, control), tmp_path / "build")
     assert artifact.is_file()
-    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
     assert int(section[4]) == 1
     assert int(section[7][4]) == 1
@@ -266,7 +266,7 @@ def test_legacy_commands_keep_working(tmp_path):
 def test_explicit_submenu_and_tail_links(tmp_path):
     artifact = generate(_write_description(tmp_path, _control(_submenu_model())), tmp_path / "build")
     assert artifact.is_file()
-    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
     assert section[5][4][1:3] == [_PANEL, "5"]
     assert section[7][-1][2] == ["1", _PANEL, "1", "0"]
@@ -338,14 +338,14 @@ def _form_close_model() -> dict:
 def test_form_close_preserves_number_without_allocating_it_to_a_control(tmp_path):
     model = _form_close_model()
     path = _write_description(tmp_path, _control(model))
-    description = json.loads(path.read_text())
+    description = json.loads(path.read_text(encoding="utf-8"))
     description["pages"][0]["controls"].extend(
         {"kind": "label", "name": f"Label{index}", "title": f"Label {index}",
          "rect": [4 + index, 34, 30 + index, 49]} for index in range(10)
     )
-    path.write_text(json.dumps(description, ensure_ascii=False))
+    path.write_text(json.dumps(description, ensure_ascii=False), encoding="utf-8")
     generate(path, tmp_path / "build")
-    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text())["data"]
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))["data"]
     assert {entry["id"] for entry in repeated.values() if isinstance(entry, dict) and "id" in entry} == {
         str(number) for number in range(2, 14) if number != 10
     }
