@@ -1351,9 +1351,9 @@ def _control(
     if "explicitMenu" in item:
         if "commands" in item:
             raise ValueError(f"{path}: explicitMenu conflicts with commands")
-        if auto_fill or item.get("leadingCommands", 0):
-            raise ValueError(f"{path}.explicitMenu: cannot combine with autoFill or leadingCommands")
-        explicit_menu = parse_explicit_menu(item["explicitMenu"], path + ".explicitMenu")
+        if item.get("leadingCommands", 0):
+            raise ValueError(f"{path}.explicitMenu: cannot combine with leadingCommands")
+        explicit_menu = parse_explicit_menu(item["explicitMenu"], path + ".explicitMenu", auto_fill=auto_fill)
         commands = ()
     else:
         commands = _commands(item["commands"], handlers, path + ".commands", source_dir, metadata_root,
@@ -1544,6 +1544,13 @@ def load_description(
             target = controls.get(action_source.casefold())
             if target is None or target.kind not in {"table", "fieldHtml"}:
                 raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
+            if control.explicit_menu is not None and control.explicit_menu.auto_mode is not None and target.kind != "table":
+                raise ValueError(f"{control.name}.actionSource: explicit auto menu requires a named table")
+        if control.explicit_menu is not None:
+            for _, target_name in control.explicit_menu.target_links:
+                target = controls.get(target_name.casefold())
+                if target is None or target.kind != "table":
+                    raise ValueError(f"{control.name}.explicitMenu: standard-action target must name a table")
         for link in control.tree_links:
             if link.control is None:
                 continue
