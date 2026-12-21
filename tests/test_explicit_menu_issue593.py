@@ -201,7 +201,7 @@ def test_explicit_menu_rejects_other_negative_picture_shapes(tmp_path, change):
 
 
 @pytest.mark.parametrize("action_class,flags", [
-    ("bsl", 4), ("bsl", 5), ("bsl", 10),
+    ("bsl", 4), ("bsl", 10),
     ("separator", 2), ("separator", 4), ("separator", 8),
     ("separator", 11), ("separator", 14),
 ])
@@ -357,7 +357,7 @@ def test_form_close_preserves_number_without_allocating_it_to_a_control(tmp_path
 
 def test_form_close_reference_does_not_apply_to_a_different_standard_action(tmp_path):
     model = _form_close_model()
-    model["actions"][0]["payload"]["standardActionToken"] = "141"
+    model["actions"][0]["payload"]["standardActionToken"] = "139"
     with pytest.raises(ValueError, match=r"parentReference\.kindToken"):
         load_description(_write_description(tmp_path, _control(model)))
 
@@ -395,3 +395,72 @@ def test_unverified_nonzero_slot2_action_mask_is_rejected(tmp_path):
     model["collections"][0]["entries"][0]["unverifiedSlots"]["slot2"] = "1"
     with pytest.raises(ValueError, match=r"unverifiedSlots\.slot2"):
         load_description(_write_description(tmp_path, _control(model)))
+
+
+def _bsl_print_mask_model(picture_id: str) -> dict:
+    model = _model()
+    model["actions"][0].update(flagsToken="5", captionRecords=[_caption("Print")],
+                               pictureOverride=_built_in_picture(picture_id), bslActionExtension=None)
+    return model
+
+
+def test_observed_bsl_mask_five_roundtrips(tmp_path):
+    generate(_write_description(tmp_path, _control(_bsl_print_mask_model("-13"))), tmp_path / "build")
+    parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    action = parsed["data"]["Main/Bar"]["raw"][2][1][7][5]
+    assert action[5:] == [
+        "5", ["1", "1", ['"ru"', '"Print"']], ["4", "1", ["-13"], '""', "-1", "-1", "1", "0", '""'], "1",
+    ]
+
+
+def test_bsl_mask_five_rejects_an_unverified_picture(tmp_path):
+    with pytest.raises(ValueError, match="unverified BSL picture"):
+        load_description(_write_description(tmp_path, _control(_bsl_print_mask_model("-10"))))
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_slot12_requires_the_observed_static_entry(tmp_path, valid):
+    model = _model()
+    model["actions"][0].update(flagsToken="15", pictureOverride=_built_in_picture("-13"))
+    entry = model["collections"][0]["entries"][0]
+    entry["display"] = "3" if valid else "0"
+    entry["unverifiedSlots"].update(slot12="1", slot13="0")
+    path = _write_description(tmp_path, _control(model))
+    if not valid:
+        with pytest.raises(ValueError, match=r"unverifiedSlots\.slot12"):
+            load_description(path)
+        return
+    generate(path, tmp_path / "build")
+    parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    entry_record = parsed["data"]["Main/Bar"]["raw"][2][1][7][7][6]
+    assert entry_record[9:14] == ["0", "3", "1", "1", "0"]
+
+
+@pytest.mark.parametrize(("code", "kind", "valid"), [
+    ("140", "field", True), ("141", "field", True), ("142", "field", True),
+    ("142", "commandPanel", True), ("140", "commandPanel", False), ("142", "label", False),
+])
+def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, valid):
+    model = _form_close_model()
+    model["actions"][0]["payload"].update(platformNumberToken="3", standardActionToken=code)
+    path = _write_description(tmp_path, _control(model))
+    description = json.loads(path.read_text(encoding="utf-8"))
+    target = {"kind": kind, "name": "Target", "rect": [4, 36, 175, 55]}
+    if kind == "field":
+        target["editorType"] = "string"
+    elif kind == "commandPanel":
+        target["commands"] = []
+    elif kind == "label":
+        target["title"] = "Invalid target"
+    description["pages"][0]["controls"].append(target)
+    path.write_text(json.dumps(description, ensure_ascii=False), encoding="utf-8")
+    if not valid:
+        with pytest.raises(ValueError, match="invalid standard-action target 3"):
+            generate(path, tmp_path / "build")
+        return
+    generate(path, tmp_path / "build")
+    parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    data = parsed["data"]
+    payload = data["Main/Bar"]["raw"][2][1][7][5][4]
+    assert payload[1] == data["Main/Target"]["id"] == "3"
+    assert payload[3:5] == [code, ["1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0"]]

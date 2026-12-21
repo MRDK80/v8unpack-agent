@@ -42,6 +42,23 @@ def is_form_close_payload(payload: list) -> bool:
             and payload[5:] == ["0", "1"])
 
 
+_STATIC_TARGET_KINDS = {
+    "140": {"field"},
+    "141": {"field"},
+    "142": {"field", "commandPanel"},
+}
+
+
+def static_control_target_kinds(payload: list) -> set[str]:
+    """Return control kinds for the observed static kind-0 target references."""
+    if (len(payload) == 7 and payload[0] == "6"
+            and payload[2] == _ZERO_UUID
+            and payload[4] == list(_FORM_COMMAND_CONTEXT) and payload[5:] == ["0", "1"]
+            and 2 <= int(payload[1]) < 4294967295 and not is_form_close_payload(payload)):
+        return _STATIC_TARGET_KINDS.get(payload[3], set())
+    return set()
+
+
 @dataclass(frozen=True)
 class ExplicitMenu:
     section: list
@@ -235,7 +252,7 @@ def _payload(value, action_class: str, path: str, *, auto: bool = False) -> list
                 [parent[key] for key in ("tagToken", "kindToken", "namespace", "numberToken", "markerToken")],
                 _number(row["unverifiedSlot5"], path + ".unverifiedSlot5"),
                 _number(row["unverifiedSlot6"], path + ".unverifiedSlot6")]
-        if not is_form_close_payload(wire):
+        if not (is_form_close_payload(wire) or (not auto and static_control_target_kinds(wire))):
             wire[4] = _reference(parent, parent_path, auto_standard=auto)
         return wire
     row = _record(value, {"payloadTag", "childNamespace", "childNumberToken",
@@ -263,11 +280,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
         raise ValueError(f"{path}.className: action class differs")
     flags_token = _number(row["flagsToken"], path + ".flagsToken", maximum=15)
     flags = int(flags_token)
-    if flags not in allowed_flags:
+    bsl_print_picture = not auto and class_name == "bsl" and flags == 5
+    if flags not in allowed_flags and not bsl_print_picture:
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
-    # Native separator flag 5 carries one caption and one picture. Its field
+    # The observed flag 5 records carry one caption and one picture. Their field
     # count differs from the otherwise observed bit-2/bit-4 caption pattern.
-    caption_count = 1 if class_name == "separator" and flags == 5 else 2 if flags & 4 else 1 if flags & 2 else 0
+    caption_count = 1 if flags == 5 else 2 if flags & 4 else 1 if flags & 2 else 0
     captions = _list(row["captionRecords"], path + ".captionRecords", maximum=2)
     if len(captions) != caption_count:
         raise ValueError(f"{path}.captionRecords: count differs from flags")
@@ -288,7 +306,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
               class_uuid, _payload(row["payload"], class_name, path + ".payload", auto=auto), flags_token]
     result.extend(_caption(c, path + ".captionRecords") for c in captions)
     if flags & 1:
-        result.append(_picture(row["pictureOverride"], path + ".pictureOverride"))
+        picture = _picture(row["pictureOverride"], path + ".pictureOverride")
+        if bsl_print_picture and picture != [
+            "4", "1", ["-13"], '""', "-1", "-1", "1", "0", '""',
+        ]:
+            raise ValueError(f"{path}.pictureOverride: unverified BSL picture for flags 5")
+        result.append(picture)
     if extension is not None:
         ext = _record(extension, {"auxiliary"}, path + ".bslActionExtension")
         aux = _record(ext["auxiliary"], {"slot0", "slot1", "slot2"}, path + ".bslActionExtension.auxiliary")
@@ -336,6 +359,9 @@ def _item(value, path: str, *, auto: bool = False) -> list:
         raise ValueError(f"{path}: unverified auto-menu item token")
     if not auto:
         _literal(slot8, "1e2", path + ".unverifiedSlots.slot8")
+    slot12_path = path + ".unverifiedSlots.slot12"
+    slot12 = (_literal(slots["slot12"], "0", slot12_path) if auto
+              else _number(slots["slot12"], slot12_path, maximum=1))
     result = [_literal(row["itemTag"], "7" if short else "8", path + ".itemTag"), name,
             slot2, slot3,
             _caption(row["caption"], path + ".caption"),
@@ -346,7 +372,7 @@ def _item(value, path: str, *, auto: bool = False) -> list:
             _number(row["role"], path + ".role", maximum=2),
             _number(row["display"], path + ".display"),
             _literal(slots["slot11"], "1", path + ".unverifiedSlots.slot11"),
-            _literal(slots["slot12"], "0", path + ".unverifiedSlots.slot12")]
+            slot12]
     if not short:
         result.extend((_number(slots["slot13"], path + ".unverifiedSlots.slot13", maximum=1),
                        _literal(slots["slot14"], "0", path + ".unverifiedSlots.slot14"),
@@ -478,6 +504,11 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             local_items[item_key] = item
             used_actions.append(action_uuid)
             action = rendered_actions[action_ids.index(action_uuid)]
+            if not auto and item[12] == "1" and (
+                action[3].casefold(), action[5], item[2], item[5], item[9], item[10], item[13]
+            ) != (_BSL_ACTION, "15", "0", "1", "0", "3", "0"):
+                raise ValueError(f"{path}.collections[{collection_index}].entries[{offset}]"
+                                 ".unverifiedSlots.slot12: unsupported nonzero entry variant")
             if not auto and item[2] == "1" and (
                 action[3].casefold(), action[5], item[5], item[9], item[10]
             ) not in _SLOT2_VARIANTS:

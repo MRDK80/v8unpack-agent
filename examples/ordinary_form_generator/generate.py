@@ -43,7 +43,7 @@ from .document_catalog_context import (
     with_document_catalog_context,
 )
 from .events import set_events, set_form_events
-from .explicit_menu import FORM_CLOSE_NUMBER
+from .explicit_menu import FORM_CLOSE_NUMBER, static_control_target_kinds
 from .generated_types import MetadataExport
 from .layout_records import (
     attach_edges,
@@ -119,6 +119,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                                           for control in controls) else set()
     ids = (str(index) for index in range(2, 2 + len(controls) + len(reserved)) if str(index) not in reserved)
     identifiers = {control.identifier.casefold(): element_id for control, element_id in zip(controls, ids)}
+    control_kinds = {identifiers[control.identifier.casefold()]: control.kind for control in controls}
     bindings: list[tuple[str, Binding]] = []
     tables: dict[str, str] = {}
 
@@ -269,6 +270,14 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 raw[2][1][8:10] = list(menu.root_key)
                 if menu.auto_mode is not None:
                     raw[2][1][10:12] = list(menu.auto_mode)
+                else:
+                    for action in section[5:5 + int(section[4])]:
+                        if action[3].casefold() != "fbe38877-b914-4fd5-8540-07dde06ba2e1":
+                            continue
+                        payload = action[4]
+                        allowed_kinds = static_control_target_kinds(payload)
+                        if allowed_kinds and control_kinds.get(payload[1]) not in allowed_kinds:
+                            raise ValueError(f"{control.name}.explicitMenu: invalid standard-action target {payload[1]}")
                 if menu.target_links:
                     by_uuid = {action[1].casefold(): action for action in section[5:5 + int(section[4])]}
                     for action_uuid, target_name in menu.target_links:
