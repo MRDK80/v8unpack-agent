@@ -218,8 +218,10 @@ class BindingResolver:
                 self._index_controls(control["controls"], location + ".controls")
 
     def standalone_provider(self, value, path: str) -> Domain:
+        if value == "valueTable":
+            return parse_domain(value, self.export, path)
         if not isinstance(value, str) or not value.startswith("CatalogList."):
-            raise ValueError(f"{path}: expected CatalogList.<Name>")
+            raise ValueError(f"{path}: expected CatalogList.<Name> or valueTable")
         return parse_domain({"kind": "reference", "name": value}, self.export, path)
 
     def resolve(self, value, path: str) -> Binding:
