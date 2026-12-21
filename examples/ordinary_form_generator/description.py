@@ -31,6 +31,7 @@ from .events import (
     SUPPORTED_EVENTS,
     table_event_keys,
 )
+from .explicit_menu import ExplicitMenu, parse_explicit_menu
 from .generated_types import MetadataExport
 from .pictures import read_picture
 from .platform_actions import standard_action
@@ -89,6 +90,7 @@ class Control:
     attribute: str = ""
     title: str = ""
     commands: tuple[Command, ...] = ()
+    explicit_menu: ExplicitMenu | None = None
     pages: tuple["Page", ...] = ()
     anchors: tuple[Anchor, ...] = ()
     editor_type: Domain | None = None
@@ -988,10 +990,13 @@ def _control(
         optional.add("frame")
     if kind == "commandPanel":
         optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags", "secondary",
-                         "leadingCommands"})
+                         "leadingCommands", "explicitMenu"})
     if kind == "radioBtn":
         optional.update({"attribute", "value", "groupStart"})
     required = {"kind", "name"} | _CONTROL_KEYS[kind]
+    if kind == "commandPanel" and isinstance(value, dict) and "explicitMenu" in value:
+        required.remove("commands")
+        optional.add("commands")
     if kind == "label" and "attribute" in value:
         required.remove("title")
         optional.add("title")
@@ -1341,8 +1346,18 @@ def _control(
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")
-    commands = _commands(item["commands"], handlers, path + ".commands", source_dir, metadata_root,
-                         auto_fill=auto_fill)
+    explicit_menu = None
+    commands: tuple[Command, ...]
+    if "explicitMenu" in item:
+        if "commands" in item:
+            raise ValueError(f"{path}: explicitMenu conflicts with commands")
+        if auto_fill or item.get("leadingCommands", 0):
+            raise ValueError(f"{path}.explicitMenu: cannot combine with autoFill or leadingCommands")
+        explicit_menu = parse_explicit_menu(item["explicitMenu"], path + ".explicitMenu")
+        commands = ()
+    else:
+        commands = _commands(item["commands"], handlers, path + ".commands", source_dir, metadata_root,
+                             auto_fill=auto_fill)
     if sum(command.auto_menu is not None for command in commands) > 1:
         raise ValueError(f"{path}.commands: the automatic actions menu can only be extended once")
     leading_commands = item.get("leadingCommands", 0)
@@ -1362,7 +1377,8 @@ def _control(
     secondary = item.get("secondary", False)
     if type(secondary) is not bool:
         raise ValueError(f"{path}.secondary: expected true or false")
-    return Control(name, kind, rect, key=key, commands=commands, anchors=anchors, tab_order=tab_order, enabled=enabled,
+    return Control(name, kind, rect, key=key, commands=commands, explicit_menu=explicit_menu,
+                   anchors=anchors, tab_order=tab_order, enabled=enabled,
                    auto_fill=auto_fill, leading_commands=leading_commands, action_source=source,
                    button_alignment=_BUTTON_ALIGNMENT[alignment],
                    button_frame_flags=frame_flags, secondary=secondary, visible=visible)
