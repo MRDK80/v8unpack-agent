@@ -168,7 +168,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             raw = table_record(
                 placement, control.name, element_id, domain, control.events,
                 change_row_composition=control.change_row_composition is not False,
-                pattern_domain=control.binding.domain if control.binding is not None else None,
+                pattern_domain=control.table_pattern_domain,
+                value_table_provider_flag=control.value_table_provider_flag,
                 initial_list_display=control.initial_list_display,
                 show_header=control.show_header,
             )

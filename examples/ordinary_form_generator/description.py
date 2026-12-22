@@ -108,6 +108,8 @@ class Control:
     initial_column: str | None = None
     available_fields: str | None = None
     table_provider_domain: Domain | None = None
+    table_pattern_domain: Domain | None = None
+    value_table_provider_flag: int | None = None
     events: tuple[tuple[str, str], ...] = ()
     binding: Binding | None = None
     option: list | None = None
@@ -963,7 +965,8 @@ def _control(
             "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "editorType", "events",
             "hierarchicalView", "initialListDisplay", "initialTreeRootExpanded", "initialColumn",
-            "ownerFilter", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
+            "elementType", "ownerFilter", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
+            "valueTableProviderFlag",
             "stretch", "showHeader", "chartListProvider",
         })
     if kind == "label" or kind in DATA_WIDGETS:
@@ -1097,13 +1100,26 @@ def _control(
             parse_domain(item["providerType"], metadata_root, path + ".providerType")
             if kind == "table" and "providerType" in item else domain
         )
-        if binding is not None and binding.segments and "columns" in item:
+        if "columns" in item and (binding is None or binding.segments):
             raise ValueError(f"{path}.columns: initialization requires a direct valueTable attribute")
         is_value_table = len(domain) == 1 and domain[0].kind == "valueTable"
         if kind == "table" and table_provider(provider_domain) is None:
             provider_source = "providerType" if "providerType" in item else "attribute"
             raise ValueError(f"{path}.{provider_source}: no ordinary table provider for this type")
         provider_is_value_table = len(provider_domain) == 1 and provider_domain[0].kind == "valueTable"
+        table_pattern_domain = binding.domain if kind == "table" and binding is not None else None
+        if "elementType" in item:
+            if item["elementType"] != "valueTable":
+                raise ValueError(f"{path}.elementType: expected valueTable")
+            if not provider_is_value_table:
+                raise ValueError(f"{path}.elementType: requires a valueTable provider")
+            table_pattern_domain = provider_domain
+        provider_flag = item.get("valueTableProviderFlag")
+        if "valueTableProviderFlag" in item:
+            if type(provider_flag) is not int or provider_flag not in (0, 1):
+                raise ValueError(f"{path}.valueTableProviderFlag: expected 0 or 1")
+            if not provider_is_value_table:
+                raise ValueError(f"{path}.valueTableProviderFlag: requires a valueTable provider")
         show_header = _optional_boolean(item, "showHeader", path)
         if show_header is not None and table_provider_family(provider_domain) not in {"FilterCriterionList", "valueTree"}:
             raise ValueError(f"{path}.showHeader: requires a FilterCriterionList or valueTree provider")
@@ -1276,6 +1292,7 @@ def _control(
             static_columns=static_columns, initial_list_display=initial_list_display,
             initial_tree_root_expanded=initial_tree_root_expanded, initial_column=initial_column,
             table_provider_domain=provider_domain if kind == "table" else None,
+            table_pattern_domain=table_pattern_domain, value_table_provider_flag=provider_flag,
             tab_order=tab_order, enabled=enabled, read_only=read_only,
             available_fields=available_fields,
             choices=_select_choices(item["choices"], metadata_root, path + ".choices") if "choices" in item else None,
