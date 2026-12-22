@@ -130,6 +130,11 @@ python -m examples.ordinary_form_generator.generate \
 ненулевым `leadingCommands`. Версия схемы 0 предназначена для статической
 панели (`autoFill: false`), версия 1 — только для панели с `autoFill: true`.
 
+Для статической панели с `autoFill: false` в `explicitMenu` можно задать
+`"staticPanelMode": {"modeUuid": "9d0a2e40-b978-11d4-84b6-008048da06df", "modeToken": "0"}`.
+Это подтверждённая пара режима панели списка регистра бухгалтерии. При
+отсутствии ключа применяется штатная пара статической панели.
+
 Объект `explicitMenu` версии `schemaVersion: 0` содержит `rootKey` — пару
 UUID пространства и строкового номера штатного корня `/4`, `sectionHeader`
 с полями `tagToken`, `actionNamespace`, `nextActionNumberToken`, `modeToken`,
@@ -1336,6 +1341,8 @@ BSL. Генератор заменит маркер процедурой `Initia
   тип значения задаётся отдельно через `valueType`. `editorChoices`
   задаёт сохранённые пункты поля выбора в том же формате, что `choices`.
   `checkData` задаёт отдельную привязку флажка колонки (#698).
+- `editorMask` задаёт маску текстового ввода для редактора `field`, например
+  `"editorMask": "@@@.@@.@"`. Ключ требует включённого редактора поля.
 - Ключ `events` у записей `staticColumns` задаёт действия вложенного
   редактора. Например, `"events": {"onChange": "UpdateTotal"}` сохраняет
   назначение поля ввода сразу при получении формы. Для поля ввода доступны
