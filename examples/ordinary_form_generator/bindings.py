@@ -6,6 +6,7 @@ from xml.etree import ElementTree
 
 from .generated_types import MetadataExport, UnknownGeneratedType
 from .report_builder import REPORT_BUILDER_PROPERTIES, REPORT_BUILDER_UUID
+from .settings_composer import SETTINGS_COMPOSER_ROW_PATHS
 from .type_patterns import (
     CONSTANTS_SET_UUID,
     SETTINGS_COMPOSER_STRUCTURE_UUID,
@@ -242,6 +243,7 @@ class BindingResolver:
         root = None
         current_row = None
         domain = None
+        source_binding = None
         if "root" in value:
             raw = value["root"]
             if not isinstance(raw, str) or not raw.isidentifier():
@@ -263,10 +265,21 @@ class BindingResolver:
             elif source_key == "providerType":
                 domain = parse_domain(source, self.export, location)
             else:
-                domain = self._resolve(source, location, active | {key}).domain
+                source_binding = self._resolve(source, location, active | {key})
+                domain = source_binding.domain
         segments = value.get("path")
         if not isinstance(segments, list) or not segments and (current_row or "type" in value):
             raise ValueError(f"{path}.path: expected a nonempty member path")
+        row_types: tuple[str, ...] = ()
+        if (
+            source_binding is not None
+            and source_binding.root is not None
+            and source_binding.segments == (("0",),)
+            and source_binding.parents == ((SETTINGS_COMPOSER_UUID,),)
+            and domain == (ValueType("platform", (SETTINGS_COMPOSER_STRUCTURE_UUID,)),)
+            and all(type(step) is int for step in segments)
+        ):
+            row_types = SETTINGS_COMPOSER_ROW_PATHS.get(tuple(segments), ())
         supplied = value.get("parentTypeIds", [None] * len(segments))
         if not isinstance(supplied, list) or len(supplied) != len(segments):
             raise ValueError(f"{path}.parentTypeIds: expected one entry per path segment")
@@ -288,7 +301,11 @@ class BindingResolver:
                 domain = (ValueType("platform", (CONSTANTS_SET_UUID,)),)
             elif context == (REPORT_BUILDER_UUID,):
                 domain = (ValueType("platform", (REPORT_BUILDER_UUID,)),)
-            selector, domain = _step(step, domain, self.export, f"{path}.path[{index}]")
+            if row_types:
+                selector = (str(step),)
+                domain = (ValueType("platform", (row_types[index],)),)
+            else:
+                selector, domain = _step(step, domain, self.export, f"{path}.path[{index}]")
             resolved.append(selector)
         if "type" in value:
             declared = parse_domain(value["type"], self.export, path + ".type")
