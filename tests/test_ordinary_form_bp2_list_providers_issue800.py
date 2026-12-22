@@ -74,3 +74,43 @@ def test_chart_of_accounts_parent_change_handler_uses_provider_event_slot(tmp_pa
         assert provider_events[0] == "1"
         assert provider_events[1][0] == "10000"
         assert '"BeforeChangeParent"' in str(provider_events)
+
+
+def test_accounting_register_columns_preserve_debit_and_credit_members(tmp_path):
+    metadata = tmp_path / "metadata"
+    metadata.mkdir()
+    member_id = "00000000-0000-4000-8000-000000000802"
+    (metadata / "Demo.xml").write_text(
+        '<MetaDataObject><AccountingRegister><Properties><Name>Demo</Name>'
+        '<Correspondence>true</Correspondence></Properties><InternalInfo>'
+        '<GeneratedType name="AccountingRegisterList.Demo">'
+        '<TypeId>00000000-0000-4000-8000-000000000800</TypeId></GeneratedType>'
+        '</InternalInfo><ChildObjects>'
+        f'<Resource uuid="{member_id}"><Properties><Name>Quantity</Name>'
+        '<Balance>false</Balance></Properties></Resource>'
+        '</ChildObjects></AccountingRegister></MetaDataObject>', encoding="utf-8",
+    )
+    columns = [
+        {"name": side, "title": side, "width": 10, "data": {"member": "Quantity", "side": side}}
+        for side in ("debit", "credit")
+    ]
+    spec = {
+        "version": 1, "title": "BP register", "size": [180, 90], "module": "form.bsl",
+        "attributes": [{"name": "Items", "type": {"kind": "reference", "name": "AccountingRegisterList.Demo"}}],
+        "pages": [{"name": "Main", "title": "", "controls": [
+            {"kind": "table", "name": "List", "attribute": "Items", "rect": [2, 2, 175, 85],
+             "staticColumns": columns},
+        ]}],
+    }
+    source = tmp_path / "form.json"
+    source.write_text(json.dumps(spec), encoding="utf-8")
+    (tmp_path / "form.bsl").write_text("", encoding="utf-8")
+    artifact = generate(source, tmp_path / "out", metadata)
+    repeat = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
+    records = repeat["data"]["Main/List"]["raw"][2][2][1][23]
+    assert [record[1][1][2] for record in records[1:]] == [["2", member_id], ["3", member_id]]
+
+    columns[0]["data"]["member"] = "Missing"
+    source.write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown or ambiguous metadata member"):
+        generate(source, tmp_path / "rejected", metadata)

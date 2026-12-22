@@ -187,7 +187,28 @@ def _step(step, domain: Domain | None, export: MetadataExport | None, path: str)
 def resolve_column_member(value, domain: Domain, export: MetadataExport | None,
                           path: str) -> tuple[tuple[str, ...], Domain | None]:
     """Resolve a single member of the table's row type or an explicit selector."""
-    return _step(value, domain, export, path)
+    if not isinstance(value, dict) or value.keys() != {"member", "side"}:
+        return _step(value, domain, export, path)
+    side = value["side"]
+    if not isinstance(side, str) or side not in ("debit", "credit"):
+        raise ValueError(f"{path}.side: expected debit or credit")
+    if len(domain) != 1 or not domain[0].reference.startswith("AccountingRegisterList.") or export is None:
+        raise ValueError(f"{path}: an accounting side requires AccountingRegisterList and --metadata-root")
+    row_type = domain[0]
+    owner = export.type_owner(row_type.reference, str(row_type.qualifiers[0]))
+    if owner is None:
+        raise ValueError(f"{path}: the accounting register owner is ambiguous")
+    register = export.owner_object(owner, path)
+    if register.findtext("./{*}Properties/{*}Correspondence") != "true":
+        raise ValueError(f"{path}: the accounting register must support correspondence")
+    member = value["member"]
+    if not isinstance(member, str) or not member.isidentifier():
+        raise ValueError(f"{path}.member: expected a dimension or resource name")
+    field = _member(register, member, path)
+    if (field.tag.split("}")[-1] not in {"Dimension", "Resource"}
+            or field.findtext("./{*}Properties/{*}Balance") != "false"):
+        raise ValueError(f"{path}.member: expected a non-balance dimension or resource")
+    return ("2" if side == "debit" else "3", _uuid(field.get("uuid"), path)), _member_type(field, export, path)
 
 
 class BindingResolver:
