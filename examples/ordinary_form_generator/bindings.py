@@ -184,10 +184,31 @@ def _step(step, domain: Domain | None, export: MetadataExport | None, path: str)
     return ("0", _uuid(child.get("uuid"), path)), _member_type(child, export, path)
 
 
+_ACCOUNTING_SUBCONTO = {
+    "debit": "1ab44b24-3315-40a9-b495-f1f1227ac205",
+    "credit": "f77758c9-9fcd-490f-9bbd-1e446541f536",
+}
+
+
+def _accounting_subconto(index, side: str, register: ElementTree.Element,
+                        export: MetadataExport, path: str) -> tuple[str, str]:
+    if type(index) is not int or index not in (1, 2, 3):
+        raise ValueError(f"{path}.subconto: expected a supported index 1, 2 or 3")
+    chart_name = register.findtext("./{*}Properties/{*}ChartOfAccounts")
+    if not chart_name or not chart_name.startswith("ChartOfAccounts."):
+        raise ValueError(f"{path}.subconto: requires a chart of accounts")
+    chart = export.owner_object(chart_name, path)
+    maximum = chart.findtext("./{*}Properties/{*}MaxExtDimensionCount", "")
+    if (not maximum.isdecimal() or index > int(maximum)
+            or not chart.findtext("./{*}Properties/{*}ExtDimensionTypes")):
+        raise ValueError(f"{path}.subconto: the chart does not declare this position")
+    return str(index - 1), _ACCOUNTING_SUBCONTO[side]
+
+
 def resolve_column_member(value, domain: Domain, export: MetadataExport | None,
                           path: str) -> tuple[tuple[str, ...], Domain | None]:
     """Resolve a single member of the table's row type or an explicit selector."""
-    if not isinstance(value, dict) or value.keys() != {"member", "side"}:
+    if not isinstance(value, dict) or value.keys() not in ({"member", "side"}, {"subconto", "side"}):
         return _step(value, domain, export, path)
     side = value["side"]
     if not isinstance(side, str) or side not in ("debit", "credit"):
@@ -201,6 +222,8 @@ def resolve_column_member(value, domain: Domain, export: MetadataExport | None,
     register = export.owner_object(owner, path)
     if register.findtext("./{*}Properties/{*}Correspondence") != "true":
         raise ValueError(f"{path}: the accounting register must support correspondence")
+    if "subconto" in value:
+        return _accounting_subconto(value["subconto"], side, register, export, path), None
     member = value["member"]
     if not isinstance(member, str) or not member.isidentifier():
         raise ValueError(f"{path}.member: expected a dimension or resource name")

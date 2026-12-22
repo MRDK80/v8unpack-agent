@@ -82,7 +82,8 @@ def test_accounting_register_columns_preserve_debit_and_credit_members(tmp_path)
     member_id = "00000000-0000-4000-8000-000000000802"
     (metadata / "Demo.xml").write_text(
         '<MetaDataObject><AccountingRegister><Properties><Name>Demo</Name>'
-        '<Correspondence>true</Correspondence></Properties><InternalInfo>'
+        '<Correspondence>true</Correspondence><ChartOfAccounts>ChartOfAccounts.Chart</ChartOfAccounts>'
+        '</Properties><InternalInfo>'
         '<GeneratedType name="AccountingRegisterList.Demo">'
         '<TypeId>00000000-0000-4000-8000-000000000800</TypeId></GeneratedType>'
         '</InternalInfo><ChildObjects>'
@@ -90,10 +91,18 @@ def test_accounting_register_columns_preserve_debit_and_credit_members(tmp_path)
         '<Balance>false</Balance></Properties></Resource>'
         '</ChildObjects></AccountingRegister></MetaDataObject>', encoding="utf-8",
     )
+    (metadata / "Chart.xml").write_text(
+        '<MetaDataObject><ChartOfAccounts><Properties><Name>Chart</Name>'
+        '<ExtDimensionTypes>ChartOfCharacteristicTypes.Analytics</ExtDimensionTypes>'
+        '<MaxExtDimensionCount>2</MaxExtDimensionCount></Properties>'
+        '</ChartOfAccounts></MetaDataObject>', encoding="utf-8",
+    )
     columns = [
         {"name": side, "title": side, "width": 10, "data": {"member": "Quantity", "side": side}}
         for side in ("debit", "credit")
     ]
+    columns.append({"name": "analytics", "title": "", "width": 10,
+                    "data": {"subconto": 2, "side": "credit"}})
     spec = {
         "version": 1, "title": "BP register", "size": [180, 90], "module": "form.bsl",
         "attributes": [{"name": "Items", "type": {"kind": "reference", "name": "AccountingRegisterList.Demo"}}],
@@ -108,7 +117,15 @@ def test_accounting_register_columns_preserve_debit_and_credit_members(tmp_path)
     artifact = generate(source, tmp_path / "out", metadata)
     repeat = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
     records = repeat["data"]["Main/List"]["raw"][2][2][1][23]
-    assert [record[1][1][2] for record in records[1:]] == [["2", member_id], ["3", member_id]]
+    assert [record[1][1][2] for record in records[1:]] == [
+        ["2", member_id], ["3", member_id], ["1", "f77758c9-9fcd-490f-9bbd-1e446541f536"],
+    ]
+
+    columns[2]["data"]["subconto"] = 3
+    source.write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(ValueError, match="the chart does not declare this position"):
+        generate(source, tmp_path / "rejected-subconto", metadata)
+    columns[2]["data"]["subconto"] = 2
 
     columns[0]["data"]["member"] = "Missing"
     source.write_text(json.dumps(spec), encoding="utf-8")
