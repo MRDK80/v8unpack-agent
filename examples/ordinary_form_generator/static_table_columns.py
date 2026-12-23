@@ -18,13 +18,38 @@ from .selection_choices import ChoiceList
 from .table_providers import ColumnProvider
 from .type_patterns import Domain, wire_pattern
 
-_NO_EDITOR = "00000000-0000-0000-0000-000000000000"
+_ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+_REFERENCE_FORMAT = "8585207b-9ca7-425b-9385-e8fd67c4e148"
+_ACCOUNT_FORMAT = "16ab4ef5-818b-4f8a-a958-51ed44e07bda"
+_RECORDER_FORMAT = "11fe1b25-97c5-4d25-ab3f-8c9a5655122e"
+_SUBCONTO_FORMAT = "30ee7b7c-8dac-4e20-b58e-e7f7742ae8d8"
+_GROUP_SELECTION = {"items": 0, "groupsAndItems": 2}
 _EDITOR_STREAM = bytes.fromhex("0201534b6ff4888dc14ea0d5ebb6bda0a70d")
 _LIST_COLUMN = "48a6ebc3-fcc8-4f8f-b399-459fb32aa46b"
 _SECTION_COLUMN = "c2cf1953-2796-4fe2-b78c-ff84140b124e"
 _NAMED_COLUMN = "737535a4-21e6-4971-8513-3e3173a9fedd"
 _VALUE_LIST_COLUMN = "fbacf851-e6ff-4107-9e08-4302dda1d14d"
 COLUMN_POSITIONS = {"newColumn": 0, "nextRow": 1, "sameColumn": 2}
+
+
+@dataclass(frozen=True)
+class ColumnInputFormat:
+    kind: str
+    group_selection: str | None = None
+
+    def wire_record(self) -> list:
+        recorder = [_RECORDER_FORMAT, [3, _ZERO_UUID]]
+        if self.kind == "reference":
+            assert self.group_selection is not None
+            mode = _GROUP_SELECTION[self.group_selection]
+            return [1, [_REFERENCE_FORMAT, [5, 0, mode, _ZERO_UUID, [1, 0]]]]
+        if self.kind == "accountingAccount":
+            return [1, [_ACCOUNT_FORMAT, [1, 0, _ZERO_UUID, [1, 0]]]]
+        if self.kind == "recorder":
+            return [1, recorder]
+        assert self.kind == "subconto"
+        return [3, [_REFERENCE_FORMAT, [5, 0, 2, _ZERO_UUID, [1, 0]]],
+                [_SUBCONTO_FORMAT, [1, 1, _ZERO_UUID]], recorder]
 
 
 @dataclass(frozen=True)
@@ -52,6 +77,7 @@ class ScreenColumn:
     editor_choice_button: bool | None = None
     editor_clear_button: bool | None = None
     editor_open_button: bool | None = None
+    editor_input_format: ColumnInputFormat | None = None
 
 
 def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
@@ -66,6 +92,8 @@ def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
             choice_button=column.editor_choice_button, clear_button=column.editor_clear_button,
             open_button=column.editor_open_button,
         )
+        if column.editor_input_format is not None:
+            raw[2][3] = column.editor_input_format.wire_record()
     if column.editor_events:
         set_editor_events(raw, column.editor_kind, column.editor_events)
     return raw[0], raw[2]
@@ -96,7 +124,7 @@ def _column_header(column: ScreenColumn, index: int, style: list, initial_column
         [1, 0], pattern, 0, 1,
     ]
     if column.editor_type is None:
-        return [*header, _NO_EDITOR]
+        return [*header, _ZERO_UUID]
     editor_class, config = _column_editor(column, style)
     return [*header, editor_class, _editor_configuration(config)]
 
