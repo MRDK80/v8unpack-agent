@@ -796,7 +796,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices", "editorMask",
-                                "editorButtons", "editorInputFormat",
+                                "editorButtons", "editorInputFormat", "editorAppearance",
                                 "events", "rowPictures", "checkMarkStyle", "position",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
@@ -906,6 +906,12 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             read_picture(item["rowPictures"], source_dir, root, loc + ".rowPictures")
             if "rowPictures" in item else None
         )
+        compact_editor_appearance = "editorAppearance" in item
+        if compact_editor_appearance:
+            if item["editorAppearance"] != "compact":
+                raise ValueError(f"{loc}.editorAppearance: expected compact")
+            if editor_kind not in {"field", "checkBox"} or editor_type is None:
+                raise ValueError(f"{loc}.editorAppearance: requires a field or checkBox editor")
         editor_events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
             if editor_type is None:
@@ -921,6 +927,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             editor_clear_button=editor_buttons.get("clearButton"),
             editor_open_button=editor_buttons.get("openButton"),
             editor_input_format=editor_input_format,
+            compact_editor_appearance=compact_editor_appearance,
         ))
     return tuple(result)
 
