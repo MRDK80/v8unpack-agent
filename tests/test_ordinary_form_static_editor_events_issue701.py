@@ -129,3 +129,24 @@ def test_column_editor_mask_rejects_incompatible_values(tmp_path, editor):
     column = _column("Text", "Key", **({"editorMask": "@@@"} | editor))
     with pytest.raises(ValueError, match=r"\.editorMask:"):
         generate(_source(tmp_path, [column]), tmp_path / "out")
+
+
+def test_column_editor_buttons_roundtrip(tmp_path):
+    column = _column("Text", "Key", editorButtons={
+        "choiceButton": True, "clearButton": True, "openButton": False,
+    })
+    records, _ = _unpack(generate(_source(tmp_path, [column]), tmp_path / "out"))
+    _, config = _editor_config(records[0])
+    style = config[2][0]
+    assert [style[index] for index in (7, 8, 10)] == ["1", "1", "0"]
+
+
+@pytest.mark.parametrize("editor", [
+    {"editorKind": "checkBox"},
+    {"editorType": None},
+    {"editorButtons": {"choiceButton": 1}},
+])
+def test_column_editor_buttons_reject_incompatible_settings(tmp_path, editor):
+    options = {"editorButtons": {"choiceButton": True}} | editor
+    with pytest.raises(ValueError, match=r"\.editorButtons"):
+        generate(_source(tmp_path, [_column("Text", "Key", **options)]), tmp_path / "out")

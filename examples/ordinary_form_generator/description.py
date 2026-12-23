@@ -796,6 +796,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices", "editorMask",
+                                "editorButtons",
                                 "events", "rowPictures", "checkMarkStyle", "position",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
@@ -868,6 +869,18 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
                 raise ValueError(f"{loc}.editorMask: requires a field editor")
             if not isinstance(editor_mask, str) or "\0" in editor_mask:
                 raise ValueError(f"{loc}.editorMask: expected a string without NUL")
+        editor_buttons = {}
+        if "editorButtons" in item:
+            button_path = loc + ".editorButtons"
+            if editor_kind != "field" or editor_type is None:
+                raise ValueError(f"{button_path}: requires a field editor")
+            editor_buttons = _object(
+                item["editorButtons"], set(), button_path,
+                optional=frozenset({"choiceButton", "clearButton", "openButton"}),
+            )
+            for button, setting in editor_buttons.items():
+                if type(setting) is not bool:
+                    raise ValueError(f"{button_path}.{button}: expected a boolean")
         row_pictures = (
             read_picture(item["rowPictures"], source_dir, root, loc + ".rowPictures")
             if "rowPictures" in item else None
@@ -883,6 +896,9 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             editor_kind=editor_kind, editor_choices=editor_choices, editor_events=editor_events,
             show_hierarchy=flags["showHierarchy"], row_pictures=row_pictures,
             check_mark_style=check_mark_style, position=COLUMN_POSITIONS[position], editor_mask=editor_mask,
+            editor_choice_button=editor_buttons.get("choiceButton"),
+            editor_clear_button=editor_buttons.get("clearButton"),
+            editor_open_button=editor_buttons.get("openButton"),
         ))
     return tuple(result)
 
