@@ -49,6 +49,9 @@ class ScreenColumn:
     check_mark_style: int = 1
     position: int = 0
     editor_mask: str = ""
+    editor_choice_button: bool | None = None
+    editor_clear_button: bool | None = None
+    editor_open_button: bool | None = None
 
 
 def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
@@ -58,7 +61,11 @@ def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
         raw = select_field_record(style, [], "", "0", column.editor_choices)
     else:
         assert column.editor_type is not None
-        raw = field_record(style, [], "", "0", wire_pattern(column.editor_type), mask=column.editor_mask)
+        raw = field_record(
+            style, [], "", "0", wire_pattern(column.editor_type), mask=column.editor_mask,
+            choice_button=column.editor_choice_button, clear_button=column.editor_clear_button,
+            open_button=column.editor_open_button,
+        )
     if column.editor_events:
         set_editor_events(raw, column.editor_kind, column.editor_events)
     return raw[0], raw[2]
