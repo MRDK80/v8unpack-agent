@@ -243,6 +243,27 @@ def test_compact_column_editor_wrap_and_alignment_roundtrip(tmp_path):
     ]
 
 
+def test_compact_column_editor_uses_native_full_date_appearance(tmp_path):
+    compact = {"editorAppearance": "compact"}
+    columns = [
+        _column("Full", "Key", editorType="date", **compact),
+        _column("DateOnly", "Key", editorType={"kind": "date", "parts": "date"}, **compact),
+        _column("TimeOnly", "Key", editorType={"kind": "date", "parts": "time"}, **compact),
+        _column("Mixed", "Key", editorType=["date", "string"], **compact),
+        _column("Standard", "Key", editorType="date"),
+    ]
+    records, _ = _unpack(generate(_source(tmp_path, columns), tmp_path / "out"))
+    configs = [_editor_config(record)[1] for record in records]
+    assert [config[1] for config in configs] == [
+        ['"Pattern"', ['"D"']],
+        ['"Pattern"', ['"D"', '"D"']],
+        ['"Pattern"', ['"D"', '"T"']],
+        ['"Pattern"', ['"D"'], ['"S"']],
+        ['"Pattern"', ['"D"']],
+    ]
+    assert [config[2][0][30] for config in configs] == ["2", "0", "0", "0", "0"]
+
+
 @pytest.mark.parametrize(("options", "error"), [
     ({"editorAlignment": "left"}, "require a compact field editor"),
     ({"editorAppearance": "compact", "editorAutoWrap": 1}, r"editorAutoWrap: expected a boolean"),
