@@ -38,7 +38,7 @@ from .platform_actions import standard_action
 from .report_builder import AVAILABLE_FIELDS_SETTINGS, AVAILABLE_FIELDS_UUID
 from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
-from .static_table_columns import COLUMN_POSITIONS, ScreenColumn
+from .static_table_columns import COLUMN_POSITIONS, ColumnInputFormat, ScreenColumn
 from .table_providers import (
     DIALOG_EDIT_COMMAND_SLOTS,
     EDIT_MODE_SLOTS,
@@ -796,7 +796,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices", "editorMask",
-                                "editorButtons",
+                                "editorButtons", "editorInputFormat",
                                 "events", "rowPictures", "checkMarkStyle", "position",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
@@ -869,6 +869,27 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
                 raise ValueError(f"{loc}.editorMask: requires a field editor")
             if not isinstance(editor_mask, str) or "\0" in editor_mask:
                 raise ValueError(f"{loc}.editorMask: expected a string without NUL")
+        editor_input_format = None
+        if "editorInputFormat" in item:
+            format_path = loc + ".editorInputFormat"
+            if editor_kind != "field" or editor_type is None:
+                raise ValueError(f"{format_path}: requires a field editor")
+            if editor_mask:
+                raise ValueError(f"{format_path}: conflicts with editorMask")
+            if not any(item_type.kind == "reference" for item_type in editor_type):
+                raise ValueError(f"{format_path}: requires a metadata reference in the editor type")
+            input_format = _object(item["editorInputFormat"], {"kind"}, format_path,
+                                   optional=frozenset({"groupSelection"}))
+            format_kind = _text(input_format["kind"], format_path + ".kind")
+            if format_kind not in {"reference", "accountingAccount", "recorder", "subconto"}:
+                raise ValueError(f"{format_path}.kind: unsupported input format")
+            group_selection = input_format.get("groupSelection")
+            if format_kind == "reference":
+                if group_selection not in ("items", "groupsAndItems"):
+                    raise ValueError(f"{format_path}.groupSelection: expected items or groupsAndItems")
+            elif "groupSelection" in input_format:
+                raise ValueError(f"{format_path}.groupSelection: requires the reference format")
+            editor_input_format = ColumnInputFormat(format_kind, group_selection)
         editor_buttons = {}
         if "editorButtons" in item:
             button_path = loc + ".editorButtons"
@@ -899,6 +920,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             editor_choice_button=editor_buttons.get("choiceButton"),
             editor_clear_button=editor_buttons.get("clearButton"),
             editor_open_button=editor_buttons.get("openButton"),
+            editor_input_format=editor_input_format,
         ))
     return tuple(result)
 

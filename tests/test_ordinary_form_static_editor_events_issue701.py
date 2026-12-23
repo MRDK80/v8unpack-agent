@@ -150,3 +150,49 @@ def test_column_editor_buttons_reject_incompatible_settings(tmp_path, editor):
     options = {"editorButtons": {"choiceButton": True}} | editor
     with pytest.raises(ValueError, match=r"\.editorButtons"):
         generate(_source(tmp_path, [_column("Text", "Key", **options)]), tmp_path / "out")
+
+
+def test_column_editor_input_format_roundtrips(tmp_path):
+    catalog = tmp_path / "Catalogs" / "Sample.xml"
+    catalog.parent.mkdir()
+    catalog.write_text(
+        "<MetaDataObject><Catalog><InternalInfo>"
+        "<GeneratedType name='CatalogRef.Sample'><TypeId>11111111-1111-4111-8111-111111111111</TypeId>"
+        "</GeneratedType></InternalInfo><Properties><Name>Sample</Name></Properties>"
+        "</Catalog></MetaDataObject>", encoding="utf-8",
+    )
+    reference = {"kind": "reference", "name": "CatalogRef.Sample"}
+    columns = [
+        _column("Items", "Key", editorType=reference,
+                editorInputFormat={"kind": "reference", "groupSelection": "items"}),
+        _column("Groups", "Key", editorType=reference,
+                editorInputFormat={"kind": "reference", "groupSelection": "groupsAndItems"}),
+        _column("Account", "Key", editorType=reference, editorInputFormat={"kind": "accountingAccount"}),
+        _column("Recorder", "Key", editorType=reference, editorInputFormat={"kind": "recorder"}),
+        _column("Subconto", "Key", editorType=reference, editorInputFormat={"kind": "subconto"}),
+    ]
+    source = _source(tmp_path, columns)
+    records, _ = _unpack(generate(source, tmp_path / "out", tmp_path))
+    formats = [_editor_config(record)[1][3] for record in records]
+    assert [entry[0] for entry in formats] == ["1", "1", "1", "1", "3"]
+    assert formats[0][1][1][2] == "0"
+    assert formats[1][1][1][2] == "2"
+    assert [entry[1][0] for entry in formats] == [
+        "8585207b-9ca7-425b-9385-e8fd67c4e148", "8585207b-9ca7-425b-9385-e8fd67c4e148",
+        "16ab4ef5-818b-4f8a-a958-51ed44e07bda", "11fe1b25-97c5-4d25-ab3f-8c9a5655122e",
+        "8585207b-9ca7-425b-9385-e8fd67c4e148",
+    ]
+    assert formats[4][1] == formats[1][1]
+    assert formats[4][2][0] == "30ee7b7c-8dac-4e20-b58e-e7f7742ae8d8"
+    assert formats[4][3] == formats[3][1]
+
+
+@pytest.mark.parametrize(("extra", "message"), [
+    ({"editorType": None}, "requires a field editor"),
+    ({"editorMask": "@"}, "conflicts with editorMask"),
+    ({}, "requires a metadata reference"),
+])
+def test_column_editor_input_format_rejects_incompatible_editor(tmp_path, extra, message):
+    column = _column("Text", "Key", editorInputFormat={"kind": "recorder"}, **extra)
+    with pytest.raises(ValueError, match=message):
+        generate(_source(tmp_path, [column]), tmp_path / "out")
