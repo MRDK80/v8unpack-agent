@@ -227,3 +227,29 @@ def test_compact_column_editor_appearance_rejects_other_modes(tmp_path, extra):
     options = {"editorAppearance": "compact"} | extra
     with pytest.raises(ValueError, match=r"\.editorAppearance:"):
         generate(_source(tmp_path, [_column("Text", "Key", **options)]), tmp_path / "out")
+
+
+def test_compact_column_editor_wrap_and_alignment_roundtrip(tmp_path):
+    columns = [
+        _column("Left", "Key", editorAppearance="compact", editorAutoWrap=False, editorAlignment="left"),
+        _column("Auto", "Key", editorAppearance="compact", editorAutoWrap=True, editorAlignment="auto"),
+        _column("Number", "Key", editorAppearance="compact", editorType="number", editorAlignment="auto"),
+        _column("Default", "Key", editorAppearance="compact"),
+    ]
+    records, _ = _unpack(generate(_source(tmp_path, columns), tmp_path / "out"))
+    styles = [_editor_config(record)[1][2][0] for record in records]
+    assert [(style[4], style[17]) for style in styles] == [
+        ("0", "0"), ("1", "4"), ("0", "4"), ("1", "4"),
+    ]
+
+
+@pytest.mark.parametrize(("options", "error"), [
+    ({"editorAlignment": "left"}, "require a compact field editor"),
+    ({"editorAppearance": "compact", "editorAutoWrap": 1}, r"editorAutoWrap: expected a boolean"),
+    ({"editorAppearance": "compact", "editorAlignment": "center"}, r"editorAlignment: expected left or auto"),
+    ({"editorAppearance": "compact", "editorKind": "checkBox", "editorAutoWrap": True},
+     "require a compact field editor"),
+])
+def test_compact_column_editor_layout_rejects_unsupported_options(tmp_path, options, error):
+    with pytest.raises(ValueError, match=error):
+        generate(_source(tmp_path, [_column("Text", "Key", **options)]), tmp_path / "out")

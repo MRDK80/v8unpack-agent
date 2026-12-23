@@ -38,7 +38,12 @@ from .platform_actions import standard_action
 from .report_builder import AVAILABLE_FIELDS_SETTINGS, AVAILABLE_FIELDS_UUID
 from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
-from .static_table_columns import COLUMN_POSITIONS, ColumnInputFormat, ScreenColumn
+from .static_table_columns import (
+    COLUMN_EDITOR_ALIGNMENTS,
+    COLUMN_POSITIONS,
+    ColumnInputFormat,
+    ScreenColumn,
+)
 from .table_providers import (
     DIALOG_EDIT_COMMAND_SLOTS,
     EDIT_MODE_SLOTS,
@@ -796,7 +801,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
         item = _object(
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices", "editorMask",
-                                "editorButtons", "editorInputFormat", "editorAppearance",
+                                "editorButtons", "editorInputFormat", "editorAppearance", "editorAutoWrap", "editorAlignment",
                                 "events", "rowPictures", "checkMarkStyle", "position",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
@@ -912,6 +917,17 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
                 raise ValueError(f"{loc}.editorAppearance: expected compact")
             if editor_kind not in {"field", "checkBox"} or editor_type is None:
                 raise ValueError(f"{loc}.editorAppearance: requires a field or checkBox editor")
+        editor_auto_wrap = item.get("editorAutoWrap")
+        editor_alignment = item.get("editorAlignment")
+        if "editorAutoWrap" in item or "editorAlignment" in item:
+            if editor_kind != "field" or editor_type is None or not compact_editor_appearance:
+                raise ValueError(f"{loc}: editorAutoWrap and editorAlignment require a compact field editor")
+            if "editorAutoWrap" in item and type(editor_auto_wrap) is not bool:
+                raise ValueError(f"{loc}.editorAutoWrap: expected a boolean")
+            if "editorAlignment" in item and (
+                not isinstance(editor_alignment, str) or editor_alignment not in COLUMN_EDITOR_ALIGNMENTS
+            ):
+                raise ValueError(f"{loc}.editorAlignment: expected left or auto")
         editor_events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
             if editor_type is None:
@@ -928,6 +944,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             editor_open_button=editor_buttons.get("openButton"),
             editor_input_format=editor_input_format,
             compact_editor_appearance=compact_editor_appearance,
+            editor_auto_wrap=editor_auto_wrap, editor_alignment=editor_alignment,
         ))
     return tuple(result)
 
