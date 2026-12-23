@@ -6,6 +6,7 @@ from copy import deepcopy
 import pytest
 
 from examples.ordinary_form_generator.description import load_description
+from examples.ordinary_form_generator.explicit_menu import parse_explicit_menu
 from examples.ordinary_form_generator.generate import generate
 
 _ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
@@ -250,6 +251,26 @@ def test_explicit_menu_roundtrip(tmp_path):
     assert section[5][5] == "14"
     assert section[5][-2:] == [["0", "122", "0"], "1"]
     assert section[7][5] == _ACTION
+
+
+
+def test_static_panel_mode_preserves_auto_fill_flag_and_section(tmp_path):
+    model = _model()
+    model["staticPanelMode"] = {"modeUuid": "9d0a2e40-b978-11d4-84b6-008048da06df", "modeToken": "0"}
+    path = _write_description(tmp_path, _control(model))
+    generate(path, tmp_path / "build")
+    output = tmp_path / "build/repeat/Form/MainForm/Form.elem.json"
+    properties = json.loads(output.read_bytes())["data"]["Main/Bar"]["raw"][2][1]
+    assert properties[3] == "0"
+    assert properties[7] == parse_explicit_menu(model, "menu").section
+    assert properties[10:12] == ["9d0a2e40-b978-11d4-84b6-008048da06df", "0"]
+
+
+def test_static_panel_mode_rejects_unverified_pair():
+    model = _model()
+    model["staticPanelMode"] = {"modeUuid": "9d0a2e40-b978-11d4-84b6-008048da06df", "modeToken": "1"}
+    with pytest.raises(ValueError, match=r"staticPanelMode: unverified"):
+        parse_explicit_menu(model, "menu")
 
 
 def test_legacy_commands_keep_working(tmp_path):

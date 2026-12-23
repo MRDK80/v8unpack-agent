@@ -48,6 +48,7 @@ class ScreenColumn:
     row_pictures: list | None = None
     check_mark_style: int = 1
     position: int = 0
+    editor_mask: str = ""
 
 
 def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
@@ -57,7 +58,7 @@ def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
         raw = select_field_record(style, [], "", "0", column.editor_choices)
     else:
         assert column.editor_type is not None
-        raw = field_record(style, [], "", "0", wire_pattern(column.editor_type))
+        raw = field_record(style, [], "", "0", wire_pattern(column.editor_type), mask=column.editor_mask)
     if column.editor_events:
         set_editor_events(raw, column.editor_kind, column.editor_events)
     return raw[0], raw[2]

@@ -50,15 +50,20 @@ def _unpack(artifact):
     return grid[2][2][1][23][1:], (form / "Form.obj.bsl").read_text(encoding="utf-8-sig")
 
 
-def _editor(record, slot):
+def _editor_config(record):
     header = record[1][1][1]
     compressed = b64decode(header[39][0][0].removeprefix("#base64:"))
     framed = zlib.decompress(compressed[18:], -15)
     assert int.from_bytes(framed[:8], "little") == len(framed) - 8
     config, = JsonContainerDecoder().decode_file(StringIO(framed[8:].decode("utf-8-sig")))
+    return header[38], config
+
+
+def _editor(record, slot):
+    editor_class, config = _editor_config(record)
     count, *actions = config[slot]
     assert int(count) == len(actions)
-    return header[38], [(ordinal, name[1]) for ordinal, _, name in actions]
+    return editor_class, [(ordinal, name[1]) for ordinal, _, name in actions]
 
 
 def test_static_editor_actions_preserve_classes_ordinals_and_fallback(tmp_path):
@@ -110,3 +115,17 @@ def test_invalid_static_editor_events_are_rejected(tmp_path, options, message):
     with pytest.raises(ValueError, match=message):
         generate(source, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_column_editor_mask_roundtrips_in_style_and_input_format(tmp_path):
+    column = _column("Text", "Key", editorMask="@@@.@@.@")
+    records, _ = _unpack(generate(_source(tmp_path, [column]), tmp_path / "out"))
+    _, config = _editor_config(records[0])
+    assert config[2][0][21] == config[3][1][1][4] == '"@@@.@@.@"'
+
+
+@pytest.mark.parametrize("editor", [{"editorType": None}, {"editorKind": "checkBox"}, {"editorMask": 123}])
+def test_column_editor_mask_rejects_incompatible_values(tmp_path, editor):
+    column = _column("Text", "Key", **({"editorMask": "@@@"} | editor))
+    with pytest.raises(ValueError, match=r"\.editorMask:"):
+        generate(_source(tmp_path, [column]), tmp_path / "out")

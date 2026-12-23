@@ -272,6 +272,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 if menu.auto_mode is not None:
                     raw[2][1][10:12] = list(menu.auto_mode)
                 else:
+                    if menu.static_mode is not None:
+                        raw[2][1][10:12] = list(menu.static_mode)
                     for action in section[5:5 + int(section[4])]:
                         if action[3].casefold() != "fbe38877-b914-4fd5-8540-07dde06ba2e1":
                             continue

@@ -27,6 +27,8 @@ _AUTO_MODES = {
     ("328c234b-87b7-4e20-9d41-45ffb6719ed9", "1"),
 }
 
+_STATIC_PANEL_MODE = ("9d0a2e40-b978-11d4-84b6-008048da06df", "0")
+
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
 FORM_CLOSE_NUMBER = "10"
 _ZERO_UUID = "00000000-0000-0000-0000-000000000000"
@@ -66,6 +68,7 @@ class ExplicitMenu:
     has_form_close: bool = False
     auto_mode: tuple[str, str] | None = None
     target_links: tuple[tuple[str, str], ...] = ()
+    static_mode: tuple[str, str] | None = None
 
 
 def _record(value, keys: set[str], path: str) -> dict:
@@ -457,8 +460,12 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
     auto = schema == 1
     if auto != auto_fill:
         raise ValueError(f"{path}: schemaVersion 1 requires autoFill; version 0 forbids it")
-    row = _record(value, {"schemaVersion", "rootKey", "sectionHeader", "actions", "collections"}
-                  | ({"autoPanel", "standardTargetLinks"} if auto else set()), path)
+    input_fields = {"schemaVersion", "rootKey", "sectionHeader", "actions", "collections"}
+    if auto:
+        input_fields.update(("autoPanel", "standardTargetLinks"))
+    elif "staticPanelMode" in value:
+        input_fields.add("staticPanelMode")
+    row = _record(value, input_fields, path)
     root = _list(row["rootKey"], path + ".rootKey", maximum=2)
     if len(root) != 2:
         raise ValueError(f"{path}.rootKey: expected namespace and number")
@@ -541,7 +548,15 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
     has_form_close = any(action[3].casefold() == _STANDARD_ACTION and is_form_close_payload(action[4])
                          for action in rendered_actions)
     if not auto:
-        return ExplicitMenu(section, root_key, has_form_close=has_form_close)
+        static_mode = None
+        if "staticPanelMode" in row:
+            mode_path = path + ".staticPanelMode"
+            static_panel = _record(row["staticPanelMode"], {"modeUuid", "modeToken"}, mode_path)
+            static_mode = (_uuid(static_panel["modeUuid"], mode_path + ".modeUuid"),
+                           _number(static_panel["modeToken"], mode_path + ".modeToken"))
+            if static_mode != _STATIC_PANEL_MODE:
+                raise ValueError(f"{mode_path}: unverified static panel mode pair")
+        return ExplicitMenu(section, root_key, has_form_close=has_form_close, static_mode=static_mode)
     panel = _record(row["autoPanel"], {"modeUuid", "modeToken", "rootPlacement"}, path + ".autoPanel")
     mode = (_uuid(panel["modeUuid"], path + ".autoPanel.modeUuid"),
             _number(panel["modeToken"], path + ".autoPanel.modeToken"))
