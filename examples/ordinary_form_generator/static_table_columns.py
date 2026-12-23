@@ -24,6 +24,7 @@ _ACCOUNT_FORMAT = "16ab4ef5-818b-4f8a-a958-51ed44e07bda"
 _RECORDER_FORMAT = "11fe1b25-97c5-4d25-ab3f-8c9a5655122e"
 _SUBCONTO_FORMAT = "30ee7b7c-8dac-4e20-b58e-e7f7742ae8d8"
 _GROUP_SELECTION = {"items": 0, "groupsAndItems": 2}
+COLUMN_EDITOR_ALIGNMENTS = {"left": 0, "auto": 4}
 _EDITOR_STREAM = bytes.fromhex("0201534b6ff4888dc14ea0d5ebb6bda0a70d")
 _LIST_COLUMN = "48a6ebc3-fcc8-4f8f-b399-459fb32aa46b"
 _SECTION_COLUMN = "c2cf1953-2796-4fe2-b78c-ff84140b124e"
@@ -79,6 +80,8 @@ class ScreenColumn:
     editor_open_button: bool | None = None
     editor_input_format: ColumnInputFormat | None = None
     compact_editor_appearance: bool = False
+    editor_auto_wrap: bool | None = None
+    editor_alignment: str | None = None
 
 
 def _compact_editor_appearance(config: list, kind: str) -> None:
@@ -112,6 +115,10 @@ def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
             choice_button=column.editor_choice_button, clear_button=column.editor_clear_button,
             open_button=column.editor_open_button,
         )
+        if column.editor_auto_wrap is not None:
+            raw[2][2][0][4] = int(column.editor_auto_wrap)
+        if column.editor_alignment is not None:
+            raw[2][2][0][17] = COLUMN_EDITOR_ALIGNMENTS[column.editor_alignment]
         if column.editor_input_format is not None:
             raw[2][3] = column.editor_input_format.wire_record()
     if column.compact_editor_appearance:
