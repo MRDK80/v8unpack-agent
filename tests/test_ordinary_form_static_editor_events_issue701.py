@@ -196,3 +196,34 @@ def test_column_editor_input_format_rejects_incompatible_editor(tmp_path, extra,
     column = _column("Text", "Key", editorInputFormat={"kind": "recorder"}, **extra)
     with pytest.raises(ValueError, match=message):
         generate(_source(tmp_path, [column]), tmp_path / "out")
+
+
+def test_compact_column_editor_appearance_roundtrips(tmp_path):
+    columns = [
+        _column("Compact", "Key", editorAppearance="compact", editorMask="@@@", events={"onChange": "Change"}),
+        _column("Check", "Flag", editorKind="checkBox", editorAppearance="compact",
+                valueType="boolean", events={"onChange": "Change"}),
+        _column("Default", "Key"),
+    ]
+    records, _ = _unpack(generate(_source(tmp_path, columns), tmp_path / "out"))
+    field, check, default = [_editor_config(record)[1] for record in records]
+    appearance = field[2][0]
+    assert (len(appearance[0]), appearance[0][0], appearance[1], len(appearance)) == (13, "10", "21", 39)
+    assert appearance[0][4] == ["6", "3", "0", "1"]
+    assert appearance[0][6] == ["3", "3", ["-22"]]
+    assert [len(appearance[index]) for index in (28, 29)] == [8, 8]
+    assert appearance[21] == field[3][1][1][4] == '"@@@"'
+    assert check[1][0][0][0] == "10"
+    assert check[1][0][1:] == ["4", ["1", "0"], "1", "0", "1"]
+    assert check[1][1:] == ["1", "0", "0"]
+    assert default[2][0][0][0] == "16"
+    assert _editor(records[0], 4)[1] == _editor(records[1], 2)[1] == [("2147483647", '"Change"')]
+
+
+@pytest.mark.parametrize("extra", [
+    {"editorAppearance": "unknown"}, {"editorType": None}, {"editorKind": "selectField"},
+])
+def test_compact_column_editor_appearance_rejects_other_modes(tmp_path, extra):
+    options = {"editorAppearance": "compact"} | extra
+    with pytest.raises(ValueError, match=r"\.editorAppearance:"):
+        generate(_source(tmp_path, [_column("Text", "Key", **options)]), tmp_path / "out")

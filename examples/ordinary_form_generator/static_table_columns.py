@@ -78,6 +78,26 @@ class ScreenColumn:
     editor_clear_button: bool | None = None
     editor_open_button: bool | None = None
     editor_input_format: ColumnInputFormat | None = None
+    compact_editor_appearance: bool = False
+
+
+def _compact_editor_appearance(config: list, kind: str) -> None:
+    """Render the observed compact presentation records for column editors."""
+    presentation = config[2][0] if kind == "field" else config[1][0]
+    # The version-10 widget header uses the short font and system-color records.
+    common = presentation[0][:13]
+    common[0], common[4], common[6] = 10, [6, 3, 0, 1], [3, 3, [-22]]
+    presentation[0] = common
+    if kind == "checkBox":
+        config[1] = [[common, 4, [1, 0], *presentation[3:6]], 1, 0, 0]
+        return
+
+    presentation[1] = 21
+    for index in (28, 29):
+        # The short picture records omit the final string.
+        picture = presentation[index]
+        presentation[index] = [3, *picture[1:8]]
+    del presentation[39:]
 
 
 def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
@@ -94,6 +114,8 @@ def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
         )
         if column.editor_input_format is not None:
             raw[2][3] = column.editor_input_format.wire_record()
+    if column.compact_editor_appearance:
+        _compact_editor_appearance(raw[2], column.editor_kind)
     if column.editor_events:
         set_editor_events(raw, column.editor_kind, column.editor_events)
     return raw[0], raw[2]
