@@ -17,6 +17,7 @@ _MENU_ID = DEFAULT_MENU_NAMESPACE
 _SUBMENU_ACTION_ID = "c93a51ed-b2d1-47f1-948d-38373f8710af"
 _SEPARATOR_ACTION_ID = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
 _SEPARATOR_STYLE_ID = "9d0a2e40-b978-11d4-84b6-008048da06df"
+_BUTTON_MENU_ROOT = ("31946946-0a9b-40a2-95cf-82f200778341", 0)
 
 
 @dataclass(frozen=True)
@@ -94,11 +95,50 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
         )
         for command in commands
     )
+    command_records = _command_records(commands, auto_fill=auto_fill, leading_commands=leading_commands)
+    # The style and placement match a horizontal bar with custom actions.
+    style = deepcopy(style)
+    style[9] = [3, 4, [0]]
+    style[11] = [3, 0, [0], button_frame_flags, 1, 0, "00000000-0000-0000-0000-000000000000"]
+    properties = [
+        style,
+        9,
+        2,
+        int(auto_fill),
+        button_alignment,
+        int(secondary),
+        1,
+        command_records,
+        _MENU_ID,
+        4,
+        "9d0a2e40-b978-11d4-84b6-008048da06df" if auto_fill else "99f41f27-42ec-4568-b813-3c76fe526d07",
+        0 if auto_fill else 1,
+        0,
+        0,
+    ]
+    return [
+        "e69bf21d-97b2-4f37-86db-675aea9ec2cb",
+        element_id,
+        [2, properties],
+        placement,
+        [14, quoted(name), action_source, 0, 0, 0],
+        [0],
+    ]
+
+
+def button_menu_records(commands: tuple[Command, ...]) -> list:
+    """Make the command collection stored in a button with a dropdown menu."""
+    return _command_records(commands, button_menu=True)
+
+
+def _command_records(commands: tuple[Command, ...], *, auto_fill: bool = False,
+                     leading_commands: int = 0, button_menu: bool = False) -> list:
     bar_id = str(uuid4())
     actions: list[list] = []
     menus: list[list] = []
     written_menus: set[tuple[str, int]] = set()
-    allocated = {(DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID)}
+    root = _BUTTON_MENU_ROOT if button_menu else (DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID)
+    allocated = {root}
     if auto_fill:
         allocated.add((DEFAULT_MENU_NAMESPACE, AUTO_ACTIONS_MENU_ID))
 
@@ -118,7 +158,7 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
         written_menus.add(key)
         menu = [5, namespace, menu_id, int(automatic_group or go_to_group), len(entries)]
         menus.append(menu)
-        is_root = namespace == DEFAULT_MENU_NAMESPACE and menu_id == ROOT_MENU_ID
+        is_root = key == root
         position = leading_commands if is_root and auto_fill else -1
         if go_to_group:
             position = len(entries)
@@ -177,7 +217,7 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
             else:
                 definition = [6, command_id, 1, STANDARD_ACTION_ID, command.action, 0]
             item = [8, quoted(command.name), 0, 1, caption, int(role != 2 and command.override_title), bar_id, item_id, "1e2",
-                    role, command.display, 1, 0, 1, 0, 0]
+                    role, command.display, 1, 0, int(not button_menu), 0, 0]
             if automatic_group:
                 item[2], item[5], item[13] = 1, 0, 0
             if link_to_actions:
@@ -197,36 +237,8 @@ def command_bar_record(style, placement, name, element_id, commands: tuple[Comma
                          go_to_group=link_to_go_to)
         menu.append(tail)
 
-    add_menu(commands, DEFAULT_MENU_NAMESPACE, ROOT_MENU_ID)
-    command_records = [5, bar_id, len(actions) + 1, 1, len(actions), *actions, len(menus), *menus]
-    # The style and placement match a horizontal bar with custom actions.
-    style = deepcopy(style)
-    style[9] = [3, 4, [0]]
-    style[11] = [3, 0, [0], button_frame_flags, 1, 0, "00000000-0000-0000-0000-000000000000"]
-    properties = [
-        style,
-        9,
-        2,
-        int(auto_fill),
-        button_alignment,
-        int(secondary),
-        1,
-        command_records,
-        _MENU_ID,
-        4,
-        "9d0a2e40-b978-11d4-84b6-008048da06df" if auto_fill else "99f41f27-42ec-4568-b813-3c76fe526d07",
-        0 if auto_fill else 1,
-        0,
-        0,
-    ]
-    return [
-        "e69bf21d-97b2-4f37-86db-675aea9ec2cb",
-        element_id,
-        [2, properties],
-        placement,
-        [14, quoted(name), action_source, 0, 0, 0],
-        [0],
-    ]
+    add_menu(commands, *root)
+    return [5, bar_id, len(actions) + 1, 1, len(actions), *actions, len(menus), *menus]
 
 
 def add_contract_containers(form, elements, command=False):

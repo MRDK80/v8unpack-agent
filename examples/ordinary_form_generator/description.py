@@ -1058,7 +1058,7 @@ def _control(
     if kind in {"button", "image"}:
         optional.add("borderColor")
     if kind == "button":
-        optional.add("standardAction")
+        optional.update({"standardAction", "commands"})
     if kind == "fieldHtml":
         optional.update({"frame", "htmlMode"})
     if kind == "commandPanel":
@@ -1414,8 +1414,18 @@ def _control(
             if any(event == "onClick" for event, _ in events):
                 raise ValueError(f"{path}: standardAction conflicts with events.onClick")
             action = standard_action(item["standardAction"], path + ".standardAction")
+        button_commands: tuple[Command, ...] = ()
+        if "commands" in item:
+            button_path = path + ".commands"
+            if events or action is not None:
+                raise ValueError(f"{button_path}: conflicts with events.onClick or standardAction")
+            button_commands = _commands(item["commands"], handlers, button_path, source_dir, metadata_root)
+            if not button_commands or any(
+                command.kind != "separator" and not isinstance(command.action, str) for command in button_commands
+            ):
+                raise ValueError(f"{button_path}: expected a nonempty menu of BSL actions and separators")
         return Control(name, kind, rect, key=key, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
-                       events=events, standard_action=action, read_only=read_only, picture=picture,
+                       events=events, standard_action=action, commands=button_commands, read_only=read_only, picture=picture,
                        border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode],
                        html_frame=html_frame, html_view=html_mode == "view")
     if kind in {"label", "group"}:
