@@ -155,6 +155,7 @@ class Control:
     change_row_composition: bool | None = None
     show_header: bool | None = None
     image_size_mode: int = 0
+    image_tab_stop: bool = True
     tooltip: str | dict[str, str] | None = None
     owner_filter: str = ""
     key: str | None = None
@@ -1048,7 +1049,7 @@ def _control(
     if kind == "separator":
         optional.add("orientation")
     if kind == "image":
-        optional.add("imageSizeMode")
+        optional.update({"imageSizeMode", "tabStop"})
     if kind == "trackBar":
         optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
@@ -1427,6 +1428,7 @@ def _control(
         return Control(name, kind, rect, key=key, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
                        events=events, standard_action=action, commands=button_commands, read_only=read_only, picture=picture,
                        border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode],
+                       image_tab_stop=_optional_boolean(item, "tabStop", path) is not False,
                        html_frame=html_frame, html_view=html_mode == "view")
     if kind in {"label", "group"}:
         title = _blank_control_caption(item["title"], path + ".title")
