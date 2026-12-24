@@ -38,10 +38,6 @@ from .bindings import Binding
 from .business_process_context import with_business_process_context
 from .characteristic_plan_context import with_characteristic_plan_context
 from .description import Control, Description, Page, load_description, walk_controls
-from .document_catalog_context import (
-    factory_object_module,
-    with_document_catalog_context,
-)
 from .events import set_events, set_form_events
 from .explicit_menu import FORM_CLOSE_NUMBER, static_control_target_kinds
 from .generated_types import MetadataExport
@@ -53,6 +49,7 @@ from .layout_records import (
     table_record,
 )
 from .list_order import with_list_order
+from .main_object_context import factory_object_module, with_main_object_context
 from .owner_filters import module_with_owner_filters
 from .page_keys import page_key, recover_page_keys
 from .report_builder import AVAILABLE_FIELDS_SETTINGS
@@ -491,7 +488,7 @@ def generate(
     module = _module_with_auto_numbering(description, module)
     description, module = with_business_process_context(description, module)
     module = module_with_owner_filters(description, module)
-    description, module = with_document_catalog_context(description, module)
+    description, module = with_main_object_context(description, module)
     description, module, object_module = with_characteristic_plan_context(description, module)
     description, module = with_list_order(description, module, export)
     root = write_source(output, form_name=description.form_name)

@@ -1568,9 +1568,10 @@ def load_description(
             "document": "DocumentObject.",
             "catalogElement": "CatalogObject.",
             "catalogGroup": "CatalogObject.",
+            "exchangePlanNode": "ExchangePlanObject.",
         }
         if not isinstance(main_object_creation, str) or main_object_creation not in prefixes:
-            raise ValueError("description.mainObjectCreation: expected document, catalogElement or catalogGroup")
+            raise ValueError(f"description.mainObjectCreation: expected one of {', '.join(prefixes)}")
         primary_domain = attributes.get(main_attribute) if main_attribute is not None else None
         prefix = prefixes[main_object_creation]
         if (primary_domain is None or len(primary_domain) != 1 or primary_domain[0].kind != "reference"

@@ -9,9 +9,11 @@ import pytest
 from examples.ordinary_form_generator.generate import generate
 
 CASES = (
-    ("document", "Document", "DocumentObject.Demo", "Документы.Demo.СоздатьДокумент()"),
-    ("catalogElement", "Catalog", "CatalogObject.Demo", "Справочники.Demo.СоздатьЭлемент()"),
-    ("catalogGroup", "Catalog", "CatalogObject.Demo", "Справочники.Demo.СоздатьГруппу()"),
+    ("document", "Document", "DocumentObject.Demo", "Документы.Demo.СоздатьДокумент()", "Документ не выбран"),
+    ("catalogElement", "Catalog", "CatalogObject.Demo", "Справочники.Demo.СоздатьЭлемент()", "Элемент не выбран"),
+    ("catalogGroup", "Catalog", "CatalogObject.Demo", "Справочники.Demo.СоздатьГруппу()", "Элемент не выбран"),
+    ("exchangePlanNode", "ExchangePlan", "ExchangePlanObject.Demo", "ПланыОбмена.Demo.СоздатьУзел()",
+     "Объект не выбран"),
 )
 
 
@@ -46,9 +48,11 @@ def _source(folder: Path, creation: str | None, owner: str, object_type: str, be
     return source
 
 
-@pytest.mark.parametrize("creation,owner,object_type,factory", CASES)
+@pytest.mark.parametrize("creation,owner,object_type,factory,missing_context", CASES)
 @pytest.mark.parametrize("before_open", [False, True])
-def test_context_is_built_before_original_action(tmp_path, creation, owner, object_type, factory, before_open):
+def test_context_is_built_before_original_action(
+    tmp_path, creation, owner, object_type, factory, missing_context, before_open,
+):
     source = _source(tmp_path, creation, owner, object_type, before_open)
     artifact = generate(source, tmp_path / "out", tmp_path)
     folder = artifact.parent / "repeat/Form/MainForm"
@@ -60,7 +64,6 @@ def test_context_is_built_before_original_action(tmp_path, creation, owner, obje
     assert f"Возврат {factory};" in object_module
     assert "ИначеЕсли Не ЗначениеЗаполнено(Object.Ссылка) Тогда" in module
     assert "КонтекстНовогоОбъекта = ЭтоНовый();" in module
-    missing_context = "Документ не выбран" if creation == "document" else "Элемент не выбран"
     assert f'Найти(ОписаниеОшибки(), "{missing_context}") = 0' in module
     assert module.index("Перем Marker;") < module.index("Процедура ИнициализироватьОсновной")
     assert module.index("Процедура ИнициализироватьОсновной") < module.index("Процедура OriginalBeforeOpen")
@@ -121,8 +124,9 @@ def test_context_error_creation_requires_catalog_element_and_boolean_issue715(tm
         generate(source, tmp_path / "out", tmp_path)
 
 
-def test_creation_kind_must_match_main_attribute(tmp_path):
-    source = _source(tmp_path, "catalogGroup", "Document", "DocumentObject.Demo", True)
+@pytest.mark.parametrize("creation", ["catalogGroup", "exchangePlanNode"])
+def test_creation_kind_must_match_main_attribute(tmp_path, creation):
+    source = _source(tmp_path, creation, "Document", "DocumentObject.Demo", True)
     with pytest.raises(ValueError, match="mainObjectCreation: mainAttribute must have the matching object type"):
         generate(source, tmp_path / "out", tmp_path)
 
