@@ -225,6 +225,7 @@ class Description:
     auto_tab_order: bool | None = None
     initial_list_order: tuple[str, str] | None = None
     initial_list_order_explicit: bool = False
+    main_object_creation_on_context_error: bool = False
 
 
 def _object(
@@ -1480,7 +1481,8 @@ def load_description(
         raw,
         {"version", "title", "size", "attributes", "pages", "module"},
         "description",
-        optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "events", "tabDisplay",
+        optional=frozenset({"owner", "mainAttribute", "mainObjectCreation", "mainObjectCreationOnContextError",
+                            "events", "tabDisplay",
                             "choiceMode", "autoNumbering", "initialFocus", "allowDocking", "resizable",
                             "windowLocation", "formName", "layoutDiagnostics", "autoTabOrder",
                             "initialListOrder"}),
@@ -1571,6 +1573,9 @@ def load_description(
                 or not primary_domain[0].reference.startswith(prefix)
                 or not primary_domain[0].reference.removeprefix(prefix).isidentifier()):
             raise ValueError("description.mainObjectCreation: mainAttribute must have the matching object type")
+    create_on_context_error = _optional_boolean(document, "mainObjectCreationOnContextError", "description")
+    if create_on_context_error and main_object_creation != "catalogElement":
+        raise ValueError("description.mainObjectCreationOnContextError: requires mainObjectCreation catalogElement")
     # A native form may retain an action whose handler is absent from its module.
     events = _events(document.get("events", {}), frozenset(FORM_EVENT_CODES), "description.events")
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
@@ -1661,4 +1666,5 @@ def load_description(
                        resizable=resizable, window_location=window_location, form_name=form_name,
                        auto_tab_order=_optional_boolean(document, "autoTabOrder", "description"),
                        initial_list_order=initial_list_order,
-                       initial_list_order_explicit="initialListOrder" in document)
+                       initial_list_order_explicit="initialListOrder" in document,
+                       main_object_creation_on_context_error=create_on_context_error is True)
