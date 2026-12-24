@@ -159,6 +159,7 @@ class Control:
     owner_filter: str = ""
     key: str | None = None
     html_frame: list | None = None
+    html_view: bool = False
     auto_tab_order: bool | None = None
 
     @property
@@ -1059,7 +1060,7 @@ def _control(
     if kind == "button":
         optional.add("standardAction")
     if kind == "fieldHtml":
-        optional.add("frame")
+        optional.update({"frame", "htmlMode"})
     if kind == "commandPanel":
         optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags", "secondary",
                          "leadingCommands", "explicitMenu"})
@@ -1402,6 +1403,9 @@ def _control(
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         border_color = _border_color(item["borderColor"], path + ".borderColor") if "borderColor" in item else None
         html_frame = _html_frame(item["frame"], path + ".frame") if "frame" in item else None
+        html_mode = item.get("htmlMode", "edit")
+        if html_mode not in ("view", "edit"):
+            raise ValueError(f"{path}.htmlMode: expected view or edit")
         mode = item.get("imageSizeMode", "actual")
         if not isinstance(mode, str) or mode not in IMAGE_SIZE_MODES:
             raise ValueError(f"{path}.imageSizeMode: expected one of {', '.join(IMAGE_SIZE_MODES)}")
@@ -1413,7 +1417,7 @@ def _control(
         return Control(name, kind, rect, key=key, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
                        events=events, standard_action=action, read_only=read_only, picture=picture,
                        border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode],
-                       html_frame=html_frame)
+                       html_frame=html_frame, html_view=html_mode == "view")
     if kind in {"label", "group"}:
         title = _blank_control_caption(item["title"], path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
