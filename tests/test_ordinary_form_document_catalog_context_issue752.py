@@ -89,6 +89,38 @@ def test_without_creation_configuration_keeps_module_and_events(tmp_path):
     assert [action[2][1] for action in actions[1:]] == ['"OriginalOpen"', '"OriginalBeforeOpen"']
 
 
+def test_catalog_element_context_error_can_create_object_without_checking_error_text_issue715(tmp_path):
+    source = _source(tmp_path, "catalogElement", "Catalog", "CatalogObject.Demo", True)
+    spec = json.loads(source.read_text(encoding="utf-8"))
+    spec["mainObjectCreationOnContextError"] = True
+    source.write_text(json.dumps(spec), encoding="utf-8")
+    artifact = generate(source, tmp_path / "out", tmp_path)
+    module = (artifact.parent / "repeat/Form/MainForm/Form.obj.bsl").read_text(encoding="utf-8-sig")
+    assert (
+        "    ИначеЕсли Не ЗначениеЗаполнено(Object.Ссылка) Тогда\n"
+        "        Попытка\n"
+        "            КонтекстНовогоОбъекта = ЭтоНовый();\n"
+        "        Исключение\n"
+        "            Object = ОбработкаОбъект.СоздатьОсновнойОбъектДляФормы();\n"
+        "        КонецПопытки;\n"
+        "    КонецЕсли;\n"
+        "    OriginalBeforeOpen(Отказ, СтандартнаяОбработка);"
+    ) in module
+
+
+@pytest.mark.parametrize(("creation", "enabled", "error"), [
+    ("catalogGroup", True, "requires mainObjectCreation catalogElement"),
+    ("catalogElement", "true", "expected true or false"),
+])
+def test_context_error_creation_requires_catalog_element_and_boolean_issue715(tmp_path, creation, enabled, error):
+    source = _source(tmp_path, creation, "Catalog", "CatalogObject.Demo", True)
+    spec = json.loads(source.read_text(encoding="utf-8"))
+    spec["mainObjectCreationOnContextError"] = enabled
+    source.write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(ValueError, match=f"mainObjectCreationOnContextError: {error}"):
+        generate(source, tmp_path / "out", tmp_path)
+
+
 def test_creation_kind_must_match_main_attribute(tmp_path):
     source = _source(tmp_path, "catalogGroup", "Document", "DocumentObject.Demo", True)
     with pytest.raises(ValueError, match="mainObjectCreation: mainAttribute must have the matching object type"):

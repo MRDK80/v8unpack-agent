@@ -43,9 +43,16 @@ def with_document_catalog_context(description: Description, module: str) -> tupl
         "        Попытка",
         "            КонтекстНовогоОбъекта = ЭтоНовый();",
         "        Исключение",
-        f'            Если Найти(ОписаниеОшибки(), "{missing_context}") = 0 Тогда',
-        "                ВызватьИсключение;",
-        "            КонецЕсли;",
+    ]
+    # An opted-in form can report a failed context probe in any client language.
+    # The factory and the original handler run outside the probe's try block.
+    if not description.main_object_creation_on_context_error:
+        lines += [
+            f'            Если Найти(ОписаниеОшибки(), "{missing_context}") = 0 Тогда',
+            "                ВызватьИсключение;",
+            "            КонецЕсли;",
+        ]
+    lines += [
         f"            {primary} = {factory_call};",
         "        КонецПопытки;",
         "    КонецЕсли;",
