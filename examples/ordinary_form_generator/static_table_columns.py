@@ -100,6 +100,9 @@ def _compact_editor_appearance(config: list, kind: str) -> None:
         # The short picture records omit the final string.
         picture = presentation[index]
         presentation[index] = [3, *picture[1:8]]
+    # Native compact editors for full Date (date and time) carry this flag.
+    if config[1] == ['"Pattern"', ['"D"']]:
+        presentation[30] = 2
     del presentation[39:]
 
 
