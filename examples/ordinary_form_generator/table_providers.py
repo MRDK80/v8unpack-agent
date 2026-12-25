@@ -123,10 +123,14 @@ def set_chart_standalone_list(raw: list) -> None:
     raw[2][3][1] = [3, 0, 0, 1, 1, 2, 1, 0, [0], [1, 0], [3, 1], 1]
 
 
-def set_chart_list_with_tree(raw: list, target_id: int) -> None:
+def set_chart_list_with_tree(raw: list, target_id: int, selector: int) -> None:
     """Link the main characteristic-plan list to its tree by control ID."""
-    link = [0, _CHART_TREE_LINK, [1, target_id, 34]]
-    raw[2][3][1] = [3, 0, 0, 1, 1, 2, 1, 0, [0], [1, 1, link], [3, 1], 1]
+    link = [0, _CHART_TREE_LINK, [1, target_id, selector]]
+    if selector == 35:
+        # Match the provider record of the questionnaire list and choice forms.
+        raw[2][3][1] = [3, 0, 1, 1, 1, 2, 1, 0, [0], [1, 1, link], [3, 1], 0]
+    else:
+        raw[2][3][1] = [3, 0, 0, 1, 1, 2, 1, 0, [0], [1, 1, link], [3, 1], 1]
 
 
 ColumnProvider = Literal["named", "valueList", "section", "list"]

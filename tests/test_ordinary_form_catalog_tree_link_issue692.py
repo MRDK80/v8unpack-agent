@@ -83,6 +83,30 @@ def test_compound_catalog_tree_links_keep_order_and_use_new_control_ids(tmp_path
     assert tree["raw"][2][3][1][9] == ["1", "0"]
 
 
+def test_linked_catalog_list_preserves_initial_column_issue850(tmp_path):
+    source = _source(tmp_path, {"control": "Tree", "selector": 35})
+    doc = json.loads(source.read_text(encoding="utf-8"))
+    listing = doc["pages"][0]["controls"][0]
+    listing["staticColumns"] = [
+        {"name": "Code", "title": "Code", "width": 10, "data": -8},
+        {"name": "Name", "title": "Name", "width": 25, "data": -9},
+    ]
+    source.write_text(json.dumps(doc), encoding="utf-8")
+    before = generate(source, tmp_path / "before", tmp_path)
+    listing["initialColumn"] = "name"
+    source.write_text(json.dumps(doc), encoding="utf-8")
+    after = generate(source, tmp_path / "after", tmp_path)
+
+    relative = "repeat/Form/MainForm/Form.elem.json"
+    before_data = json.loads((before.parent / relative).read_bytes())["data"]
+    after_data = json.loads((after.parent / relative).read_bytes())["data"]
+    before_column = before_data["Main/List"]["raw"][2][2][1][23][2][1][1][1]
+    after_column = after_data["Main/List"]["raw"][2][2][1][23][2][1][1][1]
+    assert int(after_column[9]) ^ int(before_column[9]) == 0x2000
+    after_column[9] = before_column[9]
+    assert after_data == before_data
+
+
 @pytest.mark.parametrize(("link", "family", "error"), [
     ({"control": "Missing", "selector": 35}, "CatalogList", "expected a named table"),
     ([{"control": "Tree", "selector": 34}, {"control": "Missing", "selector": 35}],

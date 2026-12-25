@@ -1221,9 +1221,9 @@ def _control(
             else:
                 tree_links = (_catalog_tree_link(links, path + ".treeLink"),)
             if provider_family == "ChartOfCharacteristicTypesList" and (
-                len(tree_links) != 1 or tree_links[0].selector != 34
+                len(tree_links) != 1 or tree_links[0].selector is None
             ):
-                raise ValueError(f"{path}.treeLink: characteristic-plan list requires one control with selector 34")
+                raise ValueError(f"{path}.treeLink: characteristic-plan list requires one control with selector 34 or 35")
         catalog_tree = item.get("tree")
         if "tree" in item:
             if type(catalog_tree) is not bool:
@@ -1319,9 +1319,11 @@ def _control(
         initial_column = None
         if "initialColumn" in item:
             column_name = _name(item["initialColumn"], path + ".initialColumn")
-            if (table_provider_family(provider_domain) != "ChartOfCharacteristicTypesList"
+            if (table_provider_family(provider_domain) not in {"CatalogList", "ChartOfCharacteristicTypesList"}
                     or not tree_links or catalog_tree is True or static_columns is None):
-                raise ValueError(f"{path}.initialColumn: requires a linked characteristic-plan list with staticColumns")
+                raise ValueError(
+                    f"{path}.initialColumn: requires a linked catalog or characteristic-plan list with staticColumns"
+                )
             matches = [column for column in static_columns if column.name.casefold() == column_name.casefold()]
             if len(matches) != 1 or not matches[0].visible or not matches[0].enabled or matches[0].system_column:
                 raise ValueError(f"{path}.initialColumn: expected one visible, enabled, non-system static column")
@@ -1624,7 +1626,7 @@ def load_description(
         for control in controls.values()
         if table_provider_family(control.table_provider_domain or ()) == "ChartOfCharacteristicTypesList"
         for link in control.tree_links
-        if link.control is not None and link.selector == 34
+        if link.control is not None
     }
     for control in controls.values():
         if control.chart_list_provider is not None and control.attribute != main_attribute:
