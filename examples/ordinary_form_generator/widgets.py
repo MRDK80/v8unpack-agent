@@ -6,6 +6,7 @@ from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
+from examples.ordinary_form_hello.contract_containers import button_menu_records
 from examples.ordinary_form_hello.create_from_scratch import appearance, picture, quoted
 
 from .type_patterns import parse_domain, wire_pattern
@@ -99,11 +100,17 @@ def widget_record(control, element_id, placement, caption):
         config = [13, 0, 24, width, height, 5, 5, 1, 1, background, border, document, 0, 1,
                   printing, 1, 1, [0], 0, 0, 0, 0, 0, 1, 0, 1, 1, 0]
     elif kind == "button":
-        config = [1, [style, 14, caption, 1, 1, 0, 0, 0, image, [0, 0, 0], 0, 0, 0, 0, 0, 2], [0]]
+        if control.commands:
+            properties = [style, 10, caption, 1, 1, 0, 0, 0, image, [0, 0, 0], 0, 1,
+                          button_menu_records(control.commands)]
+        else:
+            properties = [style, 14, caption, 1, 1, 0, 0, 0, image, [0, 0, 0], 0, 0, 0, 0, 0, 2]
+        config = [1, properties, [0]]
     elif kind == "fieldHtml":
         config = [5, 0, [0], background, control.html_frame or border, 1 if control.html_view else 2, 0]
     elif kind == "image":
-        config = [1, [style, 15, control.image_size_mode, 0, image, [0, 0, 0], 1, 1, 0, 0, [1, 0]], [0]]
+        config = [1, [style, 15, control.image_size_mode, 0, image, [0, 0, 0],
+                      int(control.image_tab_stop), 1, 0, 0, [1, 0]], [0]]
     elif kind == "indicator":
         config = [0, [style, 3, control.minimum, control.maximum, 1, 1, 0, 2]]
     elif kind == "calendarBox":

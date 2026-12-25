@@ -155,6 +155,7 @@ class Control:
     change_row_composition: bool | None = None
     show_header: bool | None = None
     image_size_mode: int = 0
+    image_tab_stop: bool = True
     tooltip: str | dict[str, str] | None = None
     owner_filter: str = ""
     key: str | None = None
@@ -1048,7 +1049,7 @@ def _control(
     if kind == "separator":
         optional.add("orientation")
     if kind == "image":
-        optional.add("imageSizeMode")
+        optional.update({"imageSizeMode", "tabStop"})
     if kind == "trackBar":
         optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
@@ -1058,7 +1059,7 @@ def _control(
     if kind in {"button", "image"}:
         optional.add("borderColor")
     if kind == "button":
-        optional.add("standardAction")
+        optional.update({"standardAction", "commands"})
     if kind == "fieldHtml":
         optional.update({"frame", "htmlMode"})
     if kind == "commandPanel":
@@ -1414,9 +1415,20 @@ def _control(
             if any(event == "onClick" for event, _ in events):
                 raise ValueError(f"{path}: standardAction conflicts with events.onClick")
             action = standard_action(item["standardAction"], path + ".standardAction")
+        button_commands: tuple[Command, ...] = ()
+        if "commands" in item:
+            button_path = path + ".commands"
+            if events or action is not None:
+                raise ValueError(f"{button_path}: conflicts with events.onClick or standardAction")
+            button_commands = _commands(item["commands"], handlers, button_path, source_dir, metadata_root)
+            if not button_commands or any(
+                command.kind != "separator" and not isinstance(command.action, str) for command in button_commands
+            ):
+                raise ValueError(f"{button_path}: expected a nonempty menu of BSL actions and separators")
         return Control(name, kind, rect, key=key, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
-                       events=events, standard_action=action, read_only=read_only, picture=picture,
+                       events=events, standard_action=action, commands=button_commands, read_only=read_only, picture=picture,
                        border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode],
+                       image_tab_stop=_optional_boolean(item, "tabStop", path) is not False,
                        html_frame=html_frame, html_view=html_mode == "view")
     if kind in {"label", "group"}:
         title = _blank_control_caption(item["title"], path + ".title")
@@ -1568,9 +1580,10 @@ def load_description(
             "document": "DocumentObject.",
             "catalogElement": "CatalogObject.",
             "catalogGroup": "CatalogObject.",
+            "exchangePlanNode": "ExchangePlanObject.",
         }
         if not isinstance(main_object_creation, str) or main_object_creation not in prefixes:
-            raise ValueError("description.mainObjectCreation: expected document, catalogElement or catalogGroup")
+            raise ValueError(f"description.mainObjectCreation: expected one of {', '.join(prefixes)}")
         primary_domain = attributes.get(main_attribute) if main_attribute is not None else None
         prefix = prefixes[main_object_creation]
         if (primary_domain is None or len(primary_domain) != 1 or primary_domain[0].kind != "reference"
