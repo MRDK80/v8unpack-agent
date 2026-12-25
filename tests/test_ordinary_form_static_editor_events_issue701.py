@@ -3,12 +3,20 @@
 import json
 import zlib
 from base64 import b64decode
+from dataclasses import replace
 from io import StringIO
 
 import pytest
 from v8unpack.json_container_decoder import JsonContainerDecoder
 
 from examples.ordinary_form_generator.generate import generate
+from examples.ordinary_form_generator.static_table_columns import (
+    ColumnInputFormat,
+    ScreenColumn,
+    _column_editor,
+)
+from examples.ordinary_form_generator.type_patterns import ValueType
+from examples.ordinary_form_hello.create_from_scratch import appearance
 
 _MODULE = """// @DeclaredTables
 Процедура Change(Элемент)
@@ -261,6 +269,32 @@ def test_compact_column_editor_uses_unmasked_string_length(tmp_path):
     styles = [_editor_config(record)[1][2][0] for record in records]
     assert [style[14] for style in styles] == ["120", "5", "0", "0", "0", "0", "0"]
     assert styles[4][21] == '"@@@@@"'
+
+
+def test_compact_column_editor_uses_native_subconto_presentation():
+    references = (
+        ValueType("reference", ("00000000-0000-4000-8000-000000000801",)),
+        ValueType("reference", ("00000000-0000-4000-8000-000000000802",)),
+    )
+    debit = ("0", "1ab44b24-3315-40a9-b495-f1f1227ac205")
+    credit = ("2", "f77758c9-9fcd-490f-9bbd-1e446541f536")
+    column = ScreenColumn(
+        name="Analytics", title="Analytics", width=10, pixel_width="10",
+        selectors=(debit,), value_type=references, editor_type=references,
+        read_only=False, visible=True, enabled=True, system_column=False,
+        editor_input_format=ColumnInputFormat("subconto"), compact_editor_appearance=True,
+    )
+    editors = (
+        column,
+        replace(column, selectors=(credit,)),
+        replace(column, editor_type=references[:1]),
+        replace(column, editor_type=(*references, ValueType("string"))),
+        replace(column, selectors=("Data",)),
+        replace(column, editor_input_format=ColumnInputFormat("recorder")),
+        replace(column, compact_editor_appearance=False),
+    )
+    style = appearance(2)[0]
+    assert [int(_column_editor(editor, style)[1][2][0][14]) for editor in editors] == [10, 10, 0, 0, 0, 0, 0]
 
 
 def test_compact_column_editor_uses_native_full_date_appearance(tmp_path):
