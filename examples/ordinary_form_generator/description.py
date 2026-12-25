@@ -166,6 +166,9 @@ class Control:
     html_frame: list | None = None
     html_view: bool = False
     auto_tab_order: bool | None = None
+    background_color: list | None = None
+    background_picture_size_mode: int | None = None
+    transparent_background: bool = False
 
     @property
     def identifier(self) -> str:
@@ -427,7 +430,7 @@ def _coordinates(value, count: int, path: str) -> list[int]:
     return array
 
 
-def _border_color(value, path: str) -> list:
+def _color(value, path: str) -> list:
     if value == "auto":
         return [3, 4, [0]]
     if isinstance(value, dict) and value.keys() == {"rgb"}:
@@ -441,6 +444,13 @@ def _border_color(value, path: str) -> list:
             raise ValueError(f"{path}.styleItem: expected a negative built-in style identifier")
         return [3, 3, [style]]
     raise ValueError(f"{path}: expected auto, rgb or styleItem")
+
+
+def _image_size_mode(item: dict, key: str, path: str) -> int:
+    mode = item.get(key, "actual")
+    if not isinstance(mode, str) or mode not in IMAGE_SIZE_MODES:
+        raise ValueError(f"{path}.{key}: expected one of {', '.join(IMAGE_SIZE_MODES)}")
+    return IMAGE_SIZE_MODES[mode]
 
 
 _EDGES = {"left": "x", "right": "x", "top": "y", "bottom": "y"}
@@ -1026,7 +1036,8 @@ def _control(
     if kind == "selectField":
         optional.add("choices")
     if kind == "panel":
-        optional.update({"tabDisplay", "autoTabOrder"})
+        optional.update({"tabDisplay", "autoTabOrder", "backgroundPicture",
+                         "backgroundPictureSizeMode", "backgroundColor"})
     if kind == "tableField":
         optional.update({"document", "controls"})
     if kind == "field":
@@ -1053,7 +1064,7 @@ def _control(
     if kind == "separator":
         optional.add("orientation")
     if kind == "image":
-        optional.update({"imageSizeMode", "tabStop", "hyperlink"})
+        optional.update({"imageSizeMode", "tabStop", "hyperlink", "transparentBackground"})
     if kind == "trackBar":
         optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
@@ -1412,14 +1423,11 @@ def _control(
     if kind in WIDGETS:
         title = _caption(item.get("title", ""), path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
-        border_color = _border_color(item["borderColor"], path + ".borderColor") if "borderColor" in item else None
+        border_color = _color(item["borderColor"], path + ".borderColor") if "borderColor" in item else None
         html_frame = _html_frame(item["frame"], path + ".frame") if "frame" in item else None
         html_mode = item.get("htmlMode", "edit")
         if html_mode not in ("view", "edit"):
             raise ValueError(f"{path}.htmlMode: expected view or edit")
-        mode = item.get("imageSizeMode", "actual")
-        if not isinstance(mode, str) or mode not in IMAGE_SIZE_MODES:
-            raise ValueError(f"{path}.imageSizeMode: expected one of {', '.join(IMAGE_SIZE_MODES)}")
         action = None
         if "standardAction" in item:
             if any(event == "onClick" for event, _ in events):
@@ -1437,7 +1445,8 @@ def _control(
                 raise ValueError(f"{button_path}: expected a nonempty menu of BSL actions and separators")
         return Control(name, kind, rect, key=key, title=title, anchors=anchors, tab_order=tab_order, enabled=enabled,
                        events=events, standard_action=action, commands=button_commands, read_only=read_only, picture=picture,
-                       border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode],
+                       border_color=border_color, visible=visible, image_size_mode=_image_size_mode(item, "imageSizeMode", path),
+                       transparent_background=_optional_boolean(item, "transparentBackground", path) is True,
                        image_tab_stop=_optional_boolean(item, "tabStop", path) is not False,
                        html_frame=html_frame, html_view=html_mode == "view", hyperlink=hyperlink)
     if kind in {"label", "group"}:
@@ -1452,9 +1461,21 @@ def _control(
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir,
                        in_sheet=in_sheet, container_size=panel_size)
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
+        background_picture = (
+            read_picture(item["backgroundPicture"], source_dir, metadata_root, path + ".backgroundPicture")
+            if "backgroundPicture" in item else None
+        )
+        background_color = (
+            _color(item["backgroundColor"], path + ".backgroundColor") if "backgroundColor" in item else None
+        )
+        background_size = (
+            _image_size_mode(item, "backgroundPictureSizeMode", path) if "backgroundPictureSizeMode" in item else None
+        )
         return Control(name, kind, rect, key=key, pages=pages, anchors=anchors, tab_order=tab_order,
                        enabled=enabled, tab_display=_tab_display(item, path), events=events, visible=visible,
-                       auto_tab_order=_optional_boolean(item, "autoTabOrder", path))
+                       auto_tab_order=_optional_boolean(item, "autoTabOrder", path),
+                       picture=background_picture, background_color=background_color,
+                       background_picture_size_mode=background_size)
     auto_fill = item.get("autoFill", False)
     if type(auto_fill) is not bool:
         raise ValueError(f"{path}.autoFill: expected a boolean")

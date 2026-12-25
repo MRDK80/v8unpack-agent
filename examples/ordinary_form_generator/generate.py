@@ -303,6 +303,16 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 f"{key}/", control.pages, panel_width, panel_height, panel[1], raw[-1], records,
                 tab_display=control.tab_display, auto_tab_order=control.auto_tab_order,
             )
+            if control.picture is not None or control.background_picture_size_mode is not None:
+                # The background record precedes the pages by three slots, after the variable anchor lists.
+                style = panel[1]
+                background = style[FormElements27.Panel.pages_offset(style) - 3]
+                if control.background_picture_size_mode is not None:
+                    background[1] = control.background_picture_size_mode
+                if control.picture is not None:
+                    background[2] = control.picture
+            if control.background_color is not None:
+                panel[1][0][2] = control.background_color
         if control.kind == "label":
             raw[2][1][5] = int(bool(control.events) if control.hyperlink is None else control.hyperlink)
             if control.tooltip is not None:

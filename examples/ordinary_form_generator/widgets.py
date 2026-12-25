@@ -109,6 +109,7 @@ def widget_record(control, element_id, placement, caption):
     elif kind == "fieldHtml":
         config = [5, 0, [0], background, control.html_frame or border, 1 if control.html_view else 2, 0]
     elif kind == "image":
+        style[5] = int(control.transparent_background)
         config = [1, [style, 15, control.image_size_mode, int(bool(control.hyperlink)), image,
                       [0, 0, 0], int(control.image_tab_stop), 1, 0, 0, [1, 0]], [0]]
     elif kind == "indicator":
