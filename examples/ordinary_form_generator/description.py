@@ -1582,6 +1582,7 @@ def load_description(
             "document": "DocumentObject.",
             "catalogElement": "CatalogObject.",
             "catalogGroup": "CatalogObject.",
+            "task": "TaskObject.",
             "exchangePlanNode": "ExchangePlanObject.",
         }
         if not isinstance(main_object_creation, str) or main_object_creation not in prefixes:
