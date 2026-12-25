@@ -188,8 +188,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             if control.tree_links:
                 if family == "ChartOfCharacteristicTypesList":
                     link = control.tree_links[0]
-                    assert link.control is not None
-                    set_chart_list_with_tree(raw, int(identifiers[link.control.casefold()]))
+                    assert link.control is not None and link.selector is not None
+                    set_chart_list_with_tree(raw, int(identifiers[link.control.casefold()]), link.selector)
                 else:
                     links = [link.wire(identifiers) for link in control.tree_links]
                     raw[2][3][1][9] = [1, len(links), *links]

@@ -8,7 +8,7 @@ import pytest
 from examples.ordinary_form_generator.generate import generate
 
 
-def _source(tmp_path):
+def _source(tmp_path, selector=34):
     metadata = tmp_path / "ChartsOfCharacteristicTypes"
     metadata.mkdir()
     (metadata / "Sample.xml").write_text("""
@@ -25,7 +25,7 @@ def _source(tmp_path):
         "attributes": [{"name": "Rows", "type": domain}, {"name": "TreeRows", "type": domain}],
         "pages": [{"name": "Main", "title": "", "controls": [
             {"kind": "table", "name": "List", "attribute": "Rows", "rect": [4, 4, 150, 125],
-             "treeLink": {"control": "Tree", "selector": 34},
+             "treeLink": {"control": "Tree", "selector": selector},
              "staticColumns": [
                  {"name": "Code", "title": "Code", "width": 12, "data": -8},
                  {"name": "Name", "title": "Name", "width": 30, "data": -9},
@@ -45,8 +45,9 @@ def _rows(source, out, metadata):
     return json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
 
 
-def test_chart_tree_state_and_initial_column_change_only_their_fields(tmp_path):
-    source = _source(tmp_path)
+@pytest.mark.parametrize("selector", [34, 35])
+def test_chart_tree_state_and_initial_column_change_only_their_fields(tmp_path, selector):
+    source = _source(tmp_path, selector)
     baseline = _rows(source, tmp_path / "base", tmp_path)
     doc = json.loads(source.read_text())
     listing, tree = doc["pages"][0]["controls"]
@@ -83,7 +84,7 @@ def test_explicit_false_keeps_default_tree_record(tmp_path):
     (0, "initialTreeRootExpanded", True, "initialTreeRootExpanded: requires a characteristic-plan tree"),
     (0, "initialColumn", "Missing", "initialColumn: expected one visible"),
     (0, "initialColumn", None, "initialColumn: expected an identifier"),
-    (1, "initialColumn", "Name", "initialColumn: requires a linked characteristic-plan list"),
+    (1, "initialColumn", "Name", "initialColumn: requires a linked catalog or characteristic-plan list"),
 ])
 def test_unverified_combinations_fail_before_build(tmp_path, control, setting, value, message):
     source = _source(tmp_path)
@@ -133,6 +134,6 @@ def test_initial_column_requires_the_verified_list_link(tmp_path):
     listing["initialColumn"] = "Name"
     del listing["treeLink"]
     source.write_text(json.dumps(doc), encoding="utf-8")
-    with pytest.raises(ValueError, match="initialColumn: requires a linked characteristic-plan list"):
+    with pytest.raises(ValueError, match="initialColumn: requires a linked catalog or characteristic-plan list"):
         generate(source, tmp_path / "out", tmp_path)
     assert not (tmp_path / "out").exists()
