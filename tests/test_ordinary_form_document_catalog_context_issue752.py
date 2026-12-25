@@ -14,6 +14,7 @@ CASES = (
     ("catalogGroup", "Catalog", "CatalogObject.Demo", "Справочники.Demo.СоздатьГруппу()", "Элемент не выбран"),
     ("exchangePlanNode", "ExchangePlan", "ExchangePlanObject.Demo", "ПланыОбмена.Demo.СоздатьУзел()",
      "Объект не выбран"),
+    ("task", "Task", "TaskObject.Demo", "Задачи.Demo.СоздатьЗадачу()", "Задача не выбрана"),
 )
 
 
@@ -124,7 +125,7 @@ def test_context_error_creation_requires_catalog_element_and_boolean_issue715(tm
         generate(source, tmp_path / "out", tmp_path)
 
 
-@pytest.mark.parametrize("creation", ["catalogGroup", "exchangePlanNode"])
+@pytest.mark.parametrize("creation", ["catalogGroup", "exchangePlanNode", "task"])
 def test_creation_kind_must_match_main_attribute(tmp_path, creation):
     source = _source(tmp_path, creation, "Document", "DocumentObject.Demo", True)
     with pytest.raises(ValueError, match="mainObjectCreation: mainAttribute must have the matching object type"):
