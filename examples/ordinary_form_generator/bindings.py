@@ -184,7 +184,7 @@ def _step(step, domain: Domain | None, export: MetadataExport | None, path: str)
     return ("0", _uuid(child.get("uuid"), path)), _member_type(child, export, path)
 
 
-_ACCOUNTING_SUBCONTO = {
+ACCOUNTING_SUBCONTO_SELECTORS = {
     "debit": "1ab44b24-3315-40a9-b495-f1f1227ac205",
     "credit": "f77758c9-9fcd-490f-9bbd-1e446541f536",
 }
@@ -202,7 +202,7 @@ def _accounting_subconto(index, side: str, register: ElementTree.Element,
     if (not maximum.isdecimal() or index > int(maximum)
             or not chart.findtext("./{*}Properties/{*}ExtDimensionTypes")):
         raise ValueError(f"{path}.subconto: the chart does not declare this position")
-    return str(index - 1), _ACCOUNTING_SUBCONTO[side]
+    return str(index - 1), ACCOUNTING_SUBCONTO_SELECTORS[side]
 
 
 def resolve_column_member(value, domain: Domain, export: MetadataExport | None,

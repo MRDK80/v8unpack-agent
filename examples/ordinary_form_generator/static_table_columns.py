@@ -12,6 +12,7 @@ from examples.ordinary_form_hello.contract_containers import localized
 from examples.ordinary_form_hello.contract_field import field_record
 from examples.ordinary_form_hello.create_from_scratch import quoted, wire
 
+from .bindings import ACCOUNTING_SUBCONTO_SELECTORS
 from .events import set_editor_events
 from .layout_records import check_box_record, select_field_record
 from .selection_choices import ChoiceList
@@ -130,6 +131,14 @@ def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
             raw[2][2][0][17] = COLUMN_EDITOR_ALIGNMENTS[column.editor_alignment]
         if column.editor_input_format is not None:
             raw[2][3] = column.editor_input_format.wire_record()
+            data_selector = column.selectors[0]
+            if (column.compact_editor_appearance and column.editor_input_format.kind == "subconto"
+                    and len(column.editor_type) > 1
+                    and all(item.kind == "reference" for item in column.editor_type)
+                    and isinstance(data_selector, tuple) and len(data_selector) == 2
+                    and data_selector[1] in ACCOUNTING_SUBCONTO_SELECTORS.values()):
+                # The native compact editor uses 10 for this compound-reference selector.
+                raw[2][2][0][14] = 10
     if column.compact_editor_appearance:
         _compact_editor_appearance(raw[2], column.editor_kind)
     if column.editor_events:
