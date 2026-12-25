@@ -35,7 +35,11 @@ from .explicit_menu import ExplicitMenu, parse_explicit_menu
 from .generated_types import MetadataExport
 from .pictures import read_picture
 from .platform_actions import standard_action
-from .report_builder import AVAILABLE_FIELDS_SETTINGS, AVAILABLE_FIELDS_UUID
+from .report_builder import (
+    AVAILABLE_FIELDS_SETTINGS,
+    AVAILABLE_FIELDS_UUID,
+    REPORT_BUILDER_FILTER_UUID,
+)
 from .selection_choices import Choice, ChoiceList
 from .spreadsheet import read_document
 from .static_table_columns import (
@@ -1049,7 +1053,7 @@ def _control(
     if kind == "separator":
         optional.add("orientation")
     if kind == "image":
-        optional.update({"imageSizeMode", "tabStop"})
+        optional.update({"imageSizeMode", "tabStop", "hyperlink"})
     if kind == "trackBar":
         optional.update({"step", "pageStep"})
     if kind in {"button", "radioBtn"}:
@@ -1319,10 +1323,14 @@ def _control(
         initial_column = None
         if "initialColumn" in item:
             column_name = _name(item["initialColumn"], path + ".initialColumn")
-            if (table_provider_family(provider_domain) not in {"CatalogList", "ChartOfCharacteristicTypesList"}
-                    or not tree_links or catalog_tree is True or static_columns is None):
+            provider_family = table_provider_family(provider_domain)
+            supported_list = provider_family in {"CatalogList", REPORT_BUILDER_FILTER_UUID} or (
+                provider_family == "ChartOfCharacteristicTypesList" and bool(tree_links)
+            )
+            if not supported_list or catalog_tree is True or static_columns is None:
                 raise ValueError(
-                    f"{path}.initialColumn: requires a linked catalog or characteristic-plan list with staticColumns"
+                    f"{path}.initialColumn: requires staticColumns on a catalog list, "
+                    "a linked characteristic-plan list or a report-builder filter"
                 )
             matches = [column for column in static_columns if column.name.casefold() == column_name.casefold()]
             if len(matches) != 1 or not matches[0].visible or not matches[0].enabled or matches[0].system_column:
@@ -1431,7 +1439,7 @@ def _control(
                        events=events, standard_action=action, commands=button_commands, read_only=read_only, picture=picture,
                        border_color=border_color, visible=visible, image_size_mode=IMAGE_SIZE_MODES[mode],
                        image_tab_stop=_optional_boolean(item, "tabStop", path) is not False,
-                       html_frame=html_frame, html_view=html_mode == "view")
+                       html_frame=html_frame, html_view=html_mode == "view", hyperlink=hyperlink)
     if kind in {"label", "group"}:
         title = _blank_control_caption(item["title"], path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()

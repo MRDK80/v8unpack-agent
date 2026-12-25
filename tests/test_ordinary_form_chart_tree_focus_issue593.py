@@ -84,7 +84,7 @@ def test_explicit_false_keeps_default_tree_record(tmp_path):
     (0, "initialTreeRootExpanded", True, "initialTreeRootExpanded: requires a characteristic-plan tree"),
     (0, "initialColumn", "Missing", "initialColumn: expected one visible"),
     (0, "initialColumn", None, "initialColumn: expected an identifier"),
-    (1, "initialColumn", "Name", "initialColumn: requires a linked catalog or characteristic-plan list"),
+    (1, "initialColumn", "Name", "initialColumn: requires staticColumns"),
 ])
 def test_unverified_combinations_fail_before_build(tmp_path, control, setting, value, message):
     source = _source(tmp_path)
@@ -134,6 +134,6 @@ def test_initial_column_requires_the_verified_list_link(tmp_path):
     listing["initialColumn"] = "Name"
     del listing["treeLink"]
     source.write_text(json.dumps(doc), encoding="utf-8")
-    with pytest.raises(ValueError, match="initialColumn: requires a linked catalog or characteristic-plan list"):
+    with pytest.raises(ValueError, match="initialColumn: requires staticColumns"):
         generate(source, tmp_path / "out", tmp_path)
     assert not (tmp_path / "out").exists()
