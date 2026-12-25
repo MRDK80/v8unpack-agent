@@ -100,8 +100,14 @@ def _compact_editor_appearance(config: list, kind: str) -> None:
         # The short picture records omit the final string.
         picture = presentation[index]
         presentation[index] = [3, *picture[1:8]]
+    pattern = config[1]
+    if len(pattern) == 2:
+        atom = pattern[1]
+        # Native compact text editors duplicate the declared length when there is no mask.
+        if len(atom) == 3 and atom[0] == '"S"' and presentation[21] == '""':
+            presentation[14] = atom[1]
     # Native compact editors for full Date (date and time) carry this flag.
-    if config[1] == ['"Pattern"', ['"D"']]:
+    if pattern == ['"Pattern"', ['"D"']]:
         presentation[30] = 2
     del presentation[39:]
 

@@ -243,6 +243,26 @@ def test_compact_column_editor_wrap_and_alignment_roundtrip(tmp_path):
     ]
 
 
+def test_compact_column_editor_uses_unmasked_string_length(tmp_path):
+    compact = {"editorAppearance": "compact"}
+    variable = {"kind": "string", "length": 120, "mode": "variable"}
+    fixed = {"kind": "string", "length": 5, "mode": "fixed"}
+    unbounded = {"kind": "string", "length": 0, "mode": "variable"}
+    columns = [
+        _column("Variable", "Key", editorType=variable, **compact),
+        _column("Fixed", "Key", editorType=fixed, **compact),
+        _column("Unbounded", "Key", editorType=unbounded, **compact),
+        _column("Bare", "Key", editorType="string", **compact),
+        _column("Masked", "Key", editorType=fixed, editorMask="@@@@@", **compact),
+        _column("Mixed", "Key", editorType=[variable, "number"], **compact),
+        _column("Standard", "Key", editorType=variable),
+    ]
+    records, _ = _unpack(generate(_source(tmp_path, columns), tmp_path / "out"))
+    styles = [_editor_config(record)[1][2][0] for record in records]
+    assert [style[14] for style in styles] == ["120", "5", "0", "0", "0", "0", "0"]
+    assert styles[4][21] == '"@@@@@"'
+
+
 def test_compact_column_editor_uses_native_full_date_appearance(tmp_path):
     compact = {"editorAppearance": "compact"}
     columns = [
