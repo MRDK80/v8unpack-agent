@@ -485,3 +485,41 @@ def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, v
     payload = data["Main/Bar"]["raw"][2][1][7][5][4]
     assert payload[1] == data["Main/Target"]["id"] == "3"
     assert payload[3:5] == [code, ["1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0"]]
+
+
+@pytest.mark.parametrize(("code", "number"), [("140", "4"), ("141", "8")])
+def test_explicit_form_write_target_roundtrips_and_reserves_number(tmp_path, code, number):
+    model = _form_close_model()
+    model["actions"][0]["payload"].update(platformNumberToken=number, standardActionToken=code)
+    model["formTargetActions"] = [_ACTION]
+    path = _write_description(tmp_path, _control(model))
+    description = json.loads(path.read_text(encoding="utf-8"))
+    description["pages"][0]["controls"].extend(
+        {"kind": "label", "name": f"Label{index}", "title": f"Label {index}",
+         "rect": [4 + index, 34, 30 + index, 49]} for index in range(10)
+    )
+    path.write_text(json.dumps(description, ensure_ascii=False), encoding="utf-8")
+    generate(path, tmp_path / "build")
+    parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    data = parsed["data"]
+    assert {entry["id"] for entry in data.values() if isinstance(entry, dict) and "id" in entry} == {
+        str(index) for index in range(2, 14) if str(index) != number
+    }
+    assert data["Main/Bar"]["raw"][2][1][7][5][4] == [
+        "6", number, "00000000-0000-0000-0000-000000000000", code,
+        ["1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0"], "0", "1",
+    ]
+
+
+@pytest.mark.parametrize(("code", "number", "targets"), [
+    ("140", "5", [_ACTION]),
+    ("142", "4", [_ACTION]),
+    ("141", "8", [_ACTION, _ACTION]),
+    ("141", "8", [_PANEL]),
+])
+def test_explicit_form_write_targets_reject_unverified_or_duplicate_links(tmp_path, code, number, targets):
+    model = _form_close_model()
+    model["actions"][0]["payload"].update(platformNumberToken=number, standardActionToken=code)
+    model["formTargetActions"] = targets
+    with pytest.raises(ValueError, match=r"formTargetActions\["):
+        load_description(_write_description(tmp_path, _control(model)))

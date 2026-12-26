@@ -112,8 +112,12 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         )
 
     controls = list(walk_controls(control for page in description.pages for control in page.controls))
-    reserved = {FORM_CLOSE_NUMBER} if any(control.explicit_menu and control.explicit_menu.has_form_close
-                                          for control in controls) else set()
+    reserved: set[str] = set()
+    for control in controls:
+        if control.explicit_menu is not None:
+            reserved.update(control.explicit_menu.form_target_numbers)
+            if control.explicit_menu.has_form_close:
+                reserved.add(FORM_CLOSE_NUMBER)
     ids = (str(index) for index in range(2, 2 + len(controls) + len(reserved)) if str(index) not in reserved)
     identifiers = {control.identifier.casefold(): element_id for control, element_id in zip(controls, ids)}
     control_kinds = {identifiers[control.identifier.casefold()]: control.kind for control in controls}
@@ -272,7 +276,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     if menu.static_mode is not None:
                         raw[2][1][10:12] = list(menu.static_mode)
                     for action in section[5:5 + int(section[4])]:
-                        if action[3].casefold() != "fbe38877-b914-4fd5-8540-07dde06ba2e1":
+                        if (action[3].casefold() != "fbe38877-b914-4fd5-8540-07dde06ba2e1"
+                                or action[1].casefold() in menu.form_target_actions):
                             continue
                         payload = action[4]
                         allowed_kinds = static_control_target_kinds(payload)

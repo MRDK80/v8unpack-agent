@@ -31,6 +31,10 @@ _STATIC_PANEL_MODE = ("9d0a2e40-b978-11d4-84b6-008048da06df", "0")
 
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
 FORM_CLOSE_NUMBER = "10"
+_FORM_WRITE_ACTIONS = {"140", "141"}
+_FORM_WRITE_NUMBERS = {
+    "3", "4", "6", "7", "8", "9", "10", "11", "12", "13", "14", "16", "20", "21", "31",
+}
 _ZERO_UUID = "00000000-0000-0000-0000-000000000000"
 # The nonzero token was observed on BSL entries with these action and item fields.
 _SLOT2_VARIANTS = {(_BSL_ACTION, "0", "1", "0", "0"), (_BSL_ACTION, "6", "1", "0", "0")}
@@ -69,6 +73,8 @@ class ExplicitMenu:
     auto_mode: tuple[str, str] | None = None
     target_links: tuple[tuple[str, str], ...] = ()
     static_mode: tuple[str, str] | None = None
+    form_target_actions: frozenset[str] = frozenset()
+    form_target_numbers: frozenset[str] = frozenset()
 
 
 def _record(value, keys: set[str], path: str) -> dict:
@@ -463,8 +469,8 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
     input_fields = {"schemaVersion", "rootKey", "sectionHeader", "actions", "collections"}
     if auto:
         input_fields.update(("autoPanel", "standardTargetLinks"))
-    elif "staticPanelMode" in value:
-        input_fields.add("staticPanelMode")
+    else:
+        input_fields.update(value.keys() & {"staticPanelMode", "formTargetActions"})
     row = _record(value, input_fields, path)
     root = _list(row["rootKey"], path + ".rootKey", maximum=2)
     if len(root) != 2:
@@ -485,7 +491,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
     action_ids = [action[1].casefold() for action in rendered_actions]
     if len(set(action_ids)) != len(action_ids):
         raise ValueError(f"{path}.actions: duplicate UUID")
-    definitions = {action[1].casefold(): action[3].casefold() for action in rendered_actions}
+    actions_by_id = dict(zip(action_ids, rendered_actions))
     keys = [(collection[1].casefold(), collection[2]) for collection in rendered_collections]
     if len(set(keys)) != len(keys) or (root_key[0].casefold(), root_key[1]) not in keys:
         raise ValueError(f"{path}.collections: duplicate key or missing root")
@@ -503,14 +509,14 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             if item_key[0] != action_namespace.casefold():
                 raise ValueError(f"{path}: item identity is outside the panel action namespace")
             declared_class = collections[collection_index]["entries"][offset]["actionClass"]
-            if action_uuid not in definitions or not isinstance(declared_class, str) or definitions[action_uuid] != declared_class.casefold():
+            action = actions_by_id.get(action_uuid)
+            if action is None or not isinstance(declared_class, str) or action[3].casefold() != declared_class.casefold():
                 raise ValueError(f"{path}: item references unknown action")
             if item_key in item_ids:
                 raise ValueError(f"{path}: duplicate item identity")
             item_ids.add(item_key)
             local_items[item_key] = item
             used_actions.append(action_uuid)
-            action = rendered_actions[action_ids.index(action_uuid)]
             if not auto and item[12] == "1" and (
                 action[3].casefold(), action[5], item[2], item[5], item[9], item[10], item[13]
             ) != (_BSL_ACTION, "15", "0", "1", "0", "3", "0"):
@@ -556,7 +562,24 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                            _number(static_panel["modeToken"], mode_path + ".modeToken"))
             if static_mode != _STATIC_PANEL_MODE:
                 raise ValueError(f"{mode_path}: unverified static panel mode pair")
-        return ExplicitMenu(section, root_key, has_form_close=has_form_close, static_mode=static_mode)
+        targets_path = path + ".formTargetActions"
+        target_actions: set[str] = set()
+        target_numbers: set[str] = set()
+        for index, target in enumerate(_list(row.get("formTargetActions", []), targets_path)):
+            target_path = f"{targets_path}[{index}]"
+            action_id = _uuid(target, target_path).casefold()
+            action = actions_by_id.get(action_id)
+            if action is None or action_id in target_actions or action[3].casefold() != _STANDARD_ACTION:
+                raise ValueError(f"{target_path}: expected a unique declared standard action UUID")
+            payload = action[4]
+            if (not static_control_target_kinds(payload)
+                    or payload[3] not in _FORM_WRITE_ACTIONS or payload[1] not in _FORM_WRITE_NUMBERS):
+                raise ValueError(f"{target_path}: unverified form-level standard action")
+            target_actions.add(action_id)
+            target_numbers.add(payload[1])
+        return ExplicitMenu(section, root_key, has_form_close=has_form_close, static_mode=static_mode,
+                            form_target_actions=frozenset(target_actions),
+                            form_target_numbers=frozenset(target_numbers))
     panel = _record(row["autoPanel"], {"modeUuid", "modeToken", "rootPlacement"}, path + ".autoPanel")
     mode = (_uuid(panel["modeUuid"], path + ".autoPanel.modeUuid"),
             _number(panel["modeToken"], path + ".autoPanel.modeToken"))
