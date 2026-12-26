@@ -294,6 +294,20 @@ def test_explicit_submenu_and_tail_links(tmp_path):
     assert section[8][1:3] == [_PANEL, "5"]
 
 
+@pytest.mark.parametrize(("flags", "titles"), [("2", ["Caption"]), ("6", ["Caption", "Status"])])
+@pytest.mark.parametrize("trailer", ["1", "2"])
+def test_static_submenu_preserves_text_overrides(tmp_path, flags, titles, trailer):
+    model = _submenu_model()
+    model["actions"][0].update(flagsToken=flags, captionRecords=[_caption(title) for title in titles],
+                               trailerToken=trailer)
+    artifact = generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    output = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    panel = json.loads(output.read_text(encoding="utf-8"))["data"]["Main/Bar"]["raw"][2][1]
+    expected = [["1", "1", ['"ru"', json.dumps(title)]] for title in titles]
+    assert panel[7][5][5:] == [flags, *expected, trailer]
+    assert panel[7][5][4][1:3] == panel[7][8][1:3] == [_PANEL, "5"]
+
+
 @pytest.mark.parametrize("mutation", [
     lambda m: m.update(schemaVersion=1),
     lambda m: m.update(raw=["5", "unbounded"]),
