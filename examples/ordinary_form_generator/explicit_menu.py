@@ -35,17 +35,28 @@ _FORM_WRITE_ACTIONS = {"140", "141"}
 _FORM_WRITE_NUMBERS = {
     "3", "4", "6", "7", "8", "9", "10", "11", "12", "13", "14", "16", "20", "21", "31",
 }
+_FORM_SENTINEL_TARGETS = {
+    ("140", "0"),
+    ("141", "0"), ("141", "4294967295"),
+    ("142", "0"), ("142", "4294967295"),
+}
 _ZERO_UUID = "00000000-0000-0000-0000-000000000000"
 # The nonzero token was observed on BSL entries with these action and item fields.
 _SLOT2_VARIANTS = {(_BSL_ACTION, "0", "1", "0", "0"), (_BSL_ACTION, "6", "1", "0", "0")}
 
 
+def _has_form_command_context(payload: list) -> bool:
+    return (len(payload) == 7 and payload[0] == "6" and payload[2] == _ZERO_UUID
+            and payload[4] == list(_FORM_COMMAND_CONTEXT) and payload[5:] == ["0", "1"])
+
+
 def is_form_close_payload(payload: list) -> bool:
     """Identify the observed form-level Close command, including its context."""
-    return (len(payload) == 7
-            and payload[:4] == ["6", FORM_CLOSE_NUMBER, _ZERO_UUID, "142"]
-            and payload[4] == list(_FORM_COMMAND_CONTEXT)
-            and payload[5:] == ["0", "1"])
+    return _has_form_command_context(payload) and (payload[3], payload[1]) == ("142", FORM_CLOSE_NUMBER)
+
+
+def _is_form_sentinel_payload(payload: list) -> bool:
+    return _has_form_command_context(payload) and (payload[3], payload[1]) in _FORM_SENTINEL_TARGETS
 
 
 _STATIC_TARGET_KINDS = {
@@ -57,9 +68,7 @@ _STATIC_TARGET_KINDS = {
 
 def static_control_target_kinds(payload: list) -> set[str]:
     """Return control kinds for the observed static kind-0 target references."""
-    if (len(payload) == 7 and payload[0] == "6"
-            and payload[2] == _ZERO_UUID
-            and payload[4] == list(_FORM_COMMAND_CONTEXT) and payload[5:] == ["0", "1"]
+    if (_has_form_command_context(payload)
             and 2 <= int(payload[1]) < 4294967295 and not is_form_close_payload(payload)):
         return _STATIC_TARGET_KINDS.get(payload[3], set())
     return set()
@@ -261,7 +270,8 @@ def _payload(value, action_class: str, path: str, *, auto: bool = False) -> list
                 [parent[key] for key in ("tagToken", "kindToken", "namespace", "numberToken", "markerToken")],
                 _number(row["unverifiedSlot5"], path + ".unverifiedSlot5"),
                 _number(row["unverifiedSlot6"], path + ".unverifiedSlot6")]
-        if not (is_form_close_payload(wire) or (not auto and static_control_target_kinds(wire))):
+        static_target = not auto and (_is_form_sentinel_payload(wire) or static_control_target_kinds(wire))
+        if not (is_form_close_payload(wire) or static_target):
             wire[4] = _reference(parent, parent_path, auto_standard=auto)
         return wire
     row = _record(value, {"payloadTag", "childNamespace", "childNumberToken",
@@ -572,11 +582,17 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             if action is None or action_id in target_actions or action[3].casefold() != _STANDARD_ACTION:
                 raise ValueError(f"{target_path}: expected a unique declared standard action UUID")
             payload = action[4]
-            if (not static_control_target_kinds(payload)
-                    or payload[3] not in _FORM_WRITE_ACTIONS or payload[1] not in _FORM_WRITE_NUMBERS):
+            reserved_number = (static_control_target_kinds(payload)
+                               and payload[3] in _FORM_WRITE_ACTIONS and payload[1] in _FORM_WRITE_NUMBERS)
+            if reserved_number:
+                target_numbers.add(payload[1])
+            elif not _is_form_sentinel_payload(payload):
                 raise ValueError(f"{target_path}: unverified form-level standard action")
             target_actions.add(action_id)
-            target_numbers.add(payload[1])
+        for action_id, action in actions_by_id.items():
+            if (action[3].casefold() == _STANDARD_ACTION and _is_form_sentinel_payload(action[4])
+                    and action_id not in target_actions):
+                raise ValueError(f"{targets_path}: missing form-level standard action {action_id}")
         return ExplicitMenu(section, root_key, has_form_close=has_form_close, static_mode=static_mode,
                             form_target_actions=frozenset(target_actions),
                             form_target_numbers=frozenset(target_numbers))
