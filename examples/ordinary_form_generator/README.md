@@ -577,7 +577,7 @@ Shift+Tab. Скрытые и недоступные элементы при та
 Для `kind: "table"` можно указать реквизит `valueList`, `valueTree` или именованного списка
 (`AccumulationRegisterList`, `InformationRegisterList`, `CatalogList`,
 `DocumentList`, `DocumentJournalList`, `BusinessProcessList`, `TaskList`,
-`ExchangePlanList`, `FilterCriterionList`, `ChartOfCharacteristicTypesList`,
+`EnumList`, `ExchangePlanList`, `FilterCriterionList`, `ChartOfCharacteristicTypesList`,
 `ChartOfAccountsList`, `ChartOfCalculationTypesList`, `AccountingRegisterList`)
 или `InformationRegisterRecordSet`. Табличное поле сохраняет тип реквизита
 и использует поставщика данных соответствующей коллекции. Модуль формы

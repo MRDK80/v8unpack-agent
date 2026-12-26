@@ -14,6 +14,8 @@ from examples.ordinary_form_generator.generate import generate
      ["2", "1", "0", ["0"], ["1", "0"], ["3", "1"]]),
     ("AccountingRegister", "AccountingRegisterList", "3d98de7a-e9b4-4676-b7b0-78bf54cea449",
      ["1", ["1", "0"], ["3", "1", ["0", "1"]]]),
+    ("Enum", "EnumList", "700565fa-6005-499e-864c-7fd1cbfb38db",
+     ["4", ["1", "0"], "0", ["0", "0"], ["0", "1"]]),
 ])
 def test_bp2_named_list_provider_roundtrips(tmp_path, owner, family, provider_id, provider_data):
     metadata = tmp_path / "metadata"
@@ -36,11 +38,15 @@ def test_bp2_named_list_provider_roundtrips(tmp_path, owner, family, provider_id
     (tmp_path / "form.bsl").write_text("// BP list\n", encoding="utf-8")
     artifact = generate(source, tmp_path / "out", metadata)
     for stage in ("source", "repeat"):
-        result = json.loads((artifact.parent / stage / "Form/MainForm/Form.elem.json").read_text())
+        form = artifact.parent / stage / "Form" / "MainForm"
+        result = json.loads((form / "Form.elem.json").read_bytes())
         table = result["data"]["Main/List"]
+        attribute, = (prop for prop in result["props"] if prop["name"] == "Items")
         assert table["prop"] == "Items"
-        assert table["raw"][2][1] == ['"Pattern"', ['"#"', type_id]]
+        assert table["raw"][2][1] == attribute["raw"][-1] == ['"Pattern"', ['"#"', type_id]]
         assert table["raw"][2][3] == [provider_id, provider_data]
+        layout = json.loads((form / "Form.json").read_bytes())["form"][0][0]
+        assert layout[2][3] == ["1", [table["id"], ["1", [attribute["id"]]]]]
 
 
 def test_chart_of_accounts_parent_change_handler_uses_provider_event_slot(tmp_path):
