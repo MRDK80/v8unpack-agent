@@ -51,7 +51,7 @@ from .layout_records import (
 from .list_order import with_list_order
 from .main_object_context import factory_object_module, with_main_object_context
 from .owner_filters import module_with_owner_filters
-from .page_keys import page_key, recover_page_keys
+from .page_keys import control_key, page_key, recover_element_keys
 from .report_builder import AVAILABLE_FIELDS_SETTINGS
 from .static_table_columns import set_static_columns
 from .table_columns import module_with_tables
@@ -360,8 +360,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             ]
             records[path] = record
             for control in page.controls:
-                key = f"{path}/{control.name}"
                 element_id = identifiers[control.identifier.casefold()]
+                storage_name = control_key(control.name, element_id)
+                key = f"{path}/{storage_name}"
                 assert control.rect is not None
                 placement = position(*control.rect)
                 placement[5] = int(control.visible)
@@ -370,7 +371,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                     # Use the fixed tail of v8 placement, after the variable-length anchors.
                     placement[-3] = control.tab_order
                 children.append((control, element_id, placement))
-                nodes.append(make_control(control, element_id, placement, key_name, path, key, records))
+                node = make_control(control, element_id, placement, key_name, path, key, records)
+                node["name"] = storage_name
+                nodes.append(node)
         if len(pages) > 1:
             panel_style[9] = 1
             panel_style[8][1] = 0
@@ -538,7 +541,7 @@ def generate(
             form_id = _read(recovered / "Form.id.json")["uuid"]
             raw_folder = Path(work) / "decode_stage_1" / "0" / f"{form_id}.0"
             actual = _read(recovered / "Form.elem.json")
-            recover_page_keys(raw_folder, actual)
+            recover_element_keys(raw_folder, actual)
             write(recovered / "Form.elem.json", actual)
     else:
         extract(str(artifact), str(repeat), processes=1, options=options)
