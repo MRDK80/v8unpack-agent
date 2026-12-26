@@ -351,6 +351,34 @@ def test_compact_column_editor_rejects_unverified_appearance_position_22(tmp_pat
         generate(_source(tmp_path, [column]), tmp_path / "out")
 
 
+def test_compact_column_editor_preserves_explicit_appearance_position_32(tmp_path):
+    options = {"editorType": "string", "editorAppearance": "compact"}
+    columns = [
+        _column("Default", "Key", **options),
+        _column("Zero", "Key", editorAppearancePosition32=0, **options),
+        _column("Native", "Key", editorAppearancePosition32=40, **options),
+    ]
+    records, _ = _unpack(generate(_source(tmp_path, columns), tmp_path / "out"))
+    default, zero, native = [_editor_config(record) for record in records]
+    assert default == zero
+    assert default[1][2][0][32] == "0" and native[1][2][0][32] == "40"
+    native[1][2][0][32] = "0"
+    assert native == default
+
+
+@pytest.mark.parametrize("options", [
+    {"editorType": "string"},
+    {"editorAppearance": "compact", "editorType": "number"},
+    {"editorAppearance": "compact", "editorType": "string", "editorAppearancePosition32": 32},
+    {"editorAppearance": "compact", "editorType": "string", "editorAppearancePosition32": False},
+])
+def test_compact_column_editor_rejects_unverified_appearance_position_32(tmp_path, options):
+    properties = {"editorAppearancePosition32": 40} | options
+    column = _column("Column", "Key", **properties)
+    with pytest.raises(ValueError, match=r"\.editorAppearancePosition32:"):
+        generate(_source(tmp_path, [column]), tmp_path / "out")
+
+
 @pytest.mark.parametrize(("options", "error"), [
     ({"editorAlignment": "left"}, "require a compact field editor"),
     ({"editorAppearance": "compact", "editorAutoWrap": 1}, r"editorAutoWrap: expected a boolean"),

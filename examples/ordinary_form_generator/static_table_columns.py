@@ -84,6 +84,7 @@ class ScreenColumn:
     editor_auto_wrap: bool | None = None
     editor_alignment: str | None = None
     editor_appearance_position_22: int | None = None
+    editor_appearance_position_32: int | None = None
 
 
 def _compact_editor_appearance(config: list, kind: str) -> None:
@@ -132,6 +133,8 @@ def _column_editor(column: ScreenColumn, style: list) -> tuple[str, list]:
             raw[2][2][0][17] = COLUMN_EDITOR_ALIGNMENTS[column.editor_alignment]
         if column.editor_appearance_position_22 is not None:
             raw[2][2][0][22] = column.editor_appearance_position_22
+        if column.editor_appearance_position_32 is not None:
+            raw[2][2][0][32] = column.editor_appearance_position_32
         if column.editor_input_format is not None:
             raw[2][3] = column.editor_input_format.wire_record()
             data_selector = column.selectors[0]
