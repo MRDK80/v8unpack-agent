@@ -299,12 +299,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
         raise ValueError(f"{path}.className: action class differs")
     flags_token = _number(row["flagsToken"], path + ".flagsToken", maximum=15)
     flags = int(flags_token)
+    bsl_status_hint = not auto and class_name == "bsl" and flags == 4
     bsl_print_picture = not auto and class_name == "bsl" and flags == 5
-    if flags not in allowed_flags and not bsl_print_picture:
+    if flags not in allowed_flags and not (bsl_status_hint or bsl_print_picture):
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
-    # The observed flag 5 records carry one caption and one picture. Their field
-    # count differs from the otherwise observed bit-2/bit-4 caption pattern.
-    caption_count = 1 if flags == 5 else 2 if flags & 4 else 1 if flags & 2 else 0
+    # Flags 4 and 5 have one text record in the verified static variants.
+    caption_count = 1 if flags == 5 or bsl_status_hint else 2 if flags & 4 else 1 if flags & 2 else 0
     captions = _list(row["captionRecords"], path + ".captionRecords", maximum=2)
     if len(captions) != caption_count:
         raise ValueError(f"{path}.captionRecords: count differs from flags")
@@ -348,7 +348,7 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     else:
         trailer = _text(row["trailerToken"], path + ".trailerToken")
         allowed_trailers = ("0", "1", "2") if auto and class_name in ("submenu", "separator") else ("1", "2")
-        if trailer not in allowed_trailers:
+        if trailer not in allowed_trailers or (bsl_status_hint and trailer != "1"):
             raise ValueError(f"{path}.trailerToken: unsupported trailer")
         result.append(trailer)
     return result

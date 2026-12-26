@@ -202,7 +202,7 @@ def test_explicit_menu_rejects_other_negative_picture_shapes(tmp_path, change):
 
 
 @pytest.mark.parametrize("action_class,flags", [
-    ("bsl", 4), ("bsl", 10),
+    ("bsl", 10),
     ("separator", 2), ("separator", 4), ("separator", 8),
     ("separator", 11), ("separator", 14),
 ])
@@ -423,6 +423,22 @@ def _bsl_print_mask_model(picture_id: str) -> dict:
     model["actions"][0].update(flagsToken="5", captionRecords=[_caption("Print")],
                                pictureOverride=_built_in_picture(picture_id), bslActionExtension=None)
     return model
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_bsl_mask_four_preserves_status_hint(tmp_path, valid):
+    model = _model()
+    model["actions"][0].update(flagsToken="4", captionRecords=[_caption("Status hint")],
+                               bslActionExtension=None, trailerToken="1" if valid else "2")
+    path = _write_description(tmp_path, _control(model))
+    if not valid:
+        with pytest.raises(ValueError, match=r"trailerToken: unsupported trailer"):
+            load_description(path)
+        return
+    generate(path, tmp_path / "build")
+    parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    action = parsed["data"]["Main/Bar"]["raw"][2][1][7][5]
+    assert action[5:] == ["4", ["1", "1", ['"ru"', '"Status hint"']], "1"]
 
 
 def test_observed_bsl_mask_five_roundtrips(tmp_path):
