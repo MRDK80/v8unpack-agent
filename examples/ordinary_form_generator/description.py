@@ -819,6 +819,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             col, {"name", "title", "width"}, loc,
             optional=frozenset({"pixelWidth", "valueType", "editorType", "editorKind", "editorChoices", "editorMask",
                                 "editorButtons", "editorInputFormat", "editorAppearance", "editorAutoWrap", "editorAlignment",
+                                "editorAppearancePosition22",
                                 "events", "rowPictures", "checkMarkStyle", "position",
                                 *_SCREEN_SELECTOR_KEYS, *_SCREEN_FLAGS}),
         )
@@ -945,6 +946,15 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
                 not isinstance(editor_alignment, str) or editor_alignment not in COLUMN_EDITOR_ALIGNMENTS
             ):
                 raise ValueError(f"{loc}.editorAlignment: expected left or auto")
+        editor_appearance_position_22 = item.get("editorAppearancePosition22")
+        if "editorAppearancePosition22" in item:
+            position_path = f"{loc}.editorAppearancePosition22"
+            if (not compact_editor_appearance or editor_kind != "field" or editor_type is None
+                    or len(editor_type) != 1 or editor_type[0].kind not in {"number", "date"}):
+                raise ValueError(f"{position_path}: requires a compact field editor with a single number or date type")
+            default_position_22 = 1 if editor_type[0].kind == "number" else 2
+            if type(editor_appearance_position_22) is not int or editor_appearance_position_22 not in (0, default_position_22):
+                raise ValueError(f"{position_path}: expected 0 or {default_position_22}")
         editor_events: tuple[tuple[str, str], ...] = ()
         if "events" in item:
             if editor_type is None:
@@ -962,6 +972,7 @@ def _static_columns(value, domain: Domain, columns: tuple[Column, ...], handlers
             editor_input_format=editor_input_format,
             compact_editor_appearance=compact_editor_appearance,
             editor_auto_wrap=editor_auto_wrap, editor_alignment=editor_alignment,
+            editor_appearance_position_22=editor_appearance_position_22,
         ))
     return tuple(result)
 

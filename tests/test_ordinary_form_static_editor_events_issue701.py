@@ -318,6 +318,39 @@ def test_compact_column_editor_uses_native_full_date_appearance(tmp_path):
     assert [config[2][0][30] for config in configs] == ["2", "0", "0", "0", "0"]
 
 
+def test_compact_column_editor_preserves_explicit_appearance_position_22(tmp_path):
+    columns = []
+    for editor_type, default in (("number", 1), ("date", 2)):
+        options = {"editorType": editor_type, "editorAppearance": "compact"}
+        columns.extend([
+            _column(f"{editor_type}Default", "Key", **options),
+            _column(f"{editor_type}Zero", "Key", editorAppearancePosition22=0, **options),
+            _column(f"{editor_type}Explicit", "Key", editorAppearancePosition22=default, **options),
+        ])
+    records, _ = _unpack(generate(_source(tmp_path, columns), tmp_path / "out"))
+    for start, expected in ((0, "1"), (3, "2")):
+        default, zero, explicit = [_editor_config(record) for record in records[start:start + 3]]
+        assert default == explicit
+        assert default[1][2][0][22] == expected and zero[1][2][0][22] == "0"
+        zero[1][2][0][22] = expected
+        assert zero == default
+
+
+@pytest.mark.parametrize("options", [
+    {"editorType": "number"},
+    {"editorAppearance": "compact", "editorType": "string"},
+    {"editorAppearance": "compact", "editorType": ["number", "date"]},
+    {"editorAppearance": "compact", "editorType": "number", "editorAppearancePosition22": 2},
+    {"editorAppearance": "compact", "editorType": "date", "editorAppearancePosition22": False},
+    {"editorAppearance": "compact", "editorType": "date", "editorAppearancePosition22": None},
+])
+def test_compact_column_editor_rejects_unverified_appearance_position_22(tmp_path, options):
+    properties = {"editorAppearancePosition22": 0} | options
+    column = _column("Column", "Key", **properties)
+    with pytest.raises(ValueError, match=r"\.editorAppearancePosition22:"):
+        generate(_source(tmp_path, [column]), tmp_path / "out")
+
+
 @pytest.mark.parametrize(("options", "error"), [
     ({"editorAlignment": "left"}, "require a compact field editor"),
     ({"editorAppearance": "compact", "editorAutoWrap": 1}, r"editorAutoWrap: expected a boolean"),
