@@ -39,11 +39,11 @@ def _write_catalog(root: Path, name: str, uuid: str) -> None:
     )
 
 
-# 1. Мощность таблицы и множества исключений: 14 + 1 = 15.
-def test_table_cardinality_is_fourteen_plus_one() -> None:
-    assert len(PLATFORM_REFERENCE_TYPES) == 14
+# 1. Мощность таблицы и множества исключений: 15 + 1 = 16.
+def test_table_cardinality_is_fifteen_plus_one() -> None:
+    assert len(PLATFORM_REFERENCE_TYPES) == 15
     assert len(PLATFORM_TYPES_WITHOUT_XDTO_NAME) == 1
-    assert len(PLATFORM_REFERENCE_TYPES) + len(PLATFORM_TYPES_WITHOUT_XDTO_NAME) == 15
+    assert len(PLATFORM_REFERENCE_TYPES) + len(PLATFORM_TYPES_WITHOUT_XDTO_NAME) == 16
 
 
 # 2. Пересечение двух множеств пусто.

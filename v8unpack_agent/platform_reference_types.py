@@ -13,7 +13,9 @@
 каналами — токеном ``v8:Type`` / ``v8:TypeSet`` в выгрузке XML и фабрикой
 XDTO: отчёт ``docs/research/platform_type_names_issue165.md`` (PR #275, PR
 #276). Общий тип ссылок бизнес-процессов добавлен по XML и проверке толстого
-клиента в issue #741.
+клиента в issue #741. Общий тип ссылок планов счетов добавлен в issue
+#867 по совпадающим Pattern и TypeSet одних и тех же реквизитов в
+независимых выгрузках УТ и УТК.
 
 Правила таблицы
 ---------------
@@ -23,7 +25,7 @@ XDTO: отчёт ``docs/research/platform_type_names_issue165.md`` (PR #275, PR
 * таблица заполняется вручную, без автогенерации и без чтения выгрузки;
 * UUID без публикуемого имени вынесен в
   :data:`PLATFORM_TYPES_WITHOUT_XDTO_NAME` и в резолюции не участвует;
-* инвариант ``14 + 1 = 15`` при пустом пересечении множеств;
+* инвариант ``15 + 1 = 16`` при пустом пересечении множеств;
 * таблица не сериализуется в составе ``FormScanIndex``; schema v2 неизменна.
 
 Префиксы пространств имён (журнал прогонов, отчёт #165)::
@@ -46,13 +48,14 @@ PLATFORM_REFERENCE_TYPES: dict[str, str] = {
     "280f5f0e-9c8a-49cc-bf6d-4d296cc17a63": "cfg:AnyIBRef",
     "38bfd075-3e63-4aaa-a93e-94521380d579": "cfg:DocumentRef",
     "214fa4d8-6ba4-4748-a5e1-6332b5887780": "cfg:BusinessProcessRef",
+    "ac606d60-0209-4159-8e4c-794bc091ce38": "cfg:ChartOfAccountsRef",
     "e61ef7b8-f3e1-4f4b-8ac7-676e90524997": "cfg:CatalogRef",
     "0a52f9de-73ea-4507-81e8-66217bead73a": "cfg:ExchangePlanRef",
     "474c3bf6-08b5-4ddc-a2ad-989cedf11583": "cfg:EnumRef",
     "cab0d12b-3c88-4993-8edc-8c3827cadc7d": "dcsset:SettingsComposer",
     "b1b064f3-ae38-49bf-8c6d-390c65fd94af": "enterprise:ComparisonType",
 }
-"""14 доказанных платформенных типов: UUID → каноническое имя XDTO."""
+"""15 доказанных платформенных типов: UUID → каноническое имя XDTO."""
 
 PLATFORM_TYPES_WITHOUT_XDTO_NAME: frozenset[str] = frozenset(
     {

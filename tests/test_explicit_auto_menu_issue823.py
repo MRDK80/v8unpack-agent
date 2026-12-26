@@ -15,6 +15,7 @@ ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
 PANEL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 SUBMENU = "c93a51ed-b2d1-47f1-948d-38373f8710af"
 STANDARD = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
+SEPARATOR = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
 SUB_ACTION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 STD_ACTION = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 MODE = "9d0a2e40-b978-11d4-84b6-008048da06df"
@@ -138,6 +139,75 @@ def test_mixed_form_preserves_auto_menu_targets_and_static_close(tmp_path):
     assert section == expected
     assert section[8][-1] == ["2", "1", PANEL, "1", ["1", PANEL, "1", "0"]]
     assert raw[-2][2] == table_id
+
+
+def test_unnamed_panels_preserve_names_and_bindings_after_extraction(tmp_path):
+    menu = _auto_menu()
+    _, choose = menu["actions"]
+    choose["order"] = 0
+    separator = _action(SUB_ACTION, SEPARATOR, "separator",
+                        {"payloadTag": "1", "styleUuid": MODE, "markerToken": "0"})
+    separator["order"] = 1
+    menu["actions"] = [choose, separator]
+    root = menu["collections"][0]
+    choose_item = root["entries"][1]
+    choose_item["caption"] = {
+        "versionToken": "1", "languageCountToken": "1",
+        "languages": [{"languageToken": '"ru"', "textToken": '"Выбрать"'}],
+    }
+    root["entries"] = [choose_item, _item(SUB_ACTION, SEPARATOR, 1, 2)]
+    root["tail"] = {"kind": "standard", "leadingToken": "2", "modeToken": "0",
+                    "anchorCountToken": "0", "anchors": []}
+    menu["collections"] = [root]
+    menu["autoPanel"]["rootPlacement"]["tailKind"] = "standard"
+
+    panel = _panel(menu)
+    panel["name"] = ""
+    second = {"kind": "commandPanel", "name": "", "rect": [5, 70, 140, 90], "commands": []}
+    keyed = {**second, "key": "BottomBar", "rect": [150, 70, 295, 90]}
+    named = {**second, "name": "NamedBar"}
+    second["anchors"] = {"top": {"edge": "bottom", "offset": 1, "control": "NamedBar"}}
+    follower = {"kind": "label", "name": "Follow", "title": "", "rect": [5, 43, 95, 55],
+                "anchors": {"bottom": {"edge": "top", "offset": -15, "control": "bottombar"}}}
+    source = _write(tmp_path, panel, before_table=[second, named, follower, keyed])
+    artifact = generate(source, tmp_path / "build")
+    repeated = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
+    data = repeated["data"]
+    unnamed = [node for node in repeated["tree"]
+               if node["type"] == "CommandPanel" and node["name"].startswith("@")]
+    assert len(unnamed) == 3
+    records = [data[f"Main/{node['name']}"] for node in unnamed]
+    assert len({record["id"] for record in records}) == 3
+    assert [record["raw"][-2][1] for record in records] == ['""'] * 3
+    assert data["Main/NamedBar"]["raw"][-2][1] == '"NamedBar"'
+    assert records[0]["raw"][-3][7][1] == ["2", records[0]["id"], "0", "20"]
+    assert data["Main/Follow"]["raw"][-3][7][1] == ["2", records[1]["id"], "0", "-15"]
+
+    props = records[-1]["raw"][2][1]
+    assert props[3] == "1"
+    section = props[7]
+    assert section[5][4][1:4] == [data["Main/Rows"]["id"], "00000000-0000-0000-0000-000000000000", "95"]
+    assert section[6][3] == SEPARATOR
+    assert section[8][6][4] == ["1", "1", ['"ru"', '"Выбрать"']]
+    assert section[8][8][9] == "2"
+
+
+@pytest.mark.parametrize(("panel_name", "panel_key", "action_source", "error"), [
+    ("", "bAr", None, r"\.key: duplicate name 'bAr'"),
+    ("bAr", "Distinct", None, r"\.name: duplicate name 'bAr'"),
+    ("", None, {"control": ""}, r"\.control: expected an identifier"),
+])
+def test_unnamed_panels_keep_reference_validation(tmp_path, panel_name, panel_key, action_source, error):
+    panel = _panel(_auto_menu())
+    duplicate = {"kind": "commandPanel", "name": panel_name, "rect": [5, 40, 100, 60], "commands": []}
+    if panel_key is not None:
+        duplicate["key"] = panel_key
+    if action_source is not None:
+        panel["actionSource"] = action_source
+    source = _write(tmp_path, duplicate, before_table=[panel])
+    with pytest.raises(ValueError, match=error):
+        generate(source, tmp_path / "build")
+    assert not (tmp_path / "build").exists()
 
 
 @pytest.mark.parametrize("mutation", [

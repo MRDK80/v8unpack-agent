@@ -106,7 +106,8 @@ def table_record(
 
 def check_box_record(style, placement, name, element_id, title):
     appearance = deepcopy(style)
-    config = [1, [[appearance, 6, localized(title), 1, 0, 1, 0, 100, 1], 4, 0, 0, 0, 0, 0], [0]]
+    caption = localized(title) if title else [1, 0]
+    config = [1, [[appearance, 6, caption, 1, 0, 1, 0, 100, 1], 4, 0, 0, 0, 0, 0], [0]]
     return [
         "35af3d93-d7c7-4a2e-a8eb-bac87a1a3f26",
         element_id,

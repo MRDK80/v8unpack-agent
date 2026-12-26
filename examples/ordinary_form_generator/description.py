@@ -710,7 +710,8 @@ def _pages(
         runtime_names: set[str] = set()
         for index, control in enumerate(page.controls):
             location = f"{path}[{page_index}].controls[{index}]"
-            _name(control.name, location + ".name", runtime_names)
+            if control.name:
+                _name(control.name, location + ".name", runtime_names)
             for anchor in control.anchors:
                 if anchor.control and anchor.control.casefold() not in sibling_keys:
                     raise ValueError(f"{location}.anchors.{anchor.edge}: unknown control {anchor.control!r} in this panel")
@@ -1114,8 +1115,14 @@ def _control(
     if not cell_placement:
         required.add("rect")
     item = _object(value, required, path, optional=frozenset(optional))
-    name = _name(item["name"], path + ".name", None if "key" in item else names)
+    if kind == "commandPanel" and item["name"] == "":
+        name = ""
+    else:
+        name = _name(item["name"], path + ".name", None if "key" in item else names)
     key = _name(item["key"], path + ".key", names) if "key" in item else None
+    if not name and key is None:
+        # A declaration path is unique and cannot collide with a user identifier.
+        key = path
     picture_position = item.get("picturePosition", "left")
     if not isinstance(picture_position, str) or picture_position not in _LABEL_PICTURE_POSITIONS:
         raise ValueError(f"{path}.picturePosition: expected left, top or right")
@@ -1342,7 +1349,7 @@ def _control(
         if type(multiline) is not bool:
             raise ValueError(f"{path}.multiline: expected a boolean")
         title = (_blank_control_caption(item.get("title", ""), path + ".title") if kind == "label"
-                 else _text(item["title"], path + ".title") if kind == "checkBox" else "")
+                 else _caption(item["title"], path + ".title") if kind == "checkBox" else "")
         columns = (
             _columns(item["columns"], handlers, path + ".columns", metadata_root)
             if "columns" in item

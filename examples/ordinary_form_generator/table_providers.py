@@ -33,6 +33,7 @@ _PROVIDERS = {
     ],
     "DocumentJournalList": _DOCUMENT_LIST,
     "DocumentList": _DOCUMENT_LIST,
+    "EnumList": ["700565fa-6005-499e-864c-7fd1cbfb38db", [4, [1, 0], 0, [0, 0], [0, 1]]],
     "ExchangePlanList": ["ed6303ae-cf75-43a2-a6c9-eba5e30352a7", [1, 1, 0, [0], [1, 0], [3, 1]]],
     "FilterCriterionList": ["f3e3cfa1-1ae3-11d6-a3c7-0050bae0a776", [2, [1, 0]]],
     "InformationRegisterList": ["4b4bf134-a7d5-4277-bb6b-8b3a07fc1527", [5, 0, 0, 0, [1, 0]]],
