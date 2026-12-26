@@ -1342,7 +1342,7 @@ def _control(
         if type(multiline) is not bool:
             raise ValueError(f"{path}.multiline: expected a boolean")
         title = (_blank_control_caption(item.get("title", ""), path + ".title") if kind == "label"
-                 else _text(item["title"], path + ".title") if kind == "checkBox" else "")
+                 else _caption(item["title"], path + ".title") if kind == "checkBox" else "")
         columns = (
             _columns(item["columns"], handlers, path + ".columns", metadata_root)
             if "columns" in item
