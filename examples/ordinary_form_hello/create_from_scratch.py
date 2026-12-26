@@ -13,6 +13,8 @@ from uuid import uuid4
 
 from v8unpack.v8unpack import build  # type: ignore[import-untyped]
 
+DEFAULT_FORM_NAME = "MainForm"
+
 
 def wire(value):
     if isinstance(value, dict):
@@ -70,10 +72,12 @@ def write(path, data):
     )
 
 
-def write_source(output: Path) -> Path:
+def write_source(output: Path, *, form_name: str = DEFAULT_FORM_NAME) -> Path:
+    if not form_name.isidentifier():
+        raise ValueError("form_name: expected an identifier")
     output.mkdir(exist_ok=False)
     root = output / "source"
-    form_name, name, page = "MainForm", "HelloProcessing", "MainPage"
+    name, page = "HelloProcessing", "MainPage"
     form_path = root / "Form" / form_name
     form_path.mkdir(parents=True)
     file_id, owner_id, type_id, type_ref, form_id = (str(uuid4()) for _ in range(5))

@@ -170,6 +170,9 @@ class _Failure(Exception):
 
 _START = {'функция': 'function', 'function': 'function', 'процедура': 'procedure', 'procedure': 'procedure'}
 _END = {'конецфункции': 'function', 'endfunction': 'function', 'конецпроцедуры': 'procedure', 'endprocedure': 'procedure'}
+_IF_DIRECTIVES = {"если", "if"}
+_ENDIF_DIRECTIVES = {"конецесли", "endif"}
+_CONDITIONAL_DIRECTIVES = _IF_DIRECTIVES | _ENDIF_DIRECTIVES | {"иначеесли", "elsif", "иначе", "else"}
 _ASYNC = {'асинх', 'async'}
 _EXPORT = {'экспорт', 'export'}
 _VAL = {'знач', 'val'}
@@ -189,6 +192,7 @@ def _letter(char: str) -> bool:
 
 def _tokens(
     text: str, *, allow_formatted_dates: bool = False, allow_export_trivia: bool = False,
+    allow_conditional_directives: bool = False,
 ) -> list[_Token]:
     tokens = []
     i = 1 if text.startswith('\ufeff') else 0
@@ -225,7 +229,7 @@ def _tokens(
                     regions += 1
                 elif word in {'конецобласти', 'endregion'} and len(directive) == 1 and regions:
                     regions -= 1
-                else:
+                elif not allow_conditional_directives or word not in _CONDITIONAL_DIRECTIVES:
                     raise _Failure('unsupported', 'conditional_or_unknown_directive')
             elif word not in _ANNOTATIONS or len(directive) != 1:
                 raise _Failure('unsupported', 'unsupported_annotation')
@@ -293,6 +297,45 @@ def _tokens(
     if regions:
         raise _Failure('incomplete', 'unclosed_region')
     return tokens
+
+
+def module_initialization_offset(text: str) -> int | None:
+    """Locate the first unconditional module statement after declarations."""
+    try:
+        tokens = _tokens(text, allow_formatted_dates=True, allow_export_trivia=True, allow_conditional_directives=True)
+    except _Failure:
+        return None
+
+    terminator = None
+    depth = 0
+    opening = 0
+    variables = {'перем', 'var'}
+    for index, token in enumerate(tokens):
+        word = token.value.casefold()
+        if token.kind == 'directive':
+            if word in _IF_DIRECTIVES and not depth:
+                opening = index
+            depth += int(word in _IF_DIRECTIVES) - int(word in _ENDIF_DIRECTIVES)
+            if depth < 0:
+                return None
+        elif terminator is not None:
+            end_variable = token.kind == 'symbol' and word == ';' and terminator == ';'
+            end_routine = token.kind == 'word' and _END.get(word) == terminator
+            if end_variable or end_routine:
+                terminator = None
+        elif token.kind == 'word' and word in variables:
+            terminator = ';'
+        elif token.kind == 'word' and word in _START:
+            terminator = _START[word]
+        elif not ((token.kind == 'word' and word in _ASYNC) or (token.kind == 'symbol' and word == ';')):
+            if depth:
+                declarations = variables | set(_START)
+                if any(part.kind == 'word' and part.value.casefold() in declarations for part in tokens[opening:]):
+                    return None
+                return tokens[opening].start
+            line_start = max(text.rfind('\n', 0, token.start), text.rfind('\r', 0, token.start)) + 1
+            return token.start if text[line_start:token.start].strip() else line_start
+    return len(text) if terminator is None and depth == 0 else None
 
 
 def _name(token: _Token) -> bool:

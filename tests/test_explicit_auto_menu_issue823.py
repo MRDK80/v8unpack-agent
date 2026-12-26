@@ -1,0 +1,244 @@
+"""Synthetic contract for the observed auto-filled explicit ordinary-panel menu."""
+
+import json
+
+import pytest
+
+from examples.ordinary_form_generator.description import load_description
+from examples.ordinary_form_generator.explicit_menu import (
+    FORM_CLOSE_NUMBER,
+    parse_explicit_menu,
+)
+from examples.ordinary_form_generator.generate import generate
+
+ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
+PANEL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+SUBMENU = "c93a51ed-b2d1-47f1-948d-38373f8710af"
+STANDARD = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
+SEPARATOR = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
+SUB_ACTION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+STD_ACTION = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+MODE = "9d0a2e40-b978-11d4-84b6-008048da06df"
+
+
+def _caption():
+    return {"versionToken": "1", "languageCountToken": "0", "languages": []}
+
+
+def _action(uuid, class_uuid, class_name, payload):
+    return {"order": 0, "recordTag": "7", "uuid": uuid, "availabilityToken": "1",
+            "classUuid": class_uuid, "className": class_name, "payload": payload,
+            "flagsToken": "0", "captionRecords": [], "pictureOverride": None,
+            "bslActionExtension": None, "auxiliaryOtherClass": None,
+            "trailerPresent": True, "trailerToken": "1"}
+
+
+def _item(action_uuid, action_class, number, role):
+    return {"recordShape": "long-8", "actionUuid": action_uuid, "actionClass": action_class,
+            "itemTag": "8", "nameToken": f'"Item{number}"', "displayName": f"Item{number}",
+            "caption": _caption(), "overrideFlag": "0",
+            "identity": {"namespace": PANEL, "number": str(number)}, "role": str(role), "display": "0",
+            "unverifiedSlots": {"slot2": "0", "slot3": "1", "slot8": "1e2", "slot11": "1",
+                                "slot12": "0", "slot13": "0", "slot14": "0", "slot15": "0"}}
+
+
+def _auto_menu():
+    submenu = _action(SUB_ACTION, SUBMENU, "submenu",
+                      {"payloadTag": "4", "childNamespace": PANEL, "childNumberToken": "5",
+                       "parentReference": {"tagToken": "1", "kindToken": "99", "namespace": ROOT,
+                                           "numberToken": "4", "markerToken": "1"},
+                       "unverifiedSlot4": "0", "unverifiedSlot5": "0"})
+    standard = _action(STD_ACTION, STANDARD, "standard",
+                       {"payloadTag": "6", "platformNumberToken": "17",
+                        "platformUuid": "00000000-0000-0000-0000-000000000000",
+                        "standardActionToken": "95",
+                        "parentReference": {"tagToken": "1", "kindToken": "0",
+                                            "namespace": "357c6a54-357d-425d-a2bd-22f4f6e86c87",
+                                            "numberToken": "2147483647", "markerToken": "0"},
+                        "unverifiedSlot5": "0", "unverifiedSlot6": "1"})
+    standard["order"] = 1
+    return {"schemaVersion": 1, "rootKey": [ROOT, "4"],
+            "sectionHeader": {"tagToken": "5", "actionNamespace": PANEL,
+                              "nextActionNumberToken": "3", "modeToken": "1"},
+            "actions": [submenu, standard],
+            "collections": [
+                {"order": 0, "key": {"namespace": ROOT, "number": "4"},
+                 "collectionTag": "5", "headerMarker": "0",
+                 "entries": [_item(SUB_ACTION, SUBMENU, 1, 1), _item(STD_ACTION, STANDARD, 2, 0)],
+                 "tail": {"kind": "auto-placement", "leadingToken": "2", "linkCountToken": "1",
+                          "placements": [{"namespace": PANEL, "itemNumber": "1", "marker": "0"}]}},
+                {"order": 1, "key": {"namespace": PANEL, "number": "5"},
+                 "collectionTag": "5", "headerMarker": "1", "entries": [],
+                 "tail": {"kind": "standard", "leadingToken": "0", "modeToken": "0",
+                          "anchorCountToken": "0", "anchors": []}}],
+            "autoPanel": {"modeUuid": MODE, "modeToken": "0",
+                          "rootPlacement": {"collectionOrder": 0, "offsetToken": "2",
+                                            "tailKind": "auto-placement"}},
+            "standardTargetLinks": [{"actionUuid": STD_ACTION, "nativeControlId": "17", "control": "Rows"}]}
+
+
+def _close_panel():
+    menu = _auto_menu()
+    menu["schemaVersion"] = 0
+    del menu["autoPanel"], menu["standardTargetLinks"]
+    close = menu["actions"][1]
+    close["order"] = 0
+    close["payload"].update(platformNumberToken=FORM_CLOSE_NUMBER, standardActionToken="142")
+    del close["trailerPresent"]
+    menu["actions"] = [close]
+    root = menu["collections"][0]
+    root["entries"] = [root["entries"][1]]
+    del root["entries"][0]["recordShape"]
+    root["tail"] = {"leadingToken": "-1", "modeToken": "0", "anchorCountToken": "0", "anchors": []}
+    menu["collections"] = [root]
+    return {"kind": "commandPanel", "name": "StaticBar", "rect": [2, 45, 290, 70], "explicitMenu": menu}
+
+
+def _write(tmp_path, panel, *, before_table=()):
+    description = {"version": 1, "title": "", "size": [300, 100], "module": "module.bsl",
+                   "attributes": [{"name": "Data", "type": "valueTable"}],
+                   "pages": [{"name": "Main", "title": "", "controls": [
+                       *before_table, {"kind": "table", "name": "Rows", "attribute": "Data", "rect": [2, 2, 100, 30]},
+                       panel]}]}
+    path = tmp_path / "description.json"
+    path.write_text(json.dumps(description, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "module.bsl").write_text("", encoding="utf-8")
+    return path
+
+
+def _panel(menu):
+    return {"kind": "commandPanel", "name": "Bar", "rect": [105, 2, 290, 30],
+            "autoFill": True, "actionSource": {"control": "Rows"}, "explicitMenu": menu}
+
+
+def test_mixed_form_preserves_auto_menu_targets_and_static_close(tmp_path):
+    auto = _auto_menu()
+    static = _close_panel()
+    labels = [{"kind": "label", "name": f"Label{i}", "title": "", "rect": [2, 75, 30, 95]}
+              for i in range(7)]
+    description = _write(tmp_path, _panel(auto), before_table=[*labels, static])
+    artifact = generate(description, tmp_path / "build")
+    assert artifact.is_file()
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    data = repeated["data"]
+    table_id = str(data["Main/Rows"]["id"])
+    assert table_id == "11"
+    assert all(str(record.get("id")) != FORM_CLOSE_NUMBER for record in data.values() if isinstance(record, dict))
+    static_props = data["Main/StaticBar"]["raw"][2][1]
+    static_menu = parse_explicit_menu(static["explicitMenu"], "StaticBar.explicitMenu")
+    assert static_props[3] == "0"
+    assert static_props[7:10] == [static_menu.section, ROOT, "4"]
+    assert static_props[7][5][4][1] == FORM_CLOSE_NUMBER
+    raw = data["Main/Bar"]["raw"]
+    assert raw[2][1][3] == "1"
+    assert raw[2][1][8:12] == [ROOT, "4", MODE, "0"]
+    section = raw[2][1][7]
+    expected = parse_explicit_menu(auto, "Bar.explicitMenu", auto_fill=True).section
+    assert expected[6][4][1] == "17"
+    expected[6][4][1] = table_id
+    assert section == expected
+    assert section[8][-1] == ["2", "1", PANEL, "1", ["1", PANEL, "1", "0"]]
+    assert raw[-2][2] == table_id
+
+
+def test_unnamed_panels_preserve_names_and_bindings_after_extraction(tmp_path):
+    menu = _auto_menu()
+    _, choose = menu["actions"]
+    choose["order"] = 0
+    separator = _action(SUB_ACTION, SEPARATOR, "separator",
+                        {"payloadTag": "1", "styleUuid": MODE, "markerToken": "0"})
+    separator["order"] = 1
+    menu["actions"] = [choose, separator]
+    root = menu["collections"][0]
+    choose_item = root["entries"][1]
+    choose_item["caption"] = {
+        "versionToken": "1", "languageCountToken": "1",
+        "languages": [{"languageToken": '"ru"', "textToken": '"Выбрать"'}],
+    }
+    root["entries"] = [choose_item, _item(SUB_ACTION, SEPARATOR, 1, 2)]
+    root["tail"] = {"kind": "standard", "leadingToken": "2", "modeToken": "0",
+                    "anchorCountToken": "0", "anchors": []}
+    menu["collections"] = [root]
+    menu["autoPanel"]["rootPlacement"]["tailKind"] = "standard"
+
+    panel = _panel(menu)
+    panel["name"] = ""
+    second = {"kind": "commandPanel", "name": "", "rect": [5, 70, 140, 90], "commands": []}
+    keyed = {**second, "key": "BottomBar", "rect": [150, 70, 295, 90]}
+    named = {**second, "name": "NamedBar"}
+    second["anchors"] = {"top": {"edge": "bottom", "offset": 1, "control": "NamedBar"}}
+    follower = {"kind": "label", "name": "Follow", "title": "", "rect": [5, 43, 95, 55],
+                "anchors": {"bottom": {"edge": "top", "offset": -15, "control": "bottombar"}}}
+    source = _write(tmp_path, panel, before_table=[second, named, follower, keyed])
+    artifact = generate(source, tmp_path / "build")
+    repeated = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
+    data = repeated["data"]
+    unnamed = [node for node in repeated["tree"]
+               if node["type"] == "CommandPanel" and node["name"].startswith("@")]
+    assert len(unnamed) == 3
+    records = [data[f"Main/{node['name']}"] for node in unnamed]
+    assert len({record["id"] for record in records}) == 3
+    assert [record["raw"][-2][1] for record in records] == ['""'] * 3
+    assert data["Main/NamedBar"]["raw"][-2][1] == '"NamedBar"'
+    assert records[0]["raw"][-3][7][1] == ["2", records[0]["id"], "0", "20"]
+    assert data["Main/Follow"]["raw"][-3][7][1] == ["2", records[1]["id"], "0", "-15"]
+
+    props = records[-1]["raw"][2][1]
+    assert props[3] == "1"
+    section = props[7]
+    assert section[5][4][1:4] == [data["Main/Rows"]["id"], "00000000-0000-0000-0000-000000000000", "95"]
+    assert section[6][3] == SEPARATOR
+    assert section[8][6][4] == ["1", "1", ['"ru"', '"Выбрать"']]
+    assert section[8][8][9] == "2"
+
+
+@pytest.mark.parametrize(("panel_name", "panel_key", "action_source", "error"), [
+    ("", "bAr", None, r"\.key: duplicate name 'bAr'"),
+    ("bAr", "Distinct", None, r"\.name: duplicate name 'bAr'"),
+    ("", None, {"control": ""}, r"\.control: expected an identifier"),
+])
+def test_unnamed_panels_keep_reference_validation(tmp_path, panel_name, panel_key, action_source, error):
+    panel = _panel(_auto_menu())
+    duplicate = {"kind": "commandPanel", "name": panel_name, "rect": [5, 40, 100, 60], "commands": []}
+    if panel_key is not None:
+        duplicate["key"] = panel_key
+    if action_source is not None:
+        panel["actionSource"] = action_source
+    source = _write(tmp_path, duplicate, before_table=[panel])
+    with pytest.raises(ValueError, match=error):
+        generate(source, tmp_path / "build")
+    assert not (tmp_path / "build").exists()
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda m: m["autoPanel"].update(modeToken="2"),
+    lambda m: m["autoPanel"]["rootPlacement"].update(collectionOrder=1),
+    lambda m: m["collections"][0]["tail"].update(placements=[]),
+    lambda m: m["collections"][0]["entries"][0].update(recordShape="unknown"),
+    lambda m: m["collections"][0]["entries"][1]["unverifiedSlots"].update(slot8="unexpected"),
+    lambda m: m["actions"][1].update(flagsToken="4"),
+    lambda m: m["actions"][1]["payload"]["parentReference"].update(kindToken="7"),
+    lambda m: m["standardTargetLinks"].clear(),
+    lambda m: m["standardTargetLinks"][0].update(nativeControlId="18"),
+    lambda m: m["standardTargetLinks"][0].update(control="Missing"),
+])
+def test_auto_menu_rejects_unverified_fields_and_links(tmp_path, mutation):
+    menu = _auto_menu()
+    mutation(menu)
+    with pytest.raises((ValueError, TypeError)):
+        load_description(_write(tmp_path, _panel(menu)))
+
+
+def test_auto_menu_requires_auto_fill_and_keeps_legacy_commands(tmp_path):
+    menu = _auto_menu()
+    panel = _panel(menu)
+    panel["autoFill"] = False
+    with pytest.raises(ValueError, match="requires autoFill"):
+        load_description(_write(tmp_path, panel))
+    panel = _panel(menu)
+    panel["commands"] = []
+    with pytest.raises(ValueError, match="conflicts with commands"):
+        load_description(_write(tmp_path, panel))
+    legacy = {"kind": "commandPanel", "name": "Bar", "rect": [105, 2, 290, 30],
+              "autoFill": True, "commands": []}
+    assert generate(_write(tmp_path, legacy), tmp_path / "legacy").is_file()
