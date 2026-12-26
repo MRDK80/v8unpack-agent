@@ -487,8 +487,12 @@ def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, v
     assert payload[3:5] == [code, ["1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0"]]
 
 
-@pytest.mark.parametrize(("code", "number"), [("140", "4"), ("141", "8")])
-def test_explicit_form_write_target_roundtrips_and_reserves_number(tmp_path, code, number):
+@pytest.mark.parametrize(("code", "number"), [
+    ("140", "4"), ("141", "8"),
+    ("140", "0"), ("141", "0"), ("141", "4294967295"),
+    ("142", "0"), ("142", "4294967295"),
+])
+def test_explicit_form_target_roundtrips_with_expected_control_ids(tmp_path, code, number):
     model = _form_close_model()
     model["actions"][0]["payload"].update(platformNumberToken=number, standardActionToken=code)
     model["formTargetActions"] = [_ACTION]
@@ -502,8 +506,9 @@ def test_explicit_form_write_target_roundtrips_and_reserves_number(tmp_path, cod
     generate(path, tmp_path / "build")
     parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     data = parsed["data"]
+    reserved = number in {"4", "8"}
     assert {entry["id"] for entry in data.values() if isinstance(entry, dict) and "id" in entry} == {
-        str(index) for index in range(2, 14) if str(index) != number
+        str(index) for index in range(2, 13 + reserved) if str(index) != number
     }
     assert data["Main/Bar"]["raw"][2][1][7][5][4] == [
         "6", number, "00000000-0000-0000-0000-000000000000", code,
@@ -522,4 +527,18 @@ def test_explicit_form_write_targets_reject_unverified_or_duplicate_links(tmp_pa
     model["actions"][0]["payload"].update(platformNumberToken=number, standardActionToken=code)
     model["formTargetActions"] = targets
     with pytest.raises(ValueError, match=r"formTargetActions\["):
+        load_description(_write_description(tmp_path, _control(model)))
+
+
+@pytest.mark.parametrize(("code", "number", "declared", "error"), [
+    ("141", "0", False, r"formTargetActions: missing form-level standard action"),
+    ("140", "4294967295", True, r"parentReference\.kindToken"),
+    ("95", "0", True, r"parentReference\.kindToken"),
+])
+def test_static_form_sentinels_require_a_verified_declared_action(tmp_path, code, number, declared, error):
+    model = _form_close_model()
+    model["actions"][0]["payload"].update(platformNumberToken=number, standardActionToken=code)
+    if declared:
+        model["formTargetActions"] = [_ACTION]
+    with pytest.raises(ValueError, match=error):
         load_description(_write_description(tmp_path, _control(model)))
