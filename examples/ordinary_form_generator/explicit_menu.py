@@ -301,7 +301,8 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     flags = int(flags_token)
     bsl_status_hint = not auto and class_name == "bsl" and flags == 4
     bsl_print_picture = not auto and class_name == "bsl" and flags == 5
-    if flags not in allowed_flags and not (bsl_status_hint or bsl_print_picture):
+    static_submenu_text = not auto and class_name == "submenu" and flags in (2, 6)
+    if flags not in allowed_flags and not (bsl_status_hint or bsl_print_picture or static_submenu_text):
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
     # Flags 4 and 5 have one text record in the verified static variants.
     caption_count = 1 if flags == 5 or bsl_status_hint else 2 if flags & 4 else 1 if flags & 2 else 0
