@@ -229,6 +229,34 @@ def test_auto_menu_rejects_unverified_fields_and_links(tmp_path, mutation):
         load_description(_write(tmp_path, _panel(menu)))
 
 
+@pytest.mark.parametrize("form_target", [False, True])
+def test_auto_menu_choice_number_one_roundtrips_with_its_declared_target(tmp_path, form_target):
+    menu = _auto_menu()
+    menu["actions"][1]["payload"]["platformNumberToken"] = "1"
+    if form_target:
+        menu["formTargetActions"] = [STD_ACTION]
+        menu["standardTargetLinks"].clear()
+    else:
+        menu["standardTargetLinks"][0]["nativeControlId"] = "1"
+
+    generate(_write(tmp_path, _panel(menu)), tmp_path / "build")
+    output = tmp_path / "build/repeat/Form/MainForm/Form.elem.json"
+    data = json.loads(output.read_text(encoding="utf-8"))["data"]
+    payload = data["Main/Bar"]["raw"][2][1][7][6][4]
+    expected = "1" if form_target else data["Main/Rows"]["id"]
+    assert payload[1] == expected
+    assert payload[3] == "95"
+
+
+def test_auto_menu_cannot_declare_choice_as_both_form_and_table_action(tmp_path):
+    menu = _auto_menu()
+    menu["actions"][1]["payload"]["platformNumberToken"] = "1"
+    menu["standardTargetLinks"][0]["nativeControlId"] = "1"
+    menu["formTargetActions"] = [STD_ACTION]
+    with pytest.raises(ValueError, match=r"standardTargetLinks\[0\]: unverified"):
+        load_description(_write(tmp_path, _panel(menu)))
+
+
 def test_auto_menu_requires_auto_fill_and_keeps_legacy_commands(tmp_path):
     menu = _auto_menu()
     panel = _panel(menu)

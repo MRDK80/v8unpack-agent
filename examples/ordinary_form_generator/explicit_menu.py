@@ -59,6 +59,15 @@ def is_form_close_payload(payload: list) -> bool:
     return _has_form_command_context(payload) and (payload[3], payload[1]) == ("142", FORM_CLOSE_NUMBER)
 
 
+def is_form_choice_payload(payload: list) -> bool:
+    """Identify the observed form-level Choose command with number 1."""
+    return _has_form_command_context(payload) and (payload[3], payload[1]) == ("95", "1")
+
+
+def _requires_static_form_target(payload: list) -> bool:
+    return is_form_choice_payload(payload) or _is_form_sentinel_payload(payload)
+
+
 def _is_form_sentinel_payload(payload: list) -> bool:
     return _has_form_command_context(payload) and (payload[3], payload[1]) in _FORM_SENTINEL_TARGETS
 
@@ -274,7 +283,7 @@ def _payload(value, action_class: str, path: str, *, auto: bool = False) -> list
                 [parent[key] for key in ("tagToken", "kindToken", "namespace", "numberToken", "markerToken")],
                 _number(row["unverifiedSlot5"], path + ".unverifiedSlot5"),
                 _number(row["unverifiedSlot6"], path + ".unverifiedSlot6")]
-        static_target = not auto and (_is_form_sentinel_payload(wire) or static_control_target_kinds(wire))
+        static_target = not auto and (_requires_static_form_target(wire) or static_control_target_kinds(wire))
         if not (is_form_close_payload(wire) or static_target):
             wire[4] = _reference(parent, parent_path, auto_standard=auto)
         return wire
@@ -501,10 +510,11 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
     if auto != auto_fill:
         raise ValueError(f"{path}: schemaVersion 1 requires autoFill; version 0 forbids it")
     input_fields = {"schemaVersion", "rootKey", "sectionHeader", "actions", "collections"}
+    input_fields.update(value.keys() & {"formTargetActions"})
     if auto:
         input_fields.update(("autoPanel", "standardTargetLinks"))
-    else:
-        input_fields.update(value.keys() & {"staticPanelMode", "formTargetActions"})
+    elif "staticPanelMode" in value:
+        input_fields.add("staticPanelMode")
     row = _record(value, input_fields, path)
     root = _list(row["rootKey"], path + ".rootKey", maximum=2)
     if len(root) != 2:
@@ -585,6 +595,23 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                str(len(rendered_collections)), *rendered_collections]
     has_form_close = any(action[3].casefold() == _STANDARD_ACTION and is_form_close_payload(action[4])
                          for action in rendered_actions)
+    targets_path = path + ".formTargetActions"
+    target_actions: set[str] = set()
+    target_numbers: set[str] = set()
+    for index, target in enumerate(_list(row.get("formTargetActions", []), targets_path)):
+        target_path = f"{targets_path}[{index}]"
+        action_id = _uuid(target, target_path).casefold()
+        action = actions_by_id.get(action_id)
+        if action is None or action_id in target_actions or action[3].casefold() != _STANDARD_ACTION:
+            raise ValueError(f"{target_path}: expected a unique declared standard action UUID")
+        payload = action[4]
+        reserved_number = (not auto and static_control_target_kinds(payload)
+                           and payload[1] in _FORM_TARGET_NUMBERS.get(payload[3], ()))
+        if reserved_number:
+            target_numbers.add(payload[1])
+        elif not (is_form_choice_payload(payload) if auto else _requires_static_form_target(payload)):
+            raise ValueError(f"{target_path}: unverified form-level standard action")
+        target_actions.add(action_id)
     if not auto:
         static_mode = None
         if "staticPanelMode" in row:
@@ -594,25 +621,8 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                            _number(static_panel["modeToken"], mode_path + ".modeToken"))
             if static_mode != _STATIC_PANEL_MODE:
                 raise ValueError(f"{mode_path}: unverified static panel mode pair")
-        targets_path = path + ".formTargetActions"
-        target_actions: set[str] = set()
-        target_numbers: set[str] = set()
-        for index, target in enumerate(_list(row.get("formTargetActions", []), targets_path)):
-            target_path = f"{targets_path}[{index}]"
-            action_id = _uuid(target, target_path).casefold()
-            action = actions_by_id.get(action_id)
-            if action is None or action_id in target_actions or action[3].casefold() != _STANDARD_ACTION:
-                raise ValueError(f"{target_path}: expected a unique declared standard action UUID")
-            payload = action[4]
-            reserved_number = (static_control_target_kinds(payload)
-                               and payload[1] in _FORM_TARGET_NUMBERS.get(payload[3], ()))
-            if reserved_number:
-                target_numbers.add(payload[1])
-            elif not _is_form_sentinel_payload(payload):
-                raise ValueError(f"{target_path}: unverified form-level standard action")
-            target_actions.add(action_id)
         for action_id, action in actions_by_id.items():
-            if (action[3].casefold() == _STANDARD_ACTION and _is_form_sentinel_payload(action[4])
+            if (action[3].casefold() == _STANDARD_ACTION and _requires_static_form_target(action[4])
                     and action_id not in target_actions):
                 raise ValueError(f"{targets_path}: missing form-level standard action {action_id}")
         return ExplicitMenu(section, root_key, has_form_close=has_form_close, static_mode=static_mode,
@@ -633,6 +643,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
         raise ValueError(f"{path}.autoPanel.rootPlacement: differs from the declared root collection")
     expected = {action[1].casefold(): action[4][1] for action in rendered_actions
                 if action[3].casefold() == _STANDARD_ACTION
+                and action[1].casefold() not in target_actions
                 and not is_form_close_payload(action[4])
                 and action[4][1] not in ("0", "4294967295")}
     links = _list(row["standardTargetLinks"], path + ".standardTargetLinks")
@@ -650,4 +661,4 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
     if seen_targets != set(expected):
         raise ValueError(f"{path}.standardTargetLinks: unresolved standard-action target")
     return ExplicitMenu(section, root_key, has_form_close=has_form_close, auto_mode=mode,
-                        target_links=tuple(targets))
+                        target_links=tuple(targets), form_target_actions=frozenset(target_actions))
