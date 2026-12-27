@@ -15,9 +15,10 @@ from .native_locales import serialized_text
 
 _STANDARD_ACTION = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
 _BSL_ACTION = "e1692cc2-605b-4535-84dd-28440238746c"
+_SEPARATOR_ACTION = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
 _CLASSES = {
     _BSL_ACTION: ("bsl", {0, 1, 2, 3, 6, 7, 8, 9, 11, 14, 15}),
-    "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6": ("separator", {0, 1, 3, 5, 6, 7, 15}),
+    _SEPARATOR_ACTION: ("separator", {0, 1, 3, 5, 6, 7, 15}),
     _STANDARD_ACTION: ("standard", {0, 6}),
     "c93a51ed-b2d1-47f1-948d-38373f8710af": ("submenu", {0}),
 }
@@ -315,7 +316,10 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     bsl_status_hint = not auto and class_name == "bsl" and flags == 4
     bsl_print_picture = not auto and class_name == "bsl" and flags == 5
     static_submenu_text = not auto and class_name == "submenu" and flags in (2, 6)
-    if flags not in allowed_flags and not (bsl_status_hint or bsl_print_picture or static_submenu_text):
+    static_separator_text = not auto and class_name == "separator" and flags in (2, 14)
+    if flags not in allowed_flags and not (
+        bsl_status_hint or bsl_print_picture or static_submenu_text or static_separator_text
+    ):
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
     # Flags 4 and 5 have one text record in the verified static variants.
     caption_count = 1 if flags == 5 or bsl_status_hint else 2 if flags & 4 else 1 if flags & 2 else 0
@@ -325,7 +329,8 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     if bool(row["pictureOverride"] is not None) != bool(flags & 1):
         raise ValueError(f"{path}.pictureOverride: differs from flags")
     auxiliary_other = row["auxiliaryOtherClass"]
-    if bool(auxiliary_other is not None) != (class_name == "separator" and flags == 15):
+    separator_has_auxiliary = class_name == "separator" and (flags == 15 or (not auto and flags == 14))
+    if (auxiliary_other is not None) != separator_has_auxiliary:
         raise ValueError(f"{path}.auxiliaryOtherClass: unsupported for this class and flags")
     extension = row["bslActionExtension"]
     if bool(extension is not None) != (class_name == "bsl" and bool(flags & 8)):
@@ -353,9 +358,14 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
                        _number(aux["slot2"], path + ".bslActionExtension.auxiliary.slot2")])
     if auxiliary_other is not None:
         aux_other = _record(auxiliary_other, {"slot0", "slot1", "slot2"}, path + ".auxiliaryOtherClass")
-        result.append([_literal(aux_other["slot0"], "0", path + ".auxiliaryOtherClass.slot0"),
-                       _number(aux_other["slot1"], path + ".auxiliaryOtherClass.slot1"),
-                       _number(aux_other["slot2"], path + ".auxiliaryOtherClass.slot2")])
+        auxiliary_record = [_literal(aux_other["slot0"], "0", path + ".auxiliaryOtherClass.slot0"),
+                            _number(aux_other["slot1"], path + ".auxiliaryOtherClass.slot1"),
+                            _number(aux_other["slot2"], path + ".auxiliaryOtherClass.slot2")]
+        if flags == 14 and (auxiliary_record, row["trailerToken"]) not in (
+            (["0", "112", "12"], "1"), (["0", "0", "0"], "2")
+        ):
+            raise ValueError(f"{path}.auxiliaryOtherClass: unverified separator auxiliary and trailer")
+        result.append(auxiliary_record)
     if not present:
         if class_name not in ("standard", "separator") or flags != 0 or row["trailerToken"] is not None:
             raise ValueError(f"{path}.trailerPresent: unverified trailer omission")
@@ -486,6 +496,8 @@ def _supports_nonzero_slot2(action: list, item: list) -> bool:
         return True
     if item[8] != "1e2" or item[11:16] != ["1", "0", "0", "0", "0"]:
         return False
+    if variant == (_SEPARATOR_ACTION, "14", "1", "1", "3"):
+        return action[-2:] == [["0", "112", "12"], "1"] and item[3] in {"70", "71", "72", "73", "75"}
     return (
         variant == (_BSL_ACTION, "14", "1", "0", "0")
         and action[-2:] == [["0", "0", "0"], "1"]
