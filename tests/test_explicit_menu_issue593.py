@@ -456,6 +456,7 @@ def test_bsl_mask14_nonzero_slot2_rejects_unchecked_slots(tmp_path, slot, value)
     ("3", "1", "0", "e3127649-f380-4fbf-800b-44d5d232a04e", True),
     ("3", "0", "3", "fc4f29e0-d168-4fe0-8e64-e982fabf2595", True),
     ("1", "1", "3", "20ebc47b-f4d9-439c-acd3-fdc624fbac2a", True),
+    ("1", "1", "0", "8ca4ea33-603d-4992-8a41-c7924b5bd40b", True),
     ("1", "0", "0", "e3127649-f380-4fbf-800b-44d5d232a04e", False),
 ])
 def test_bsl_mask7_preserves_observed_slot2_variants(tmp_path, position, override, display, icon, valid):
@@ -477,6 +478,27 @@ def test_bsl_mask7_preserves_observed_slot2_variants(tmp_path, position, overrid
     assert section[5][5] == "7" and section[5][-2][2] == ["0", icon]
     assert section[7][6][2:4] == ["1", position]
     assert section[7][6][5] == override and section[7][6][10] == display
+
+
+@pytest.mark.parametrize(("flags", "position"), [("0", "1"), ("3", "3")])
+def test_bsl_mask0_and_mask3_preserve_slot2_without_item_override(tmp_path, flags, position):
+    model = _model()
+    picture = _picture() if flags == "3" else None
+    if picture is not None:
+        picture.update(modeToken="1", references={
+            "firstToken": "0", "additionalTokens": ["c7cdd3c0-3879-436a-b145-5e2615e9b3e1"],
+        })
+    captions = [_caption("Hint")] if flags == "3" else []
+    model["actions"][0].update(flagsToken=flags, captionRecords=captions, pictureOverride=picture,
+                               bslActionExtension=None, trailerToken="2")
+    item = model["collections"][0]["entries"][0]
+    item.update(overrideFlag="0", display="0")
+    item["unverifiedSlots"].update(slot2="1", slot3=position, slot13="0")
+    generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[5][5] == flags and section[5][-1] == "2"
+    assert section[7][6][2:4] == ["1", position] and section[7][6][5] == "0"
 
 
 def test_unverified_nonzero_slot2_action_mask_is_rejected(tmp_path):

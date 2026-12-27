@@ -482,9 +482,11 @@ def _supports_nonzero_slot2(action: list, item: list) -> bool:
         and action[-2:] == [["0", "0", "0"], "1"]
         and item[3] in {"4", "5", "6", "7", "10", "11", "13", "14"}
     ) or (
-        action[3].casefold() == _BSL_ACTION and action[5] == "7" and action[-1] == "2"
-        and item[9] == "0"
-        and (item[3], item[5], item[10]) in {("3", "1", "0"), ("3", "0", "3"), ("1", "1", "3")}
+        action[3].casefold() == _BSL_ACTION and action[-1] == "2" and item[9] == "0"
+        and (action[5], item[3], item[5], item[10]) in {
+            ("7", "3", "1", "0"), ("7", "3", "0", "3"), ("7", "1", "1", "3"), ("7", "1", "1", "0"),
+            ("0", "1", "0", "0"), ("3", "3", "0", "0"),
+        }
     )
 
 
