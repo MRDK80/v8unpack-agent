@@ -31,9 +31,13 @@ _STATIC_PANEL_MODE = ("9d0a2e40-b978-11d4-84b6-008048da06df", "0")
 
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
 FORM_CLOSE_NUMBER = "10"
-_FORM_WRITE_ACTIONS = {"140", "141"}
 _FORM_WRITE_NUMBERS = {
-    "3", "4", "6", "7", "8", "9", "10", "11", "12", "13", "14", "16", "20", "21", "31",
+    "3", "4", "6", "7", "8", "9", "10", "11", "12", "13", "14", "16", "17", "20", "21", "25", "27", "31",
+}
+_FORM_TARGET_NUMBERS = {
+    "140": _FORM_WRITE_NUMBERS,
+    "141": _FORM_WRITE_NUMBERS | {"5"},
+    "142": {"5", "17", "18", "25", "27"},
 }
 _FORM_SENTINEL_TARGETS = {
     ("140", "0"),
@@ -584,7 +588,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 raise ValueError(f"{target_path}: expected a unique declared standard action UUID")
             payload = action[4]
             reserved_number = (static_control_target_kinds(payload)
-                               and payload[3] in _FORM_WRITE_ACTIONS and payload[1] in _FORM_WRITE_NUMBERS)
+                               and payload[1] in _FORM_TARGET_NUMBERS.get(payload[3], ()))
             if reserved_number:
                 target_numbers.add(payload[1])
             elif not _is_form_sentinel_payload(payload):

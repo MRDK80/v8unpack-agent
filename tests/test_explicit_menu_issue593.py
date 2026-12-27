@@ -519,6 +519,9 @@ def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, v
 
 @pytest.mark.parametrize(("code", "number"), [
     ("140", "4"), ("141", "8"),
+    ("140", "17"), ("140", "25"), ("140", "27"),
+    ("141", "5"), ("141", "17"), ("141", "25"), ("141", "27"),
+    ("142", "5"), ("142", "17"), ("142", "18"), ("142", "25"), ("142", "27"),
     ("140", "0"), ("141", "0"), ("141", "4294967295"),
     ("142", "0"), ("142", "4294967295"),
 ])
@@ -530,15 +533,15 @@ def test_explicit_form_target_roundtrips_with_expected_control_ids(tmp_path, cod
     description = json.loads(path.read_text(encoding="utf-8"))
     description["pages"][0]["controls"].extend(
         {"kind": "label", "name": f"Label{index}", "title": f"Label {index}",
-         "rect": [4 + index, 34, 30 + index, 49]} for index in range(10)
+         "rect": [4 + index, 34, 30 + index, 49]} for index in range(30)
     )
     path.write_text(json.dumps(description, ensure_ascii=False), encoding="utf-8")
     generate(path, tmp_path / "build")
     parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     data = parsed["data"]
-    reserved = number in {"4", "8"}
+    last_id = 33 if number not in {"0", "4294967295"} else 32
     assert {entry["id"] for entry in data.values() if isinstance(entry, dict) and "id" in entry} == {
-        str(index) for index in range(2, 13 + reserved) if str(index) != number
+        str(index) for index in range(2, last_id + 1) if str(index) != number
     }
     assert data["Main/Bar"]["raw"][2][1][7][5][4] == [
         "6", number, "00000000-0000-0000-0000-000000000000", code,
@@ -548,7 +551,9 @@ def test_explicit_form_target_roundtrips_with_expected_control_ids(tmp_path, cod
 
 @pytest.mark.parametrize(("code", "number", "targets"), [
     ("140", "5", [_ACTION]),
+    ("141", "18", [_ACTION]),
     ("142", "4", [_ACTION]),
+    ("142", "19", [_ACTION]),
     ("141", "8", [_ACTION, _ACTION]),
     ("141", "8", [_PANEL]),
 ])
