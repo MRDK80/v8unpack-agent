@@ -546,6 +546,9 @@ def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, v
 
 @pytest.mark.parametrize(("code", "number"), [
     ("140", "4"), ("141", "8"),
+    ("140", "2"), ("140", "5"),
+    ("141", "2"),
+    ("142", "2"), ("142", "3"), ("142", "4"), ("142", "7"), ("142", "8"), ("142", "9"), ("142", "11"), ("142", "12"), ("142", "13"), ("142", "14"), ("142", "16"),
     ("140", "17"), ("140", "25"), ("140", "27"),
     ("141", "5"), ("141", "17"), ("141", "25"), ("141", "27"),
     ("142", "5"), ("142", "17"), ("142", "18"), ("142", "25"), ("142", "27"),
@@ -577,9 +580,9 @@ def test_explicit_form_target_roundtrips_with_expected_control_ids(tmp_path, cod
 
 
 @pytest.mark.parametrize(("code", "number", "targets"), [
-    ("140", "5", [_ACTION]),
+    ("140", "23", [_ACTION]),
     ("141", "18", [_ACTION]),
-    ("142", "4", [_ACTION]),
+    ("142", "6", [_ACTION]),
     ("142", "19", [_ACTION]),
     ("141", "8", [_ACTION, _ACTION]),
     ("141", "8", [_PANEL]),
