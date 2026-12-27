@@ -452,6 +452,33 @@ def test_bsl_mask14_nonzero_slot2_rejects_unchecked_slots(tmp_path, slot, value)
         load_description(_write_description(tmp_path, _control(model)))
 
 
+@pytest.mark.parametrize(("position", "override", "display", "icon", "valid"), [
+    ("3", "1", "0", "e3127649-f380-4fbf-800b-44d5d232a04e", True),
+    ("3", "0", "3", "fc4f29e0-d168-4fe0-8e64-e982fabf2595", True),
+    ("1", "1", "3", "20ebc47b-f4d9-439c-acd3-fdc624fbac2a", True),
+    ("1", "0", "0", "e3127649-f380-4fbf-800b-44d5d232a04e", False),
+])
+def test_bsl_mask7_preserves_observed_slot2_variants(tmp_path, position, override, display, icon, valid):
+    model = _model()
+    picture = _picture()
+    picture.update(modeToken="1", references={"firstToken": "0", "additionalTokens": [icon]})
+    model["actions"][0].update(flagsToken="7", pictureOverride=picture, bslActionExtension=None, trailerToken="2")
+    item = model["collections"][0]["entries"][0]
+    item.update(overrideFlag=override, display=display)
+    item["unverifiedSlots"].update(slot2="1", slot3=position, slot13="0")
+    path = _write_description(tmp_path, _control(model))
+    if not valid:
+        with pytest.raises(ValueError, match=r"unverifiedSlots\.slot2"):
+            load_description(path)
+        return
+    generate(path, tmp_path / "build")
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[5][5] == "7" and section[5][-2][2] == ["0", icon]
+    assert section[7][6][2:4] == ["1", position]
+    assert section[7][6][5] == override and section[7][6][10] == display
+
+
 def test_unverified_nonzero_slot2_action_mask_is_rejected(tmp_path):
     model = _model()
     model["collections"][0]["entries"][0]["unverifiedSlots"]["slot2"] = "1"

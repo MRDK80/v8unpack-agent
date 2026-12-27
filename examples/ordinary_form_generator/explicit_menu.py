@@ -473,12 +473,18 @@ def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
 
 def _supports_nonzero_slot2(action: list, item: list) -> bool:
     variant = action[3].casefold(), action[5], item[5], item[9], item[10]
-    return variant in _SLOT2_VARIANTS or (
+    if variant in _SLOT2_VARIANTS:
+        return True
+    if item[8] != "1e2" or item[11:16] != ["1", "0", "0", "0", "0"]:
+        return False
+    return (
         variant == (_BSL_ACTION, "14", "1", "0", "0")
         and action[-2:] == [["0", "0", "0"], "1"]
         and item[3] in {"4", "5", "6", "7", "10", "11", "13", "14"}
-        and item[8] == "1e2"
-        and item[11:16] == ["1", "0", "0", "0", "0"]
+    ) or (
+        action[3].casefold() == _BSL_ACTION and action[5] == "7" and action[-1] == "2"
+        and item[9] == "0"
+        and (item[3], item[5], item[10]) in {("3", "1", "0"), ("3", "0", "3"), ("1", "1", "3")}
     )
 
 
