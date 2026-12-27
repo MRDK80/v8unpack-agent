@@ -425,6 +425,33 @@ def test_unverified_nonzero_slot2_item_combinations_are_rejected(tmp_path, field
         load_description(_write_description(tmp_path, _control(model)))
 
 
+def _slot2_mask14_model(position: str) -> dict:
+    model = _model()
+    model["actions"][0]["bslActionExtension"]["auxiliary"]["slot1"] = "0"
+    slots = model["collections"][0]["entries"][0]["unverifiedSlots"]
+    slots.update(slot2="1", slot3=position, slot13="0")
+    return model
+
+
+@pytest.mark.parametrize("position", ["4", "5", "6", "7", "10", "11", "13", "14"])
+def test_bsl_mask14_nonzero_slot2_roundtrips(tmp_path, position):
+    model = _slot2_mask14_model(position)
+    generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[5][5] == "14"
+    assert section[5][-2] == ["0", "0", "0"]
+    assert section[7][6][2:4] == ["1", position]
+
+
+@pytest.mark.parametrize("slot,value", [("slot3", "1"), ("slot13", "1")])
+def test_bsl_mask14_nonzero_slot2_rejects_unchecked_slots(tmp_path, slot, value):
+    model = _slot2_mask14_model("4")
+    model["collections"][0]["entries"][0]["unverifiedSlots"][slot] = value
+    with pytest.raises(ValueError, match=r"unverifiedSlots\.slot2"):
+        load_description(_write_description(tmp_path, _control(model)))
+
+
 def test_unverified_nonzero_slot2_action_mask_is_rejected(tmp_path):
     model = _model()
     model["collections"][0]["entries"][0]["unverifiedSlots"]["slot2"] = "1"
