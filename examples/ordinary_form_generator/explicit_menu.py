@@ -471,6 +471,17 @@ def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
     return result
 
 
+def _supports_nonzero_slot2(action: list, item: list) -> bool:
+    variant = action[3].casefold(), action[5], item[5], item[9], item[10]
+    return variant in _SLOT2_VARIANTS or (
+        variant == (_BSL_ACTION, "14", "1", "0", "0")
+        and action[-2:] == [["0", "0", "0"], "1"]
+        and item[3] in {"4", "5", "6", "7", "10", "11", "13", "14"}
+        and item[8] == "1e2"
+        and item[11:16] == ["1", "0", "0", "0", "0"]
+    )
+
+
 def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> ExplicitMenu:
     """Render a bounded, structured declaration and verify its local links."""
     if not isinstance(value, dict):
@@ -537,9 +548,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             ) != (_BSL_ACTION, "15", "0", "1", "0", "3", "0"):
                 raise ValueError(f"{path}.collections[{collection_index}].entries[{offset}]"
                                  ".unverifiedSlots.slot12: unsupported nonzero entry variant")
-            if not auto and item[2] == "1" and (
-                action[3].casefold(), action[5], item[5], item[9], item[10]
-            ) not in _SLOT2_VARIANTS:
+            if not auto and item[2] == "1" and not _supports_nonzero_slot2(action, item):
                 raise ValueError(f"{path}.collections[{collection_index}].entries[{offset}]"
                                  ".unverifiedSlots.slot2: unsupported nonzero entry variant")
             if action[3].casefold() == "c93a51ed-b2d1-47f1-948d-38373f8710af":
