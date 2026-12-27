@@ -601,6 +601,7 @@ def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, v
     ("140", "17"), ("140", "25"), ("140", "27"),
     ("141", "5"), ("141", "17"), ("141", "25"), ("141", "27"),
     ("142", "5"), ("142", "17"), ("142", "18"), ("142", "25"), ("142", "27"),
+    ("95", "1"),
     ("140", "0"), ("141", "0"), ("141", "4294967295"),
     ("142", "0"), ("142", "4294967295"),
 ])
@@ -618,7 +619,7 @@ def test_explicit_form_target_roundtrips_with_expected_control_ids(tmp_path, cod
     generate(path, tmp_path / "build")
     parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     data = parsed["data"]
-    last_id = 33 if number not in {"0", "4294967295"} else 32
+    last_id = 33 if number not in {"0", "1", "4294967295"} else 32
     assert {entry["id"] for entry in data.values() if isinstance(entry, dict) and "id" in entry} == {
         str(index) for index in range(2, last_id + 1) if str(index) != number
     }
@@ -648,6 +649,7 @@ def test_explicit_form_write_targets_reject_unverified_or_duplicate_links(tmp_pa
     ("141", "0", False, r"formTargetActions: missing form-level standard action"),
     ("140", "4294967295", True, r"parentReference\.kindToken"),
     ("95", "0", True, r"parentReference\.kindToken"),
+    ("95", "1", False, r"formTargetActions: missing form-level standard action"),
 ])
 def test_static_form_sentinels_require_a_verified_declared_action(tmp_path, code, number, declared, error):
     model = _form_close_model()
