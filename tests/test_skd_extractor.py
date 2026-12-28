@@ -94,7 +94,7 @@ class TestHappyPath:
 
     def test_no_bom_fallback(self, report_dir: Path) -> None:
         """Контейнер без BOM — fallback через <?xml работает."""
-        xml = '<?xml version="1.0"?><root><q>ВЫБРАТЬ Ссылка ИЗ Справочник.Контрагенты</q></root>'
+        xml = _xml_with_query("ВЫБРАТЬ Ссылка ИЗ Справочник.Контрагенты")
         _write_template(report_dir, _make_v8_container_no_bom(xml))
 
         result = extract_skd_queries(report_dir)

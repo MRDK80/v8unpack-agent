@@ -23,7 +23,6 @@ def _make_template_bin(dataset_name: str = "Dataset1") -> bytes:
         '<?xml version="1.0" encoding="UTF-8"?>'
         "<DataCompositionSchema>"
         f'<DataSets><DataSet name="{dataset_name}">'
-        # ВЫБРАТЬ — кириллица, именно это ищет regex в skd_extractor
         "<Query>ВЫБРАТЬ 1 КАК Поле</Query>"
         "</DataSet></DataSets>"
         "</DataCompositionSchema>"

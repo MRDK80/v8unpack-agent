@@ -11,15 +11,16 @@
 различает поле ``SkdResult.status`` (issue #287): схема без текстового
 запроса, макет другого вида или доказанная ошибка чтения/разбора.
 
-Модуль использует regex по тексту XML (best-effort).
+Запросы извлекаются из элементов схемы, с учётом вложенных наборов.
 Ошибка СКД-шага не влияет на ``extraction_ok`` основного артефакта.
 """
 from __future__ import annotations
 
 import json
-import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 # ---------------------------------------------------------------------------
 # Константы
@@ -30,19 +31,6 @@ _TEMPLATE_BIN = "Template.bin"
 # v8-контейнер: 8 байт заголовка, затем UTF-8 BOM (3 байта) + XML
 _UTF8_BOM = b"\xef\xbb\xbf"
 
-# Regex: ищем запросы ВЫБРАТЬ в атрибутах и текстовых узлах XML
-# Захватываем всё до конца «строки запроса» (до кавычки или конца значения)
-_QUERY_RE = re.compile(
-    r"(ВЫБРАТЬ\b[^<\"]{10,})",
-    re.IGNORECASE | re.DOTALL,
-)
-
-# Имя датасета ищем в ближайшем атрибуте Name/Имя перед блоком запроса
-_DATASET_NAME_RE = re.compile(
-    r'(?:Name|Имя)\s*=\s*"([^"]+)"',
-    re.IGNORECASE,
-)
-
 _SKD_QUERIES_JSON = "skd_queries.json"
 
 # Машинные статусы результата (issue #287)
@@ -52,10 +40,9 @@ STATUS_SCHEMA_WITHOUT_DATASETS = "schema_without_datasets"
 STATUS_NOT_SCHEMA = "not_schema"
 STATUS_ERROR = "error"
 
-_SCHEMA_ROOTS = frozenset({"SchemaFile", "DataCompositionSchema"})
-_ROOT_TAG_RE = re.compile(r"<([A-Za-z_][\w.:-]*)[\s>/]")
-_DATASET_TAG_RE = re.compile(r"<dataSet\b", re.IGNORECASE)
-_QUERY_TAG_RE = re.compile(r"<query>\s*[^<\s]", re.IGNORECASE)
+_SCHEMA_ROOTS = {"schemafile", "datacompositionschema", "schema"}
+_SCHEMA_NS = "http://v8.1c.ru/8.1/data-composition-system/schema"
+_XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 
 
 # ---------------------------------------------------------------------------
@@ -251,46 +238,72 @@ def _extract_template(template_path: Path) -> SkdResult:
     if xml_text is None:
         return done(STATUS_ERROR)
 
-    datasets = _extract_datasets(xml_text, result_warnings)
+    if xml_text.lstrip().startswith("{"):
+        result_warnings.append("Макет другого вида (не СКД).")
+        return done(STATUS_NOT_SCHEMA)
+
+    try:
+        root = ET.fromstring(xml_text)
+        if _tag(root) not in _SCHEMA_ROOTS:
+            result_warnings.append("Корень XML не относится к СКД.")
+            return done(STATUS_NOT_SCHEMA)
+        sets = list(_data_sets(root))
+        datasets = _extract_datasets(sets)
+    except (ET.ParseError, ValueError, RecursionError):
+        result_warnings.append("Некорректная схема или структура запроса СКД.")
+        return done(STATUS_ERROR)
     if datasets:
         return done(STATUS_QUERY_EXTRACTED, datasets)
-
-    result_warnings.append(
-        "Запросы ВЫБРАТЬ в Template.bin не найдены (regex не дал совпадений)."
-    )
-    root = _root_tag(xml_text)
-    if root is None:
-        if xml_text.lstrip().startswith("{"):
-            # Скобочный формат 1С без XML-схемы — макет другого вида.
-            result_warnings.append(f"{template_path.name}: макет другого вида (не СКД).")
-            return done(STATUS_NOT_SCHEMA)
-        result_warnings.append(f"{template_path.name}: корневой элемент XML не найден.")
-        return done(STATUS_ERROR)
-    if root not in _SCHEMA_ROOTS:
-        result_warnings.append(
-            f"{template_path.name}: макет другого вида (корень {root}, не СКД)."
-        )
-        return done(STATUS_NOT_SCHEMA)
-    if _QUERY_TAG_RE.search(xml_text):
-        # Текст запроса есть, но не распознан — не объявлять успехом.
-        return done(STATUS_ERROR)
-    if not _DATASET_TAG_RE.search(xml_text):
-        result_warnings.append(f"{template_path.name}: СКД без наборов данных.")
+    if not sets:
+        result_warnings.append("Наборы данных СКД не найдены.")
         return done(STATUS_SCHEMA_WITHOUT_DATASETS)
-    result_warnings.append(
-        f"{template_path.name}: СКД без текстового запроса (набор из объекта или объединение)."
-    )
+    result_warnings.append("СКД без текстового запроса.")
     return done(STATUS_SCHEMA_WITHOUT_QUERY)
 
 
-def _root_tag(xml_text: str) -> str | None:
-    """Имя корневого элемента: первый тег, кроме объявления и комментариев."""
-    for match in _ROOT_TAG_RE.finditer(xml_text):
-        name = match.group(1)
-        if name.lower() == "xml":
+def _tag(node: ET.Element) -> str:
+    namespace, _, local = node.tag.rpartition("}")
+    if namespace and namespace != "{" + _SCHEMA_NS:
+        return ""
+    return local.casefold()
+
+
+def _data_sets(parent: ET.Element) -> Iterator[ET.Element]:
+    """Обход только контейнеров схемы, без настроек, полей и описаний."""
+    owner = _tag(parent)
+    for child in parent:
+        tag = _tag(child)
+        if tag == "dataset" or (
+            tag == "item" and owner in ("dataset", "item")
+            and parent.get(_XSI_TYPE, "").split(":")[-1] == "DataSetUnion"
+        ):
+            yield child
+            yield from _data_sets(child)
+        elif (owner == "schemafile" and tag == "datacompositionschema") or (
+            owner == "nestedschema" and tag == "schema"
+        ) or (owner in _SCHEMA_ROOTS and tag in ("datasets", "nestedschema")):
+            yield from _data_sets(child)
+
+
+def _extract_datasets(sets: list[ET.Element]) -> list[dict]:
+    datasets: list[dict] = []
+    seen_queries: set[str] = set()
+    for node in sets:
+        queries = [child for child in node if _tag(child) == "query"]
+        if not queries:
             continue
-        return name.split(":")[-1]
-    return None
+        if len(queries) != 1 or len(queries[0]):
+            raise ValueError("ambiguous query")
+        text = queries[0].text or ""
+        if not text.lstrip().upper().startswith("ВЫБРАТЬ"):
+            raise ValueError("unsupported query")
+        query = " ".join(text.split())
+        if query in seen_queries:
+            continue
+        seen_queries.add(query)
+        name = node.get("Name") or node.get("name") or f"Dataset{len(datasets) + 1}"
+        datasets.append({"name": name, "query": query})
+    return datasets
 
 
 # ---------------------------------------------------------------------------
@@ -354,32 +367,3 @@ def _read_xml_from_v8_container(
     except UnicodeDecodeError as exc:
         warnings.append(f"{path.name}: ошибка декодирования UTF-8: {exc}")
         return None
-
-
-def _extract_datasets(
-    xml_text: str,
-    warnings: list[str],
-) -> list[dict]:
-    """Найти датасеты (имя + запрос) в XML-тексте СКД."""
-    datasets: list[dict] = []
-    seen_queries: set[str] = set()
-
-    for match in _QUERY_RE.finditer(xml_text):
-        raw_query = match.group(1).strip()
-
-        # Нормализуем пробелы
-        query = re.sub(r"\s+", " ", raw_query)
-
-        if query in seen_queries:
-            continue
-        seen_queries.add(query)
-
-        # Пытаемся найти имя датасета в предшествующем контексте (до 500 символов)
-        start = max(0, match.start() - 500)
-        context = xml_text[start : match.start()]
-        name_match = _DATASET_NAME_RE.search(context)
-        name = name_match.group(1) if name_match else f"Dataset{len(datasets) + 1}"
-
-        datasets.append({"name": name, "query": query})
-
-    return datasets
