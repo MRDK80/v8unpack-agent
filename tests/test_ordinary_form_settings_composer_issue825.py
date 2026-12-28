@@ -127,7 +127,13 @@ def test_settings_row_paths_require_confirmed_source_and_steps(tmp_path, structu
     assert not (tmp_path / "out").exists()
 
 
-def test_report_filter_keeps_report_binding_and_distinct_provider(tmp_path):
+@pytest.mark.parametrize(("selector", "row_selector", "provider_body"), [
+    (0, 2, ["2", "0"]),
+    (1, 3, ["3", "0", "1"]),
+    (3, 6, ["1"]),
+    (4, 7, ["2", "0"]),
+])
+def test_report_settings_tables_keep_report_binding_and_provider(tmp_path, selector, row_selector, provider_body):
     metadata = tmp_path / "metadata"
     metadata.mkdir()
     report_type = "90c74a46-fc50-4867-8f88-fabb3a785a93"
@@ -142,7 +148,7 @@ def test_report_filter_keeps_report_binding_and_distinct_provider(tmp_path):
       </Report>
     </MetaDataObject>
     """, encoding="utf-8")
-    binding = {"root": "Report", "path": [{"uuid": composer_member}, 0, 1]}
+    binding = {"root": "Report", "path": [{"uuid": composer_member}, 0, selector]}
     source = _source(tmp_path, binding)
     description = json.loads(source.read_text())
     description["attributes"] = [{"name": "Report", "type": {"kind": "reference", "name": "ReportObject.Probe"}}]
@@ -154,6 +160,6 @@ def test_report_filter_keeps_report_binding_and_distinct_provider(tmp_path):
     layout = json.loads((form / "Form.json").read_bytes())["form"][0][0]
     table = elements["data"]["Main/Structure"]
     report = next(item for item in elements["props"] if item["name"] == "Report")
-    assert [table["id"], ["4", [report["id"]], ["0", composer_member], ["0"], ["1"]]] in layout[2][3]
-    assert table["raw"][2][1] == ['"Pattern"', ['"#"', _ROW[3][0]]]
-    assert table["raw"][2][3] == [_ROW[3][1], ["3", "0", "1"]]
+    assert [table["id"], ["4", [report["id"]], ["0", composer_member], ["0"], [str(selector)]]] in layout[2][3]
+    assert table["raw"][2][1] == ['"Pattern"', ['"#"', _ROW[row_selector][0]]]
+    assert table["raw"][2][3] == [_ROW[row_selector][1], provider_body]

@@ -9,7 +9,7 @@ from .report_builder import REPORT_BUILDER_PROPERTIES, REPORT_BUILDER_UUID
 from .settings_composer import (
     REPORT_COMPOSER_MEMBER,
     REPORT_FILTER_PATH,
-    SETTINGS_COMPOSER_FILTER_UUID,
+    REPORT_SETTINGS_TYPES,
     SETTINGS_COMPOSER_ROW_PATHS,
 )
 from .type_patterns import (
@@ -360,10 +360,10 @@ class BindingResolver:
                 selector = (str(step),)
                 domain = (ValueType("platform", (row_types[index],)),)
             elif (report_root and tuple(resolved) == REPORT_FILTER_PATH[:2]
-                  and type(step) is int and step == 1
+                  and type(step) is int and step in REPORT_SETTINGS_TYPES
                   and domain == (ValueType("platform", (SETTINGS_COMPOSER_STRUCTURE_UUID,)),)):
-                selector = ("1",)
-                domain = (ValueType("platform", (SETTINGS_COMPOSER_FILTER_UUID,)),)
+                selector = (str(step),)
+                domain = (ValueType("platform", (REPORT_SETTINGS_TYPES[step],)),)
             else:
                 selector, domain = _step(step, domain, self.export, f"{path}.path[{index}]")
             resolved.append(selector)
