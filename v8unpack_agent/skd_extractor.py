@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import struct
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +29,6 @@ from xml.etree import ElementTree as ET
 
 _TEMPLATE_BIN = "Template.bin"
 
-# v8-контейнер: 8 байт заголовка, затем UTF-8 BOM (3 байта) + XML
 _UTF8_BOM = b"\xef\xbb\xbf"
 
 _SKD_QUERIES_JSON = "skd_queries.json"
@@ -342,35 +342,46 @@ def _find_template_bin(unpacked_root: Path) -> Path:
     return candidates[0]
 
 
-def _read_xml_from_v8_container(
-    path: Path,
-    warnings: list[str],
-) -> str | None:
-    """Прочитать XML из v8-контейнера.
+def _schema_bytes(raw: bytes) -> bytes:
+    """Выделить одну схему. Длины секций включают BOM и заданы в байтах."""
+    if len(raw) >= 8 and raw[:4] == bytes(4):
+        count = struct.unpack_from("<I", raw, 4)[0]
+        if count and not raw.startswith((_UTF8_BOM, b"<?xml"), 8):
+            start = 8 + 8 * (count + 1)
+            if start > len(raw):
+                raise ValueError("truncated section header")
+            # У старых одночастных выгрузок вместо таблицы длин стоят нули.
+            if any(raw[8:start]):
+                return _framed_schema(raw, start)
 
-    Размер заголовка контейнера варьируется (8 или 24 байта) в зависимости
-    от версии платформы 1С. Поэтому начало XML определяется динамически:
-    ищем UTF-8 BOM (``ef bb bf``), а при его отсутствии — ``<?xml``.
-    """
-    raw = path.read_bytes()
+    # Одночастный XML без таблицы длин, в том числе старый заголовок 8 байт.
+    bom = raw.find(_UTF8_BOM)
+    declaration = raw.find(b"<?xml")
+    if declaration >= 0 and (bom < 0 or declaration < bom):
+        return raw[declaration:]
+    if bom >= 0:
+        return raw[bom + len(_UTF8_BOM):]
+    raise ValueError("missing schema")
 
-    # Ищем BOM — он всегда предшествует XML в v8-контейнере.
-    bom_pos = raw.find(_UTF8_BOM)
-    if bom_pos != -1:
-        payload = raw[bom_pos + len(_UTF8_BOM):]
-    else:
-        # Fallback: BOM отсутствует, ищем начало XML-декларации напрямую.
-        xml_start = raw.find(b"<?xml")
-        if xml_start == -1:
-            warnings.append(
-                f"{path.name}: ни UTF-8 BOM, ни XML-заголовок не найдены "
-                f"(размер файла: {len(raw)} байт)."
-            )
-            return None
-        payload = raw[xml_start:]
 
+def _framed_schema(raw: bytes, start: int) -> bytes:
+    # После схемы и настроек следует секция без собственного поля длины.
+    offset = start
+    for (size,) in struct.iter_unpack("<Q", raw[8:start]):
+        if size <= len(_UTF8_BOM) or not raw.startswith(_UTF8_BOM, offset):
+            raise ValueError("invalid section")
+        offset += size
+        if offset >= len(raw):
+            raise ValueError("truncated section")
+    if not raw.startswith(_UTF8_BOM, offset) or offset + len(_UTF8_BOM) >= len(raw):
+        raise ValueError("missing trailing section")
+    schema_size = struct.unpack_from("<Q", raw, 8)[0]
+    return raw[start + len(_UTF8_BOM):start + schema_size]
+
+
+def _read_xml_from_v8_container(path: Path, warnings: list[str]) -> str | None:
     try:
-        return payload.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        warnings.append(f"{path.name}: ошибка декодирования UTF-8: {exc}")
+        return _schema_bytes(path.read_bytes()).decode("utf-8")
+    except ValueError:
+        warnings.append("Не удалось выделить секцию схемы UTF-8 в Template.bin.")
         return None
