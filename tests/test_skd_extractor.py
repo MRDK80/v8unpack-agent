@@ -172,3 +172,11 @@ def test_query_requires_one_nonempty_name(report_dir, names):
     result = extract_skd_queries(report_dir)
     assert result.status == "error"
     assert result.warnings and not result.datasets
+
+
+def test_query_preserves_literals_and_decodes_entities_once(report_dir):
+    query = '  ВЫБРАТЬ "А  Б &amp;" КАК Текст,\n\t"X & Y" ГДЕ 1 < 2 И 3 > 2 '
+    encoded = query.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    _write_template(report_dir, _make_v8_container(_xml_with_query(encoded)))
+    result = extract_skd_queries(report_dir)
+    assert result.datasets == [{"name": "MainDataset", "query": query}]
