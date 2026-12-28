@@ -686,7 +686,7 @@ def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, v
     ("141", "5"), ("141", "17"), ("141", "25"), ("141", "27"),
     ("142", "5"), ("142", "17"), ("142", "18"), ("142", "25"), ("142", "27"),
     ("95", "1"),
-    ("140", "0"), ("141", "0"), ("141", "4294967295"),
+    ("140", "0"), ("140", "4294967295"), ("141", "0"), ("141", "4294967295"),
     ("142", "0"), ("142", "4294967295"),
 ])
 def test_explicit_form_target_roundtrips_with_expected_control_ids(tmp_path, code, number):
@@ -731,7 +731,7 @@ def test_explicit_form_write_targets_reject_unverified_or_duplicate_links(tmp_pa
 
 @pytest.mark.parametrize(("code", "number", "declared", "error"), [
     ("141", "0", False, r"formTargetActions: missing form-level standard action"),
-    ("140", "4294967295", True, r"parentReference\.kindToken"),
+    ("140", "4294967295", False, r"formTargetActions: missing form-level standard action"),
     ("95", "0", True, r"parentReference\.kindToken"),
     ("95", "1", False, r"formTargetActions: missing form-level standard action"),
 ])
