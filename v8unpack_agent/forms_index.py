@@ -30,6 +30,8 @@ import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from v8unpack_agent._form_index_io import save_index
+
 #: Версия схемы JSON-индекса (issue #226).
 SCHEMA_VERSION = 2
 
@@ -129,14 +131,10 @@ class FormsIndex:
                 for key, entry in sorted(self._entries.items())
             },
         }
+
     def save(self, index_path: Path) -> Path:
         """Записать индекс как UTF-8 JSON (отсортированный, читаемый в diff)."""
-        index_path.parent.mkdir(parents=True, exist_ok=True)
-        index_path.write_text(
-            json.dumps(self.to_dict(), indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return index_path
+        return save_index(index_path, self.to_dict())
 
     @classmethod
     def load(cls, index_path: Path) -> FormsIndex:

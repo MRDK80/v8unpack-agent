@@ -31,7 +31,10 @@ class FormRouter:
         """``scan_root`` — корень выгрузки для портируемой записи (#239)."""
         self._index_path = index_path
         self._index: FormScanIndex = self._load_index(index_path, scan_root)
-        self._entries: list[FormEntry] = self._index.forms
+
+    @property
+    def _entries(self) -> list[FormEntry]:
+        return self._index.forms
 
     # ------------------------------------------------------------------
     # Public API
@@ -103,9 +106,9 @@ class FormRouter:
                 form.container_name,
                 form.form_name,
             )] = form
-        self._entries = list(lookup.values())
-        self._index = replace(self._index, forms=self._entries, total=len(self._entries))
-        self._index.save(self._index_path)
+        updated = replace(self._index, forms=list(lookup.values()), total=len(lookup))
+        updated.save(self._index_path)
+        self._index = updated
 
     # ------------------------------------------------------------------
     # Internal helpers
