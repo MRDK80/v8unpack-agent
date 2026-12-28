@@ -85,6 +85,11 @@ class FormRouter:
         Метаданные сканирования и карта ссылочных типов сохраняются.
         """
 
+        if not changed_forms:
+            if not self._index_path.exists():
+                self._index.save(self._index_path)
+            return
+
         from v8unpack_agent.drift_checker import form_key
 
         lookup = {
