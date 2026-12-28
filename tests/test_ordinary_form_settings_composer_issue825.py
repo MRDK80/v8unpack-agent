@@ -125,3 +125,35 @@ def test_settings_row_paths_require_confirmed_source_and_steps(tmp_path, structu
     with pytest.raises(ValueError, match=error):
         generate(source, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_report_filter_keeps_report_binding_and_distinct_provider(tmp_path):
+    metadata = tmp_path / "metadata"
+    metadata.mkdir()
+    report_type = "90c74a46-fc50-4867-8f88-fabb3a785a93"
+    composer_member = "b9754f01-29e9-11d6-a3c7-0050bae0a776"
+    (metadata / "Probe.xml").write_text(f"""
+    <MetaDataObject>
+      <Report>
+        <InternalInfo>
+          <GeneratedType name="ReportObject.Probe"><TypeId>{report_type}</TypeId></GeneratedType>
+        </InternalInfo>
+        <Properties><Name>Probe</Name></Properties>
+      </Report>
+    </MetaDataObject>
+    """, encoding="utf-8")
+    binding = {"root": "Report", "path": [{"uuid": composer_member}, 0, 1]}
+    source = _source(tmp_path, binding)
+    description = json.loads(source.read_text())
+    description["attributes"] = [{"name": "Report", "type": {"kind": "reference", "name": "ReportObject.Probe"}}]
+    source.write_text(json.dumps(description), encoding="utf-8")
+    artifact = generate(source, tmp_path / "out", metadata)
+
+    form = artifact.parent / "repeat/Form/MainForm"
+    elements = json.loads((form / "Form.elem.json").read_bytes())
+    layout = json.loads((form / "Form.json").read_bytes())["form"][0][0]
+    table = elements["data"]["Main/Structure"]
+    report = next(item for item in elements["props"] if item["name"] == "Report")
+    assert [table["id"], ["4", [report["id"]], ["0", composer_member], ["0"], ["1"]]] in layout[2][3]
+    assert table["raw"][2][1] == ['"Pattern"', ['"#"', _ROW[3][0]]]
+    assert table["raw"][2][3] == [_ROW[3][1], ["3", "0", "1"]]
