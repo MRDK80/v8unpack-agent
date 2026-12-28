@@ -203,12 +203,65 @@ def test_explicit_menu_rejects_other_negative_picture_shapes(tmp_path, change):
 
 @pytest.mark.parametrize("action_class,flags", [
     ("bsl", 10),
-    ("separator", 2), ("separator", 4), ("separator", 8),
-    ("separator", 11), ("separator", 14),
+    ("separator", 4), ("separator", 8), ("separator", 11),
 ])
 def test_unobserved_action_mask_still_rejected(tmp_path, action_class, flags):
     model = _observed_mask_model(action_class, flags)
     with pytest.raises(ValueError, match="unverified flags"):
+        load_description(_write_description(tmp_path, _control(model)))
+
+
+@pytest.mark.parametrize(("flags", "trailer", "auxiliary"), [
+    (2, "1", None),
+    (2, "2", None),
+    (14, "1", ["0", "112", "12"]),
+    (14, "2", ["0", "0", "0"]),
+])
+def test_static_separator_preserves_verified_text_and_auxiliary(tmp_path, flags, trailer, auxiliary):
+    model = _observed_mask_model("separator", flags)
+    action = model["actions"][0]
+    action["captionRecords"] = [_caption("First")] + ([_caption("Second")] if auxiliary else [])
+    action["trailerToken"] = trailer
+    if auxiliary:
+        action["auxiliaryOtherClass"] = dict(zip(("slot0", "slot1", "slot2"), auxiliary))
+    generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    output = tmp_path / "build/repeat/Form/MainForm/Form.elem.json"
+    repeated = json.loads(output.read_text(encoding="utf-8"))
+    wire = repeated["data"]["Main/Bar"]["raw"][2][1][7][5]
+    expected = [str(flags), ["1", "1", ['"ru"', '"First"']]]
+    if auxiliary:
+        expected.extend([["1", "1", ['"ru"', '"Second"']], auxiliary])
+    assert wire[5:] == [*expected, trailer]
+
+
+@pytest.mark.parametrize("slot3", ["71", "74"])
+def test_static_separator_fourteen_preserves_only_observed_item_slot2(tmp_path, slot3):
+    model = _observed_mask_model("separator", 14)
+    action = model["actions"][0]
+    action["captionRecords"] = [_caption("First"), _caption("Second")]
+    action["auxiliaryOtherClass"] = {"slot0": "0", "slot1": "112", "slot2": "12"}
+    item = model["collections"][0]["entries"][0]
+    item.update(role="1", display="3")
+    item["unverifiedSlots"].update(slot2="1", slot3=slot3, slot13="0")
+    path = _write_description(tmp_path, _control(model))
+    if slot3 == "74":
+        with pytest.raises(ValueError, match=r"unverifiedSlots\.slot2"):
+            load_description(path)
+        return
+    generate(path, tmp_path / "build")
+    output = tmp_path / "build/repeat/Form/MainForm/Form.elem.json"
+    repeated = json.loads(output.read_text(encoding="utf-8"))
+    wire = repeated["data"]["Main/Bar"]["raw"][2][1][7][7][6]
+    assert wire[2:4] == ["1", "71"]
+
+
+def test_static_separator_fourteen_rejects_unverified_auxiliary_and_trailer_pair(tmp_path):
+    model = _observed_mask_model("separator", 14)
+    action = model["actions"][0]
+    action["captionRecords"] = [_caption("First"), _caption("Second")]
+    action["auxiliaryOtherClass"] = {"slot0": "0", "slot1": "112", "slot2": "12"}
+    action["trailerToken"] = "2"
+    with pytest.raises(ValueError, match="unverified separator auxiliary and trailer"):
         load_description(_write_description(tmp_path, _control(model)))
 
 
