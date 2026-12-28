@@ -4,7 +4,7 @@ Agent routing: выбор форм из FormScanIndex по контексту з
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -30,10 +30,7 @@ class FormRouter:
     ) -> None:
         """``scan_root`` — корень выгрузки для портируемой записи (#239)."""
         self._index_path = index_path
-        self._scan_root = (
-            Path(scan_root).resolve() if scan_root is not None else None
-        )
-        self._index: FormScanIndex = self._load_index(index_path, self._scan_root)
+        self._index: FormScanIndex = self._load_index(index_path, scan_root)
         self._entries: list[FormEntry] = self._index.forms
 
     # ------------------------------------------------------------------
@@ -85,11 +82,10 @@ class FormRouter:
 
         Составной ключ: (object_type, object_name, container_name, form_name).
         Новые добавляются, существующие заменяются, остальные не трогаются.
-        Метаданные верхнего уровня (scanned_at, scan_warnings) сохраняются.
+        Метаданные сканирования и карта ссылочных типов сохраняются.
         """
 
         from v8unpack_agent.drift_checker import form_key
-        from v8unpack_agent.scan_forms import FormScanIndex
 
         lookup = {
             form_key(e.object_type, e.object_name, e.container_name, e.form_name): e
@@ -103,13 +99,7 @@ class FormRouter:
                 form.form_name,
             )] = form
         self._entries = list(lookup.values())
-        self._index = FormScanIndex(
-            forms=self._entries,
-            total=len(self._entries),
-            scanned_at=self._index.scanned_at,
-            scan_warnings=self._index.scan_warnings,
-            scan_root=self._scan_root,
-        )
+        self._index = replace(self._index, forms=self._entries, total=len(self._entries))
         self._index.save(self._index_path)
 
     # ------------------------------------------------------------------
