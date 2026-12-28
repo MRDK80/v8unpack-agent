@@ -128,8 +128,10 @@ def test_settings_row_paths_require_confirmed_source_and_steps(tmp_path, structu
 
 
 @pytest.mark.parametrize(("selector", "row_selector", "provider_body"), [
+    (0, 2, ["2", "0"]),
     (1, 3, ["3", "0", "1"]),
     (3, 6, ["1"]),
+    (4, 7, ["2", "0"]),
 ])
 def test_report_settings_tables_keep_report_binding_and_provider(tmp_path, selector, row_selector, provider_body):
     metadata = tmp_path / "metadata"

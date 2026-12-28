@@ -20,8 +20,10 @@ _ROW_TABLES = {
 }
 
 REPORT_SETTINGS_TYPES = {
+    0: _ROW_TABLES[2][0],
     1: SETTINGS_COMPOSER_FILTER_UUID,
     3: _ROW_TABLES[6][0],
+    4: _ROW_TABLES[7][0],
 }
 
 SETTINGS_COMPOSER_ROW_PATHS: dict[tuple[int, ...], tuple[str, ...]] = {
