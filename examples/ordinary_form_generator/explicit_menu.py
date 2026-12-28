@@ -511,6 +511,25 @@ def _supports_nonzero_slot2(action: list, item: list) -> bool:
     )
 
 
+def _supports_nonzero_slot12(action: list, item: list) -> bool:
+    if action[3].casefold() != _BSL_ACTION or (item[2], item[9], item[13]) != ("0", "0", "0"):
+        return False
+
+    flags, override, display = action[5], item[5], item[10]
+    if (flags, override, display) == ("15", "1", "3"):
+        return True
+
+    return item[8] == "1e2" and (flags, action[-1], item[3], override, display) in {
+        ("0", "1", "1", "1", "0"),
+        ("1", "1", "2", "0", "2"),
+        ("6", "1", "1", "1", "0"),
+        ("7", "1", "9", "1", "2"),
+        ("7", "2", "2", "0", "0"),
+        ("7", "2", "5", "1", "3"),
+        ("7", "2", "6", "1", "3"),
+    }
+
+
 def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> ExplicitMenu:
     """Render a bounded, structured declaration and verify its local links."""
     if not isinstance(value, dict):
@@ -573,9 +592,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             item_ids.add(item_key)
             local_items[item_key] = item
             used_actions.append(action_uuid)
-            if not auto and item[12] == "1" and (
-                action[3].casefold(), action[5], item[2], item[5], item[9], item[10], item[13]
-            ) != (_BSL_ACTION, "15", "0", "1", "0", "3", "0"):
+            if not auto and item[12] == "1" and not _supports_nonzero_slot12(action, item):
                 raise ValueError(f"{path}.collections[{collection_index}].entries[{offset}]"
                                  ".unverifiedSlots.slot12: unsupported nonzero entry variant")
             if not auto and item[2] == "1" and not _supports_nonzero_slot2(action, item):
