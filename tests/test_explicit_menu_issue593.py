@@ -616,6 +616,37 @@ def test_slot12_requires_the_observed_static_entry(tmp_path, valid):
     assert entry_record[9:14] == ["0", "3", "1", "1", "0"]
 
 
+@pytest.mark.parametrize(("flags", "trailer", "slot3", "override", "display", "valid"), [
+    (0, "1", "1", "1", "0", True),
+    (1, "1", "2", "0", "2", True),
+    (6, "1", "1", "1", "0", True),
+    (7, "1", "9", "1", "2", True),
+    (7, "2", "2", "0", "0", True),
+    (7, "2", "5", "1", "3", True),
+    (7, "2", "6", "1", "3", True),
+    (7, "2", "9", "1", "3", False),
+])
+def test_additional_static_slot12_variants(tmp_path, flags, trailer, slot3, override, display, valid):
+    model = _observed_mask_model("bsl", flags)
+    action = model["actions"][0]
+    action.update(captionRecords=[_caption("First"), _caption("Second")] if flags & 4 else [],
+                  trailerToken=trailer)
+    entry = model["collections"][0]["entries"][0]
+    entry.update(overrideFlag=override, display=display)
+    entry["unverifiedSlots"].update(slot3=slot3, slot12="1", slot13="0")
+    path = _write_description(tmp_path, _control(model))
+    if not valid:
+        with pytest.raises(ValueError, match=r"unverifiedSlots\.slot12"):
+            load_description(path)
+        return
+    generate(path, tmp_path / "build")
+    output = tmp_path / "build/repeat/Form/MainForm/Form.elem.json"
+    repeated = json.loads(output.read_text(encoding="utf-8"))
+    section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[5][5] == str(flags) and section[5][-1] == trailer
+    assert section[7][6][12] == "1"
+
+
 @pytest.mark.parametrize(("code", "kind", "valid"), [
     ("140", "field", True), ("141", "field", True), ("142", "field", True),
     ("142", "commandPanel", True), ("140", "commandPanel", False), ("142", "label", False),
