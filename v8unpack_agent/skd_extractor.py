@@ -17,7 +17,9 @@
 from __future__ import annotations
 
 import json
+import os
 import struct
+import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -109,32 +111,32 @@ def extract_all_skd_queries(
     template_paths = sorted(unpacked_root.rglob("Template.bin"))
 
     if not template_paths:
-        return SkdBatchResult(
-            skd_extracted=False,
-            results=[],
-            warnings=[f"Template.bin не найден в {unpacked_root}"],
-        )
+        warnings.append(f"Template.bin не найден в {unpacked_root}")
 
     # Каждый Template.bin разбирается сам (issue #287): объект может содержать
     # несколько макетов. skd_queries.json пишется один на корень объекта и
     # объединяет запросы всех его макетов.
     groups: dict[Path, list[SkdResult]] = {}
     for template_path in template_paths:
-        report_root = _guess_report_root(template_path)
+        report_root = unpacked_root / _guess_report_root(template_path.relative_to(unpacked_root))
         result = _extract_template(template_path)
         groups.setdefault(report_root, []).append(result)
         results.append(result)
 
+    if write_json:
+        # После удаления последнего макета его каталог больше не попадёт в groups.
+        for previous in sorted(unpacked_root.rglob(_SKD_QUERIES_JSON)):
+            owner = previous.parent
+            if owner == unpacked_root or owner.parent.name == "Report" or (owner / "Template").is_dir():
+                groups.setdefault(owner, [])
+
     for report_root, group in groups.items():
-        datasets = [d for r in group for d in r.datasets]
-        if datasets and write_json:
-            error = _write_datasets(report_root, datasets)
-            if error is not None:
-                for r in group:
-                    if r.datasets:
-                        r.skd_extracted = False
-                        r.status = STATUS_ERROR
-                        r.warnings.append(error)
+        if write_json:
+            error = _publish_datasets(report_root, group)
+            if error and not group:
+                # У ошибки удаления больше нет исходного Template.bin для отчёта.
+                results.append(SkdResult(False, warnings=[error]))
+                warnings.append(f"{report_root}: {error}")
         for r in group:
             if not r.skd_extracted:
                 warnings.extend(f"{report_root}: {w}" for w in r.warnings)
@@ -151,7 +153,7 @@ def _guess_report_root(template_path: Path) -> Path:
     parts = template_path.parts
     if "Report" in parts:
         i = parts.index("Report")
-        if len(parts) > i + 1:
+        if len(parts) > i + 2:
             return Path(*parts[: i + 2])
     # Fallback: <Имя>/Template/<СКД>/Template.bin → корень на 3 уровня выше
     # parents[0] = <СКД>/, parents[1] = Template/, parents[2] = <Имя>/
@@ -187,31 +189,61 @@ def extract_skd_queries(
     try:
         template_path = _find_template_bin(unpacked_root)
     except _TemplateNotFoundError as exc:
-        return SkdResult(
-            skd_extracted=False,
-            warnings=[str(exc)],
-            status=STATUS_ERROR,
-        )
-
-    result = _extract_template(template_path)
-    if result.datasets and write_json:
-        error = _write_datasets(unpacked_root, result.datasets)
-        if error is not None:
-            result.warnings.append(error)
-            result.skd_extracted = False
-            result.status = STATUS_ERROR
+        result = SkdResult(False, warnings=[str(exc)])
+    else:
+        result = _extract_template(template_path)
+    if write_json:
+        _publish_datasets(unpacked_root, [result])
     return result
 
 
-def _write_datasets(root: Path, datasets: list[dict]) -> str | None:
-    """Записать skd_queries.json в корень; вернуть текст ошибки или None."""
+def _is_generated_output(path: Path) -> bool:
+    """Проверить формат записи экстрактора, включая переносы строк Windows."""
+    if not path.is_file():
+        return False
     try:
-        (root / _SKD_QUERIES_JSON).write_text(
-            json.dumps(datasets, ensure_ascii=False, indent=2),
-            encoding="utf-8",
+        text = path.read_text(encoding="utf-8")
+        rows = json.loads(text)
+    except (ValueError, RecursionError):
+        return False
+    return (
+        isinstance(rows, list) and bool(rows)
+        and all(
+            isinstance(row, dict) and list(row) == ["name", "query"]
+            and isinstance(row["name"], str) and isinstance(row["query"], str)
+            for row in rows
         )
+        and text == json.dumps(rows, ensure_ascii=False, indent=2)
+    )
+
+
+def _publish_datasets(root: Path, group: list[SkdResult]) -> str | None:
+    """Заменить результат объекта только данными текущего прохода."""
+    datasets = [row for result in group if result.skd_extracted for row in result.datasets]
+    target = root / _SKD_QUERIES_JSON
+    try:
+        if not datasets:
+            if not target.is_symlink() and _is_generated_output(target):
+                target.unlink()
+            return None
+        if target.is_symlink() or (target.exists() and not _is_generated_output(target)):
+            raise FileExistsError(_SKD_QUERIES_JSON)
+
+        with tempfile.TemporaryDirectory(dir=root) as work:
+            staged = Path(work) / _SKD_QUERIES_JSON
+            with staged.open("w", encoding="utf-8", newline="\n") as stream:
+                json.dump(datasets, stream, ensure_ascii=False, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(staged, target)
     except OSError as exc:
-        return f"Не удалось сохранить {_SKD_QUERIES_JSON}: {exc}"
+        message = f"Не удалось обновить {_SKD_QUERIES_JSON} ({type(exc).__name__})."
+        for result in group:
+            if result.skd_extracted or not datasets:
+                result.skd_extracted = False
+                result.status = STATUS_ERROR
+                result.warnings.append(message)
+        return message
     return None
 
 
@@ -329,15 +361,11 @@ def _find_template_bin(unpacked_root: Path) -> Path:
             f"Директория не существует или не является директорией: {unpacked_root}"
         )
 
-    candidates: list[Path] = list(unpacked_root.rglob(_TEMPLATE_BIN))
+    candidates = sorted(unpacked_root.rglob(_TEMPLATE_BIN))
     if not candidates:
         raise _TemplateNotFoundError(
             f"{_TEMPLATE_BIN} не найден в {unpacked_root}"
         )
-
-    if len(candidates) > 1:
-        # Несколько Template.bin — возможно вложенные отчёты; берём первый
-        pass  # warnings добавим на уровне вызывающего при необходимости
 
     return candidates[0]
 
