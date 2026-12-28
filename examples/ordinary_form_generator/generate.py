@@ -173,6 +173,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 value_table_provider_flag=control.value_table_provider_flag,
                 initial_list_display=control.initial_list_display,
                 show_header=control.show_header,
+                report_filter=(control.binding is not None and control.binding.report_filter
+                               and domain == control.binding.domain),
             )
             if control.editor_type is not None:
                 set_value_list_editor_type(raw, control.editor_type)

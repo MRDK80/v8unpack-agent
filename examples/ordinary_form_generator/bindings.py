@@ -6,7 +6,12 @@ from xml.etree import ElementTree
 
 from .generated_types import MetadataExport, UnknownGeneratedType
 from .report_builder import REPORT_BUILDER_PROPERTIES, REPORT_BUILDER_UUID
-from .settings_composer import SETTINGS_COMPOSER_ROW_PATHS
+from .settings_composer import (
+    REPORT_COMPOSER_MEMBER,
+    REPORT_FILTER_PATH,
+    SETTINGS_COMPOSER_FILTER_UUID,
+    SETTINGS_COMPOSER_ROW_PATHS,
+)
 from .type_patterns import (
     CONSTANTS_SET_UUID,
     SETTINGS_COMPOSER_STRUCTURE_UUID,
@@ -26,6 +31,7 @@ class Binding:
     segments: tuple[tuple[str, ...], ...]
     domain: Domain | None
     parents: tuple[tuple[str, ...], ...]
+    report_filter: bool = False
 
     def wire(self, attributes: dict[str, str], tables: dict[str, str]) -> list:
         if self.current_row is not None:
@@ -145,6 +151,8 @@ def _step(step, domain: Domain | None, export: MetadataExport | None, path: str)
         section = type_parts[2]
     if isinstance(step, dict) and step.keys() == {"uuid"}:
         uid = _uuid(step["uuid"], path)
+        if type_name.startswith("ReportObject.") and uid == REPORT_COMPOSER_MEMBER:
+            return ("0", uid), (ValueType("platform", (SETTINGS_COMPOSER_UUID,)),)
         if owner and export:
             container = export.owner_object(owner, path)
             if section:
@@ -311,6 +319,9 @@ class BindingResolver:
             else:
                 source_binding = self._resolve(source, location, active | {key})
                 domain = source_binding.domain
+        report_root = root is not None and domain is not None and len(domain) == 1 and (
+            domain[0].reference.startswith("ReportObject.")
+        )
         segments = value.get("path")
         if not isinstance(segments, list) or not segments and (current_row or "type" in value):
             raise ValueError(f"{path}.path: expected a nonempty member path")
@@ -328,7 +339,7 @@ class BindingResolver:
         if not isinstance(supplied, list) or len(supplied) != len(segments):
             raise ValueError(f"{path}.parentTypeIds: expected one entry per path segment")
         parents = []
-        resolved = []
+        resolved: list[tuple[str, ...]] = []
         for index, step in enumerate(segments):
             context = tuple(str(atom[1]) for item in (domain or ()) if (atom := item.atom())[0] == '"#"')
             if supplied[index] is not None:
@@ -348,6 +359,11 @@ class BindingResolver:
             if row_types:
                 selector = (str(step),)
                 domain = (ValueType("platform", (row_types[index],)),)
+            elif (report_root and tuple(resolved) == REPORT_FILTER_PATH[:2]
+                  and type(step) is int and step == 1
+                  and domain == (ValueType("platform", (SETTINGS_COMPOSER_STRUCTURE_UUID,)),)):
+                selector = ("1",)
+                domain = (ValueType("platform", (SETTINGS_COMPOSER_FILTER_UUID,)),)
             else:
                 selector, domain = _step(step, domain, self.export, f"{path}.path[{index}]")
             resolved.append(selector)
@@ -356,4 +372,6 @@ class BindingResolver:
             if domain is not None and set(domain) != set(declared):
                 raise ValueError(f"{path}.type: does not match terminal metadata member")
             domain = declared
-        return Binding(root, current_row, tuple(resolved), domain, tuple(parents))
+        resolved_path = tuple(resolved)
+        return Binding(root, current_row, resolved_path, domain, tuple(parents),
+                       report_filter=report_root and resolved_path == REPORT_FILTER_PATH)
