@@ -250,7 +250,7 @@ def _extract_template(template_path: Path) -> SkdResult:
         sets = list(_data_sets(root))
         datasets = _extract_datasets(sets)
     except (ET.ParseError, ValueError, RecursionError):
-        result_warnings.append("Некорректная схема или структура запроса СКД.")
+        result_warnings.append("Некорректная схема СКД: проверьте XML, уникальность имени и запроса внутри набора.")
         return done(STATUS_ERROR)
     if datasets:
         return done(STATUS_QUERY_EXTRACTED, datasets)
@@ -285,6 +285,18 @@ def _data_sets(parent: ET.Element) -> Iterator[ET.Element]:
             yield from _data_sets(child)
 
 
+def _dataset_name(node: ET.Element) -> str:
+    names = [value for key, value in node.attrib.items() if key.casefold() in ("name", "имя")]
+    for child in node:
+        if _tag(child) == "name":
+            if len(child):
+                raise ValueError("unexpected markup in dataset name")
+            names.append(child.text or "")
+    if len(names) != 1 or not names[0].strip():
+        raise ValueError("missing or ambiguous dataset name")
+    return names[0]
+
+
 def _extract_datasets(sets: list[ET.Element]) -> list[dict]:
     datasets: list[dict] = []
     seen_queries: set[str] = set()
@@ -301,7 +313,7 @@ def _extract_datasets(sets: list[ET.Element]) -> list[dict]:
         if query in seen_queries:
             continue
         seen_queries.add(query)
-        name = node.get("Name") or node.get("name") or f"Dataset{len(datasets) + 1}"
+        name = _dataset_name(node)
         datasets.append({"name": name, "query": query})
     return datasets
 

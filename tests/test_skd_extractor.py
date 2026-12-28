@@ -142,3 +142,33 @@ class TestFallback:
 
         assert result.skd_extracted is False
         assert len(result.warnings) > 0
+
+
+def test_dataset_owns_its_name_and_query(report_dir):
+    xml = """<SchemaFile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+      <dataSet><name>Первый</name><field><name>Поле</name></field>
+        <query>ВЫБРАТЬ 1 КАК Поле</query></dataSet>
+      <dataSet xsi:type="DataSetUnion"><name>Группа</name>
+        <item xsi:type="DataSetQuery"><name>Второй</name>
+          <query>ВЫБРАТЬ 2 КАК Поле</query></item></dataSet>
+      <nestedSchema><schema>
+        <dataSet Name="Третий"><query>ВЫБРАТЬ 3 КАК Поле</query></dataSet>
+      </schema></nestedSchema>
+    </SchemaFile>"""
+    _write_template(report_dir, _make_v8_container(xml))
+    result = extract_skd_queries(report_dir)
+    expected = [
+        {"name": name, "query": f"ВЫБРАТЬ {i} КАК Поле"}
+        for i, name in enumerate(["Первый", "Второй", "Третий"], 1)
+    ]
+    assert result.datasets == expected
+    assert json.loads((report_dir / "skd_queries.json").read_text(encoding="utf-8")) == expected
+
+
+@pytest.mark.parametrize("names", ["", "<name/>", "<name>A</name><name>B</name>"])
+def test_query_requires_one_nonempty_name(report_dir, names):
+    xml = f"<SchemaFile><dataSet>{names}<query>ВЫБРАТЬ 1 КАК Поле</query></dataSet></SchemaFile>"
+    _write_template(report_dir, _make_v8_container(xml))
+    result = extract_skd_queries(report_dir)
+    assert result.status == "error"
+    assert result.warnings and not result.datasets
