@@ -299,7 +299,6 @@ def _dataset_name(node: ET.Element) -> str:
 
 def _extract_datasets(sets: list[ET.Element]) -> list[dict]:
     datasets: list[dict] = []
-    seen_queries: set[str] = set()
     for node in sets:
         queries = [child for child in node if _tag(child) == "query"]
         if not queries:
@@ -309,9 +308,6 @@ def _extract_datasets(sets: list[ET.Element]) -> list[dict]:
         query = queries[0].text or ""
         if not query.strip():
             raise ValueError("empty query")
-        if query in seen_queries:
-            continue
-        seen_queries.add(query)
         name = _dataset_name(node)
         datasets.append({"name": name, "query": query})
     return datasets
