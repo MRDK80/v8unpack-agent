@@ -307,8 +307,8 @@ def _extract_datasets(sets: list[ET.Element]) -> list[dict]:
         if len(queries) != 1 or len(queries[0]):
             raise ValueError("ambiguous query")
         query = queries[0].text or ""
-        if not query.lstrip().upper().startswith("ВЫБРАТЬ"):
-            raise ValueError("unsupported query")
+        if not query.strip():
+            raise ValueError("empty query")
         if query in seen_queries:
             continue
         seen_queries.add(query)

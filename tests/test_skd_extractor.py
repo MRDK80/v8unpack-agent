@@ -180,3 +180,15 @@ def test_query_preserves_literals_and_decodes_entities_once(report_dir):
     _write_template(report_dir, _make_v8_container(_xml_with_query(encoded)))
     result = extract_skd_queries(report_dir)
     assert result.datasets == [{"name": "MainDataset", "query": query}]
+
+
+@pytest.mark.parametrize("text", ["SELECT 10", "select 1", "ВЫБРАТЬ 1", "выбрать 2"])
+def test_short_query(report_dir, text):
+    _write_template(report_dir, _make_v8_container(_xml_with_query(text)))
+    assert extract_skd_queries(report_dir).datasets == [{"name": "MainDataset", "query": text}]
+
+
+@pytest.mark.parametrize("text", ["", "  \n "])
+def test_explicit_blank_query_is_incomplete(report_dir, text):
+    _write_template(report_dir, _make_v8_container(_xml_with_query(text)))
+    assert extract_skd_queries(report_dir).status == "error"
