@@ -403,6 +403,44 @@ def test_rejects_broken_submenu_and_tail_links(tmp_path, change):
         load_description(_write_description(tmp_path, _control(model)))
 
 
+@pytest.mark.parametrize("repeat_payload", [True, False])
+def test_nested_item_can_repeat_exact_root_submenu_link(tmp_path, repeat_payload):
+    model = _submenu_model()
+    root, child = model["collections"]
+    container = deepcopy(child)
+    container.update(order=2, key={"namespace": _PANEL, "number": "6"})
+    model["collections"].append(container)
+
+    root_action = deepcopy(model["actions"][0])
+    root_action.update(order=1, uuid="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc")
+    root_action["payload"]["childNumberToken"] = "6"
+    model["actions"].append(root_action)
+    root_item = deepcopy(root["entries"][0])
+    root_item.update(actionUuid=root_action["uuid"], identity={"namespace": _PANEL, "number": "2"})
+    root["entries"].append(root_item)
+
+    shared = deepcopy(model["actions"][0])
+    shared.update(order=2, uuid="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbd")
+    if not repeat_payload:
+        shared["payload"]["parentReference"]["markerToken"] = "0"
+    model["actions"].append(shared)
+    shared_item = deepcopy(root["entries"][0])
+    shared_item.update(actionUuid=shared["uuid"], identity={"namespace": _PANEL, "number": "3"})
+    container["entries"].append(shared_item)
+
+    path = _write_description(tmp_path, _control(model))
+    if not repeat_payload:
+        with pytest.raises(ValueError, match="submenu link differs from panel keys"):
+            generate(path, tmp_path / "build")
+        return
+
+    artifact = generate(path, tmp_path / "build")
+    menu = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
+    section = menu["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[7][4] == section[5][4]
+    assert section[11][5] == shared["uuid"]
+
+
 def _form_close_model() -> dict:
     model = _model()
     standard = "fbe38877-b914-4fd5-8540-07dde06ba2e1"

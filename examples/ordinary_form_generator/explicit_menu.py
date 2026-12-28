@@ -574,6 +574,8 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
         raise ValueError(f"{path}.rootKey: only the observed ordinary-panel root is supported")
     used_actions: list[str] = []
     item_ids: set[tuple[str, str]] = set()
+    root_submenus: dict[tuple[str, str], list[list]] = {}
+    shared_submenus: list[tuple[tuple[str, str], tuple[str, str], list]] = []
     for collection_index, collection in enumerate(rendered_collections):
         key = collection[1].casefold(), collection[2]
         local_items: dict[tuple[str, str], list] = {}
@@ -601,8 +603,14 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             if action[3].casefold() == "c93a51ed-b2d1-47f1-948d-38373f8710af":
                 child = action[4][1].casefold(), action[4][2]
                 parent = action[4][3][2].casefold(), action[4][3][3]
-                if child not in keys or parent != key or item[9] != "1":
+                if child not in keys or item[9] != "1":
                     raise ValueError(f"{path}: submenu link differs from panel keys")
+                if parent != key:
+                    if auto or parent != root_key or child == key:
+                        raise ValueError(f"{path}: submenu link differs from panel keys")
+                    shared_submenus.append((key, child, action[4]))
+                elif key == root_key:
+                    root_submenus.setdefault(child, []).append(action[4])
         tail = collections[collection_index]["tail"]
         if auto and tail["kind"] == "auto-placement":
             anchors = [(link["namespace"].casefold(), link["itemNumber"])
@@ -614,6 +622,10 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
         for anchor in anchors:
             if anchor not in local_items or local_items[anchor][9] != "1":
                 raise ValueError(f"{path}: tail anchor does not refer to a role-1 item in its collection")
+    # A nested item can repeat the root's exact link to another root submenu.
+    for container, child, payload in shared_submenus:
+        if container not in root_submenus or payload not in root_submenus.get(child, []):
+            raise ValueError(f"{path}: submenu link differs from panel keys")
     if len(used_actions) != len(action_ids) or set(used_actions) != set(action_ids):
         raise ValueError(f"{path}: actions and menu items must have one-to-one UUID links")
     section = [_literal(header["tagToken"], "5", path + ".sectionHeader.tagToken"),
