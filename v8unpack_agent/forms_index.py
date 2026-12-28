@@ -122,8 +122,18 @@ class FormsIndex:
         if not index_path.exists():
             return cls()
         raw = json.loads(index_path.read_text(encoding="utf-8"))
-        legacy = not isinstance(raw.get("forms"), dict)
-        rows = raw if legacy else raw["forms"]
+        if not isinstance(raw, dict):
+            raise ValueError("FormsIndex must be a JSON object")  # noqa: TRY004 — неверный формат файла
+        legacy = "schema_version" not in raw
+        if legacy:
+            rows = raw
+        else:
+            version = raw["schema_version"]
+            if type(version) is not int or version != SCHEMA_VERSION:
+                raise ValueError("unsupported FormsIndex schema_version")
+            if not isinstance(raw.get("forms"), dict):
+                raise ValueError("FormsIndex requires a forms object")
+            rows = raw["forms"]
         entries = {}
         for key, row in rows.items():
             if legacy:
