@@ -85,8 +85,8 @@ COMMANDS: tuple[CommandSpec, ...] = (
             SideEffect(
                 "write",
                 "export_root",
-                "skd_queries.json в каталоге отчёта выгрузки, где найдены "
-                "запросы СКД; отключается --skip-skd",
+                "Создание, замена или удаление устаревшего skd_queries.json "
+                "в каталоге объекта выгрузки. Отключается --skip-skd",
             ),
         ),
         json_mode=True,

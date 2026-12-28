@@ -11,15 +11,19 @@
 различает поле ``SkdResult.status`` (issue #287): схема без текстового
 запроса, макет другого вида или доказанная ошибка чтения/разбора.
 
-Модуль использует regex по тексту XML (best-effort).
+Запросы извлекаются из элементов схемы, с учётом вложенных наборов.
 Ошибка СКД-шага не влияет на ``extraction_ok`` основного артефакта.
 """
 from __future__ import annotations
 
 import json
-import re
+import os
+import struct
+import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 # ---------------------------------------------------------------------------
 # Константы
@@ -27,21 +31,7 @@ from pathlib import Path
 
 _TEMPLATE_BIN = "Template.bin"
 
-# v8-контейнер: 8 байт заголовка, затем UTF-8 BOM (3 байта) + XML
 _UTF8_BOM = b"\xef\xbb\xbf"
-
-# Regex: ищем запросы ВЫБРАТЬ в атрибутах и текстовых узлах XML
-# Захватываем всё до конца «строки запроса» (до кавычки или конца значения)
-_QUERY_RE = re.compile(
-    r"(ВЫБРАТЬ\b[^<\"]{10,})",
-    re.IGNORECASE | re.DOTALL,
-)
-
-# Имя датасета ищем в ближайшем атрибуте Name/Имя перед блоком запроса
-_DATASET_NAME_RE = re.compile(
-    r'(?:Name|Имя)\s*=\s*"([^"]+)"',
-    re.IGNORECASE,
-)
 
 _SKD_QUERIES_JSON = "skd_queries.json"
 
@@ -52,10 +42,9 @@ STATUS_SCHEMA_WITHOUT_DATASETS = "schema_without_datasets"
 STATUS_NOT_SCHEMA = "not_schema"
 STATUS_ERROR = "error"
 
-_SCHEMA_ROOTS = frozenset({"SchemaFile", "DataCompositionSchema"})
-_ROOT_TAG_RE = re.compile(r"<([A-Za-z_][\w.:-]*)[\s>/]")
-_DATASET_TAG_RE = re.compile(r"<dataSet\b", re.IGNORECASE)
-_QUERY_TAG_RE = re.compile(r"<query>\s*[^<\s]", re.IGNORECASE)
+_SCHEMA_ROOTS = {"schemafile", "datacompositionschema", "schema"}
+_SCHEMA_NS = "http://v8.1c.ru/8.1/data-composition-system/schema"
+_XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 
 
 # ---------------------------------------------------------------------------
@@ -122,32 +111,32 @@ def extract_all_skd_queries(
     template_paths = sorted(unpacked_root.rglob("Template.bin"))
 
     if not template_paths:
-        return SkdBatchResult(
-            skd_extracted=False,
-            results=[],
-            warnings=[f"Template.bin не найден в {unpacked_root}"],
-        )
+        warnings.append(f"Template.bin не найден в {unpacked_root}")
 
     # Каждый Template.bin разбирается сам (issue #287): объект может содержать
     # несколько макетов. skd_queries.json пишется один на корень объекта и
     # объединяет запросы всех его макетов.
     groups: dict[Path, list[SkdResult]] = {}
     for template_path in template_paths:
-        report_root = _guess_report_root(template_path)
+        report_root = unpacked_root / _guess_report_root(template_path.relative_to(unpacked_root))
         result = _extract_template(template_path)
         groups.setdefault(report_root, []).append(result)
         results.append(result)
 
+    if write_json:
+        # После удаления последнего макета его каталог больше не попадёт в groups.
+        for previous in sorted(unpacked_root.rglob(_SKD_QUERIES_JSON)):
+            owner = previous.parent
+            if owner == unpacked_root or owner.parent.name == "Report" or (owner / "Template").is_dir():
+                groups.setdefault(owner, [])
+
     for report_root, group in groups.items():
-        datasets = [d for r in group for d in r.datasets]
-        if datasets and write_json:
-            error = _write_datasets(report_root, datasets)
-            if error is not None:
-                for r in group:
-                    if r.datasets:
-                        r.skd_extracted = False
-                        r.status = STATUS_ERROR
-                        r.warnings.append(error)
+        if write_json:
+            error = _publish_datasets(report_root, group)
+            if error and not group:
+                # У ошибки удаления больше нет исходного Template.bin для отчёта.
+                results.append(SkdResult(False, warnings=[error]))
+                warnings.append(f"{report_root}: {error}")
         for r in group:
             if not r.skd_extracted:
                 warnings.extend(f"{report_root}: {w}" for w in r.warnings)
@@ -164,7 +153,7 @@ def _guess_report_root(template_path: Path) -> Path:
     parts = template_path.parts
     if "Report" in parts:
         i = parts.index("Report")
-        if len(parts) > i + 1:
+        if len(parts) > i + 2:
             return Path(*parts[: i + 2])
     # Fallback: <Имя>/Template/<СКД>/Template.bin → корень на 3 уровня выше
     # parents[0] = <СКД>/, parents[1] = Template/, parents[2] = <Имя>/
@@ -200,31 +189,61 @@ def extract_skd_queries(
     try:
         template_path = _find_template_bin(unpacked_root)
     except _TemplateNotFoundError as exc:
-        return SkdResult(
-            skd_extracted=False,
-            warnings=[str(exc)],
-            status=STATUS_ERROR,
-        )
-
-    result = _extract_template(template_path)
-    if result.datasets and write_json:
-        error = _write_datasets(unpacked_root, result.datasets)
-        if error is not None:
-            result.warnings.append(error)
-            result.skd_extracted = False
-            result.status = STATUS_ERROR
+        result = SkdResult(False, warnings=[str(exc)])
+    else:
+        result = _extract_template(template_path)
+    if write_json:
+        _publish_datasets(unpacked_root, [result])
     return result
 
 
-def _write_datasets(root: Path, datasets: list[dict]) -> str | None:
-    """Записать skd_queries.json в корень; вернуть текст ошибки или None."""
+def _is_generated_output(path: Path) -> bool:
+    """Проверить формат записи экстрактора, включая переносы строк Windows."""
+    if not path.is_file():
+        return False
     try:
-        (root / _SKD_QUERIES_JSON).write_text(
-            json.dumps(datasets, ensure_ascii=False, indent=2),
-            encoding="utf-8",
+        text = path.read_text(encoding="utf-8")
+        rows = json.loads(text)
+    except (ValueError, RecursionError):
+        return False
+    return (
+        isinstance(rows, list) and bool(rows)
+        and all(
+            isinstance(row, dict) and list(row) == ["name", "query"]
+            and isinstance(row["name"], str) and isinstance(row["query"], str)
+            for row in rows
         )
+        and text == json.dumps(rows, ensure_ascii=False, indent=2)
+    )
+
+
+def _publish_datasets(root: Path, group: list[SkdResult]) -> str | None:
+    """Заменить результат объекта только данными текущего прохода."""
+    datasets = [row for result in group if result.skd_extracted for row in result.datasets]
+    target = root / _SKD_QUERIES_JSON
+    try:
+        if not datasets:
+            if not target.is_symlink() and _is_generated_output(target):
+                target.unlink()
+            return None
+        if target.is_symlink() or (target.exists() and not _is_generated_output(target)):
+            raise FileExistsError(_SKD_QUERIES_JSON)
+
+        with tempfile.TemporaryDirectory(dir=root) as work:
+            staged = Path(work) / _SKD_QUERIES_JSON
+            with staged.open("w", encoding="utf-8", newline="\n") as stream:
+                json.dump(datasets, stream, ensure_ascii=False, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(staged, target)
     except OSError as exc:
-        return f"Не удалось сохранить {_SKD_QUERIES_JSON}: {exc}"
+        message = f"Не удалось обновить {_SKD_QUERIES_JSON} ({type(exc).__name__})."
+        for result in group:
+            if result.skd_extracted or not datasets:
+                result.skd_extracted = False
+                result.status = STATUS_ERROR
+                result.warnings.append(message)
+        return message
     return None
 
 
@@ -251,46 +270,79 @@ def _extract_template(template_path: Path) -> SkdResult:
     if xml_text is None:
         return done(STATUS_ERROR)
 
-    datasets = _extract_datasets(xml_text, result_warnings)
+    if xml_text.lstrip().startswith("{"):
+        result_warnings.append("Макет другого вида (не СКД).")
+        return done(STATUS_NOT_SCHEMA)
+
+    try:
+        root = ET.fromstring(xml_text)
+        if _tag(root) not in _SCHEMA_ROOTS:
+            result_warnings.append("Корень XML не относится к СКД.")
+            return done(STATUS_NOT_SCHEMA)
+        sets = list(_data_sets(root))
+        datasets = _extract_datasets(sets)
+    except (ET.ParseError, ValueError, RecursionError):
+        result_warnings.append("Некорректная схема СКД: проверьте XML, уникальность имени и запроса внутри набора.")
+        return done(STATUS_ERROR)
     if datasets:
         return done(STATUS_QUERY_EXTRACTED, datasets)
-
-    result_warnings.append(
-        "Запросы ВЫБРАТЬ в Template.bin не найдены (regex не дал совпадений)."
-    )
-    root = _root_tag(xml_text)
-    if root is None:
-        if xml_text.lstrip().startswith("{"):
-            # Скобочный формат 1С без XML-схемы — макет другого вида.
-            result_warnings.append(f"{template_path.name}: макет другого вида (не СКД).")
-            return done(STATUS_NOT_SCHEMA)
-        result_warnings.append(f"{template_path.name}: корневой элемент XML не найден.")
-        return done(STATUS_ERROR)
-    if root not in _SCHEMA_ROOTS:
-        result_warnings.append(
-            f"{template_path.name}: макет другого вида (корень {root}, не СКД)."
-        )
-        return done(STATUS_NOT_SCHEMA)
-    if _QUERY_TAG_RE.search(xml_text):
-        # Текст запроса есть, но не распознан — не объявлять успехом.
-        return done(STATUS_ERROR)
-    if not _DATASET_TAG_RE.search(xml_text):
-        result_warnings.append(f"{template_path.name}: СКД без наборов данных.")
+    if not sets:
+        result_warnings.append("Наборы данных СКД не найдены.")
         return done(STATUS_SCHEMA_WITHOUT_DATASETS)
-    result_warnings.append(
-        f"{template_path.name}: СКД без текстового запроса (набор из объекта или объединение)."
-    )
+    result_warnings.append("СКД без текстового запроса.")
     return done(STATUS_SCHEMA_WITHOUT_QUERY)
 
 
-def _root_tag(xml_text: str) -> str | None:
-    """Имя корневого элемента: первый тег, кроме объявления и комментариев."""
-    for match in _ROOT_TAG_RE.finditer(xml_text):
-        name = match.group(1)
-        if name.lower() == "xml":
+def _tag(node: ET.Element) -> str:
+    namespace, _, local = node.tag.rpartition("}")
+    if namespace and namespace != "{" + _SCHEMA_NS:
+        return ""
+    return local.casefold()
+
+
+def _data_sets(parent: ET.Element) -> Iterator[ET.Element]:
+    """Обход только контейнеров схемы, без настроек, полей и описаний."""
+    owner = _tag(parent)
+    for child in parent:
+        tag = _tag(child)
+        if tag == "dataset" or (
+            tag == "item" and owner in ("dataset", "item")
+            and parent.get(_XSI_TYPE, "").split(":")[-1] == "DataSetUnion"
+        ):
+            yield child
+            yield from _data_sets(child)
+        elif (owner == "schemafile" and tag == "datacompositionschema") or (
+            owner == "nestedschema" and tag == "schema"
+        ) or (owner in _SCHEMA_ROOTS and tag in ("datasets", "nestedschema")):
+            yield from _data_sets(child)
+
+
+def _dataset_name(node: ET.Element) -> str:
+    names = [value for key, value in node.attrib.items() if key.casefold() in ("name", "имя")]
+    for child in node:
+        if _tag(child) == "name":
+            if len(child):
+                raise ValueError("unexpected markup in dataset name")
+            names.append(child.text or "")
+    if len(names) != 1 or not names[0].strip():
+        raise ValueError("missing or ambiguous dataset name")
+    return names[0]
+
+
+def _extract_datasets(sets: list[ET.Element]) -> list[dict]:
+    datasets: list[dict] = []
+    for node in sets:
+        queries = [child for child in node if _tag(child) == "query"]
+        if not queries:
             continue
-        return name.split(":")[-1]
-    return None
+        if len(queries) != 1 or len(queries[0]):
+            raise ValueError("ambiguous query")
+        query = queries[0].text or ""
+        if not query.strip():
+            raise ValueError("empty query")
+        name = _dataset_name(node)
+        datasets.append({"name": name, "query": query})
+    return datasets
 
 
 # ---------------------------------------------------------------------------
@@ -309,77 +361,55 @@ def _find_template_bin(unpacked_root: Path) -> Path:
             f"Директория не существует или не является директорией: {unpacked_root}"
         )
 
-    candidates: list[Path] = list(unpacked_root.rglob(_TEMPLATE_BIN))
+    candidates = sorted(unpacked_root.rglob(_TEMPLATE_BIN))
     if not candidates:
         raise _TemplateNotFoundError(
             f"{_TEMPLATE_BIN} не найден в {unpacked_root}"
         )
 
-    if len(candidates) > 1:
-        # Несколько Template.bin — возможно вложенные отчёты; берём первый
-        pass  # warnings добавим на уровне вызывающего при необходимости
-
     return candidates[0]
 
 
-def _read_xml_from_v8_container(
-    path: Path,
-    warnings: list[str],
-) -> str | None:
-    """Прочитать XML из v8-контейнера.
+def _schema_bytes(raw: bytes) -> bytes:
+    """Выделить одну схему. Длины секций включают BOM и заданы в байтах."""
+    if len(raw) >= 8 and raw[:4] == bytes(4):
+        count = struct.unpack_from("<I", raw, 4)[0]
+        if count and not raw.startswith((_UTF8_BOM, b"<?xml"), 8):
+            start = 8 + 8 * (count + 1)
+            if start > len(raw):
+                raise ValueError("truncated section header")
+            # У старых одночастных выгрузок вместо таблицы длин стоят нули.
+            if any(raw[8:start]):
+                return _framed_schema(raw, start)
 
-    Размер заголовка контейнера варьируется (8 или 24 байта) в зависимости
-    от версии платформы 1С. Поэтому начало XML определяется динамически:
-    ищем UTF-8 BOM (``ef bb bf``), а при его отсутствии — ``<?xml``.
-    """
-    raw = path.read_bytes()
+    # Одночастный XML без таблицы длин, в том числе старый заголовок 8 байт.
+    bom = raw.find(_UTF8_BOM)
+    declaration = raw.find(b"<?xml")
+    if declaration >= 0 and (bom < 0 or declaration < bom):
+        return raw[declaration:]
+    if bom >= 0:
+        return raw[bom + len(_UTF8_BOM):]
+    raise ValueError("missing schema")
 
-    # Ищем BOM — он всегда предшествует XML в v8-контейнере.
-    bom_pos = raw.find(_UTF8_BOM)
-    if bom_pos != -1:
-        payload = raw[bom_pos + len(_UTF8_BOM):]
-    else:
-        # Fallback: BOM отсутствует, ищем начало XML-декларации напрямую.
-        xml_start = raw.find(b"<?xml")
-        if xml_start == -1:
-            warnings.append(
-                f"{path.name}: ни UTF-8 BOM, ни XML-заголовок не найдены "
-                f"(размер файла: {len(raw)} байт)."
-            )
-            return None
-        payload = raw[xml_start:]
 
+def _framed_schema(raw: bytes, start: int) -> bytes:
+    # После схемы и настроек следует секция без собственного поля длины.
+    offset = start
+    for (size,) in struct.iter_unpack("<Q", raw[8:start]):
+        if size <= len(_UTF8_BOM) or not raw.startswith(_UTF8_BOM, offset):
+            raise ValueError("invalid section")
+        offset += size
+        if offset >= len(raw):
+            raise ValueError("truncated section")
+    if not raw.startswith(_UTF8_BOM, offset) or offset + len(_UTF8_BOM) >= len(raw):
+        raise ValueError("missing trailing section")
+    schema_size = struct.unpack_from("<Q", raw, 8)[0]
+    return raw[start + len(_UTF8_BOM):start + schema_size]
+
+
+def _read_xml_from_v8_container(path: Path, warnings: list[str]) -> str | None:
     try:
-        return payload.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        warnings.append(f"{path.name}: ошибка декодирования UTF-8: {exc}")
+        return _schema_bytes(path.read_bytes()).decode("utf-8")
+    except ValueError:
+        warnings.append("Не удалось выделить секцию схемы UTF-8 в Template.bin.")
         return None
-
-
-def _extract_datasets(
-    xml_text: str,
-    warnings: list[str],
-) -> list[dict]:
-    """Найти датасеты (имя + запрос) в XML-тексте СКД."""
-    datasets: list[dict] = []
-    seen_queries: set[str] = set()
-
-    for match in _QUERY_RE.finditer(xml_text):
-        raw_query = match.group(1).strip()
-
-        # Нормализуем пробелы
-        query = re.sub(r"\s+", " ", raw_query)
-
-        if query in seen_queries:
-            continue
-        seen_queries.add(query)
-
-        # Пытаемся найти имя датасета в предшествующем контексте (до 500 символов)
-        start = max(0, match.start() - 500)
-        context = xml_text[start : match.start()]
-        name_match = _DATASET_NAME_RE.search(context)
-        name = name_match.group(1) if name_match else f"Dataset{len(datasets) + 1}"
-
-        datasets.append({"name": name, "query": query})
-
-    return datasets
