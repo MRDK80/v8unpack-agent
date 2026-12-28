@@ -4,7 +4,6 @@ Agent routing: выбор форм из FormScanIndex по контексту з
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -34,7 +33,7 @@ class FormRouter:
         self._scan_root = (
             Path(scan_root).resolve() if scan_root is not None else None
         )
-        self._index: FormScanIndex = self._load_index(index_path)
+        self._index: FormScanIndex = self._load_index(index_path, self._scan_root)
         self._entries: list[FormEntry] = self._index.forms
 
     # ------------------------------------------------------------------
@@ -118,42 +117,11 @@ class FormRouter:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _load_index(index_path: Path) -> FormScanIndex:
-        """Загрузить FormScanIndex из JSON, сохраняя все поля схемы.
+    def _load_index(index_path: Path, scan_root: Path | None = None) -> FormScanIndex:
+        """Читать обе версии индекса по правилам сканера."""
+        from v8unpack_agent.scan_forms import FormScanIndex
 
-        Обратная совместимость:
-        - ``bsl_sha256`` отсутствует в старом индексе → ``None``;
-        - ``elem_sha256`` отсутствует в старом индексе → ``None``.
-        """
-
-        from v8unpack_agent.scan_forms import FormEntry, FormScanIndex
-
-        if not index_path.exists():
-            return FormScanIndex()
-        raw = json.loads(index_path.read_text(encoding="utf-8"))
-        entries = []
-        for row in raw.get("forms", []):
-            elem = row.get("form_elem_path")
-            entries.append(FormEntry(
-                object_type=row["object_type"],
-                object_name=row["object_name"],
-                container_name=row["container_name"],
-                form_name=row["form_name"],
-                form_path=Path(row["form_path"]),
-                bsl_path=Path(row["bsl_path"]),
-                json_path=Path(row["json_path"]),
-                warnings=list(row.get("warnings", [])),
-                bsl_mtime=float(row.get("bsl_mtime", 0.0)),
-                form_elem_path=Path(elem) if elem else None,
-                bsl_sha256=row.get("bsl_sha256"),   # None для старых индексов
-                elem_sha256=row.get("elem_sha256"),  # None для старых индексов
-            ))
-        return FormScanIndex(
-            forms=entries,
-            total=raw.get("total", len(entries)),
-            scanned_at=raw.get("scanned_at", ""),
-            scan_warnings=list(raw.get("scan_warnings", [])),
-        )
+        return FormScanIndex.load(index_path, root=scan_root)
 
     @staticmethod
     def _load(index_path: Path) -> list[FormEntry]:
