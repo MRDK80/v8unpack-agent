@@ -587,8 +587,8 @@ def _process_skd(
 ) -> RunFatalError | None:
     """Обработать артефакты СКД; вернуть фатальную ошибку обнаружения.
 
-    ``SkdResult`` не несёт ни имени, ни пути, поэтому идентификатор строится
-    как порядковый номер позиции в ``SkdBatchResult.results``.
+    Порядковый номер позиции в ``SkdBatchResult.results`` позволяет
+    не раскрывать путь к макету в отчёте.
     """
     try:
         batch = extract_all_skd_queries(export_root)
@@ -599,6 +599,7 @@ def _process_skd(
         object_id = f"skd_artifact_{position:03d}"
         status, reason_code = skd_status(
             skd_extracted=result.skd_extracted,
+            status=result.status,
             has_warnings=bool(result.warnings),
         )
         if status is RunObjectStatus.COMPLETE:
