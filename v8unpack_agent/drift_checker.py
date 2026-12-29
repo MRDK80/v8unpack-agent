@@ -21,17 +21,9 @@ FormScanIndex (forms_index.json) и определяет рассинхрон:
   ``structure_modified`` нет.
 - Добавление/удаления элемента без правки кода: ``structure_modified`` есть,
   ``modified`` нет.
-- Elem-only формы (без .obj.bsl) участвуют в ``structure_modified``:
-  они присутствуют в index_elem, но отсутствуют в disk_snapshot (нет BSL).
-  Пересканирование выполняется с include_elem_only=True.
-
-Поддержка external-layout (issue #73):
-- ``_disk_snapshot`` принимает параметр ``mode`` и делегирует обход
-  в ``scan_forms(mode=mode, include_elem_only=False)``.
-  Собственный hard-coded обход удалён — дублирования логики нет.
-- ``check_drift`` принимает параметр ``mode`` (default ``'config'``) и
-  пробрасывает его в ``_disk_snapshot`` и в ``scan_forms`` при вычислении
-  ``structure_modified``.
+- Формы без BSL участвуют в проверке разметки наравне с остальными.
+- Один вызов ``scan_forms`` с выбранным ``mode`` даёт оба представления.
+  Если в индексе нет сведений о разметке, поиск elem-only не требуется.
 
 OS-нейтральность:
 - Пути строятся через pathlib / os.path.join.
@@ -54,7 +46,10 @@ import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from v8unpack_agent.scan_forms import FormEntry
 
 logger = logging.getLogger(__name__)
 
@@ -248,31 +243,29 @@ def _index_snapshot(index_path: Path, root: Path) -> dict[str, _Baseline]:
 
 
 def _disk_snapshot(
-    cf_export_root: Path,
-    mode: Literal["config", "external"] = "config",
-) -> dict[str, tuple[float, str | None]]:
-    """Обойти cf_export_root и вернуть dict[form_key -> (bsl_mtime, bsl_sha256)].
+    root: Path,
+    mode: Literal["config", "external"],
+    include_elem_only: bool,
+) -> tuple[dict[str, tuple[float, str | None]], dict[str, FormEntry]]:
+    """Построить оба представления из одного скана без повторного разбора."""
+    from v8unpack_agent.scan_forms import scan_forms
 
-    Делегирует обход в ``scan_forms(mode=mode, include_elem_only=False)``.
-    Поддерживает оба layout: ``config`` (4-уровневый и 3-уровневый CommonForm)
-    и ``external`` (External/<объект>/<контейнер>/<форма>/, issue #73).
-    Форма без .obj.bsl не включается (include_elem_only=False).
-    Best-effort: ошибки одной формы не останавливают обход (внутри scan_forms).
-    """
-    from v8unpack_agent.scan_forms import scan_forms as _scan_forms
-
-    root = Path(cf_export_root)
-    if not root.is_dir():
-        return {}
-
-    idx = _scan_forms(root, mode=mode, include_elem_only=False)
-    return {
-        _form_key(
-            e.object_type, e.object_name, e.container_name, e.form_name
-        ): (e.bsl_mtime, e.bsl_sha256)
-        for e in idx.forms
-        if e.bsl_path.exists()
-    }
+    index = scan_forms(root, mode=mode, include_elem_only=include_elem_only)
+    modules = {}
+    layouts = {}
+    for entry in index.forms:
+        key = _snapshot_key(
+            entry.object_type, entry.object_name, entry.container_name, entry.form_name
+        )
+        if entry.elem_json_path:
+            layouts[key] = entry
+        # У elem-only записей путь-заглушка может указывать на файл
+        # другого режима. Сканер не считывал его как модуль этой формы.
+        if entry.elem_json_path and not entry.bsl_sha256 and not entry.bsl_mtime:
+            continue
+        if entry.bsl_path.exists():
+            modules[key] = (entry.bsl_mtime, entry.bsl_sha256)
+    return modules, layouts
 
 
 # ---------------------------------------------------------------------------
@@ -295,20 +288,19 @@ def check_drift(
         ``NotADirectoryError``.
     index_path:
         Путь к forms_index.json, созданному scan_forms().
-        Если файл не найден — все формы на диске считаются новыми
-        (has_drift=True, added=все).
+        Если файл не найден, все формы с BSL считаются новыми
+        (при отсутствии модулей список added пуст).
     save_to:
         Если задан, сохранить DriftReport как JSON по этому пути.
     mode:
         Режим обхода диска: ``'config'`` (по умолчанию) или ``'external'``.
         Должен совпадать с режимом, использованным при создании baseline
-        через ``scan_forms``. Пробрасывается в ``_disk_snapshot`` и в
-        ``scan_forms`` при вычислении ``structure_modified`` (issue #73).
+        через ``scan_forms``.
 
     Возвращает
     ----------
     :class:`DriftReport` с полями added / removed / modified /
-    stale_extractions / structure_modified / has_drift.
+    stale_extractions / structure_modified / structure_unavailable / has_drift.
 
     Исключения
     ----------
@@ -335,9 +327,7 @@ def check_drift(
       (``elem_sha256`` из нового сканирования) и сравнивается с baseline.
     - Для записей с известным состоянием учитывается появление и удаление файла.
     - Сигнал независим от ``modified``.
-    - Elem-only формы (#58): участвуют в ``structure_modified`` напрямую
-      через ``index_elem`` (не требуют присутствия в disk_snapshot).
-      Пересканирование выполняется с ``include_elem_only=True``.
+    - Для форм без модуля сравнивается только разметка.
     """
     root = Path(cf_export_root)
     ipath = Path(index_path)
@@ -359,39 +349,15 @@ def check_drift(
     try:
         baseline = _index_snapshot(ipath, root)
     except FileNotFoundError:
-        disk = _disk_snapshot(root, mode=mode)
-        # --- Фикс #91: предупреждение о нулевом скане ---
-        if not disk:
-            logger.warning(
-                "check_drift: scan of '%s' (mode=%s) returned zero forms; "
-                "cf_export_root may be empty or have unexpected layout.",
-                root,
-                mode,
-            )
-        report = DriftReport(
-            has_drift=bool(disk),
-            added=sorted(disk),
-            removed=[],
-            modified=[],
-            stale_extractions=[],
-            structure_modified=[],
-            checked_at=now,
-        )
-        if save_to:
-            report.save_to(Path(save_to))
-        return report
+        baseline = {}
 
-    disk_snap = _disk_snapshot(root, mode=mode)
-
-    # --- Фикс #91: предупреждение о нулевом скане при наличии baseline ---
-    if not disk_snap and baseline:
+    index_elem = {k: row.layout for k, row in baseline.items() if row.layout is not None}
+    disk_snap, current_layouts = _disk_snapshot(root, mode, include_elem_only=bool(index_elem))
+    if not disk_snap and not current_layouts:
         logger.warning(
             "check_drift: scan of '%s' (mode=%s) returned zero forms, "
-            "but baseline has %d entries; "
-            "cf_export_root may be empty or have unexpected layout.",
-            root,
-            mode,
-            len(baseline),
+            "baseline has %d entries; cf_export_root may be empty or have unexpected layout.",
+            root, mode, len(baseline),
         )
 
     # index_keys_bsl: только BSL-формы (не elem-only) — для added/removed/modified
@@ -416,36 +382,27 @@ def check_drift(
 
     structure_modified: list[str] = []
     structure_unavailable: dict[str, str] = {}
-    index_elem = {k: row.layout for k, row in baseline.items() if row.layout is not None}
-    if index_elem:
-        from v8unpack_agent.scan_forms import scan_forms as _scan_forms
-
-        current_index = _scan_forms(root, mode=mode, include_elem_only=True)
-        current_layouts = {
-            _snapshot_key(e.object_type, e.object_name, e.container_name, e.form_name): e
-            for e in current_index.forms if e.elem_json_path
-        }
-        for key, previous in sorted(index_elem.items()):
-            current = current_layouts.get(key)
-            if current is None:
-                if previous.path is not None:
-                    try:
-                        previous.path.stat()
-                    except FileNotFoundError:
-                        structure_modified.append(key)
-                    except OSError:
-                        structure_unavailable[key] = "read_error"
-                    else:
-                        structure_unavailable[key] = "not_scanned"
-                elif previous.digest:
+    for key, previous in sorted(index_elem.items()):
+        current = current_layouts.get(key)
+        if current is None:
+            if previous.path is not None:
+                try:
+                    previous.path.stat()
+                except FileNotFoundError:
                     structure_modified.append(key)
+                except OSError:
+                    structure_unavailable[key] = "read_error"
+                else:
+                    structure_unavailable[key] = "not_scanned"
             elif previous.digest:
-                if not current.elem_sha256:
-                    structure_unavailable[key] = current.elem_failure or "not_scanned"
-                elif current.elem_sha256 != previous.digest:
-                    structure_modified.append(key)
-            elif previous.path is None:
                 structure_modified.append(key)
+        elif previous.digest:
+            if not current.elem_sha256:
+                structure_unavailable[key] = current.elem_failure or "not_scanned"
+            elif current.elem_sha256 != previous.digest:
+                structure_modified.append(key)
+        elif previous.path is None:
+            structure_modified.append(key)
 
     stale = sorted(
         k for k, row in baseline.items()
