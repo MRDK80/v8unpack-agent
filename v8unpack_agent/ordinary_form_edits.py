@@ -1,10 +1,10 @@
 """Explicit edits for ordinary form layout version 0-27."""
 from __future__ import annotations
 
-import re
 from copy import deepcopy
 from typing import Any
 
+from v8unpack_agent.bsl_facts import SourceSnapshot, _Failure, _scan
 from v8unpack_agent.ordinary_form_data import (
     OrdinaryFormDataError,
     validate_ordinary_form_data,
@@ -40,6 +40,21 @@ def _quote(value: str) -> str:
     return '"' + value.replace('"', '""') + '"'
 
 
+def _check_handler(data: dict[str, Any], handler: str) -> None:
+    """Check declarations in the captured module without executing form code."""
+    try:
+        snapshot = SourceSnapshot(
+            data["identity"]["uuid"], f'{data["form_dir"]}/{data["stem"]}.obj.bsl', data["module"],
+        )
+        declarations = _scan(snapshot)
+    except _Failure as exc:
+        raise OrdinaryFormDataError(f"cannot check BSL declarations: {exc.reason}") from None
+    except ValueError:
+        raise OrdinaryFormDataError("invalid BSL source or form module path") from None
+    if any(item.name.casefold() == handler.casefold() for item in declarations):
+        raise OrdinaryFormDataError("handler name already declared in the module")
+
+
 def add_ordinary_form_button(
     data: dict[str, Any], *, prototype: str, name: str, caption: str,
     handler: str, handler_body: str, vertical_offset: int,
@@ -59,8 +74,7 @@ def add_ordinary_form_button(
     key = "/".join(part for part in (node.get("page"), name) if part)
     if any(name.casefold() == existing.rsplit("/", 1)[-1].casefold() for existing in elements["data"]):
         raise OrdinaryFormDataError("button name already exists in the form")
-    if handler.casefold() in re.findall(r"\w+", result["module"].casefold()):
-        raise OrdinaryFormDataError("handler name already appears in the module")
+    _check_handler(data, handler)
 
     new_record = deepcopy(record)
     raw = new_record["raw"]
