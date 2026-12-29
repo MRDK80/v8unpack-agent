@@ -127,6 +127,7 @@ class DriftReport:
     stale_extractions: list[str] = field(default_factory=list)
     structure_modified: list[str] = field(default_factory=list)
     checked_at: str = ""
+    structure_unavailable: dict[str, str] = field(default_factory=dict)
 
     def save_to(self, path: Path) -> Path:
         """Сохранить отчёт как UTF-8 JSON."""
@@ -437,6 +438,7 @@ def check_drift(
                 modified.append(k)
 
     structure_modified: list[str] = []
+    structure_unavailable: dict[str, str] = {}
     if index_elem:
         from v8unpack_agent.scan_forms import scan_forms as _scan_forms
 
@@ -454,11 +456,15 @@ def check_drift(
                     except FileNotFoundError:
                         structure_modified.append(key)
                     except OSError:
-                        continue
+                        structure_unavailable[key] = "read_error"
+                    else:
+                        structure_unavailable[key] = "not_scanned"
                 elif previous.digest:
                     structure_modified.append(key)
             elif previous.digest:
-                if current.elem_sha256 and current.elem_sha256 != previous.digest:
+                if not current.elem_sha256:
+                    structure_unavailable[key] = current.elem_failure or "not_scanned"
+                elif current.elem_sha256 != previous.digest:
                     structure_modified.append(key)
             elif previous.path is None:
                 structure_modified.append(key)
@@ -469,7 +475,7 @@ def check_drift(
         logger.warning("stale check failed: %s", exc)
         stale = []
 
-    has_drift = bool(added or removed or modified or stale or structure_modified)
+    has_drift = bool(added or removed or modified or stale or structure_modified or structure_unavailable)
 
     report = DriftReport(
         has_drift=has_drift,
@@ -478,6 +484,7 @@ def check_drift(
         modified=modified,
         stale_extractions=stale,
         structure_modified=structure_modified,
+        structure_unavailable=structure_unavailable,
         checked_at=now,
     )
     if save_to:

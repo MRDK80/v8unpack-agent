@@ -23,6 +23,7 @@ if report.has_drift:
     print("Удалены:  ",          report.removed)
     print("Изменены (код): ",    report.modified)
     print("Изменены (разм.):",   report.structure_modified)
+    print("Разметка не проверена:", report.structure_unavailable)
     print("Stale BSL:",          report.stale_extractions)
 else:
     print("Дрейфа нет, индекс актуален")
@@ -63,7 +64,8 @@ if report.has_drift:
 | `modified` | list[str] | Ключи форм с изменившимся содержимым BSL-файла (код формы). При наличии `bsl_sha256` в baseline — hash-based; при отсутствии (старый индекс) — legacy fallback через `bsl_mtime` с допуском 1 сек. (issue #38). Elem-only формы не включаются |
 | `structure_modified` | list[str] | Ключи форм с изменившимся деревом элементов (issue #40, #58). Включает **как обычные, так и elem-only формы** при изменении структуры, появлении или удалении разметки. Независимый сигнал от `modified` |
 | `stale_extractions` | list[str] | Формы из индекса, чей `bsl_path` не существует на диске. **Elem-only формы исключены** — отсутствие BSL у них не признак stale (issue #58) |
-| `has_drift` | bool | `True` если хотя бы одно из полей непусто |
+| `structure_unavailable` | dict[str, str] | Ключ формы и причина, по которой не удалось проверить ранее известную разметку |
+| `has_drift` | bool | `True` при изменениях или неполной проверке разметки |
 | `checked_at` | str | ISO 8601 метка времени проверки |
 
 **Ключ формы** имеет вид `"ObjectType/ObjectName/ContainerName/FormName"`.
@@ -136,6 +138,17 @@ r = check_drift(Path("/path/to/cf_export"), index_path=baseline)
   `index_elem` напрямую, пересканирование — с `include_elem_only=True`.
 - **mode пробрасывается** в пересканирование: `scan_forms(root, mode=mode,
   include_elem_only=True)` — корректно для external-layout (issue #73).
+
+### Недоступная разметка (#925)
+
+При потере возможности сравнить ранее вычисленный хеш проверка продолжается.
+Вместо подтверждённого изменения в `structure_modified` отчёт указывает
+причину в `structure_unavailable`. Возможны `read_error` (ошибка чтения),
+`invalid_json` (повреждённый JSON), `empty_structure` (пустое дерево),
+`unsupported_format` (разбор не дал элементов) и `not_scanned` (файл
+остался на диске, но скан не дал результата). В таких случаях `has_drift`
+равен `True`, даже если остальные формы совпадают. При загрузке старого
+отчёта словарь по умолчанию пуст. Схема сохранённого индекса не меняется.
 
 ### elem-only формы (issue #57, #58)
 
