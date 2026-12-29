@@ -78,7 +78,7 @@ from v8unpack_agent.search_api import (
     DEMO_EMBEDDER_NAME,
     HashedBagOfWordsDemoEmbedder,
     SearchCorpusError,
-    build_object_snapshot,
+    _build_index_pair,
     build_search_snapshot,
     collect_search_corpus,
     search_with_context,
@@ -100,6 +100,7 @@ from v8unpack_agent.search_index import (
     _check_snapshot_paths,
     load_index,
     object_level,
+    save_index,
 )
 from v8unpack_agent.search_local_model import (
     DEVICES,
@@ -136,6 +137,7 @@ _MESSAGES = {
     "invalid_vector": "embedder returned an invalid vector",
     "modules_failed": "module discovery failed",
     "scan_failed": "form scan failed",
+    "snapshot_pair_mismatch": "snapshot pair mismatch",
     "snapshot_write_failed": "snapshot could not be written",
 }
 _STATUS_BY_CODE = {
@@ -450,16 +452,15 @@ def _run_build(
     )
     schema = _SNAPSHOT_FORMATS[fmt]
     try:
-        index = build_search_snapshot(
-            fragmentation, embedder, Path(args.snapshot), schema=schema,
-        )
-        object_index = None
-        if args.object_snapshot is not None:
-            object_index = build_object_snapshot(
-                fragmentation, embedder, Path(args.object_snapshot), schema=schema,
-            )
+        if args.object_snapshot is None:
+            object_index = None
+            index = build_search_snapshot(fragmentation, embedder, args.snapshot, schema=schema)
+        else:
+            index, object_index = _build_index_pair(fragmentation, embedder)
+            save_index(index, args.snapshot, schema=schema)
+            save_index(object_index, args.object_snapshot, schema=schema)
     except SearchIndexError as exc:
-        if exc.code not in ("embedder_failed", "invalid_vector"):
+        if exc.code not in ("embedder_failed", "invalid_vector", "snapshot_pair_mismatch"):
             raise
         return _fail(payload, exc.code, EXIT_FATAL)
     except OSError:
