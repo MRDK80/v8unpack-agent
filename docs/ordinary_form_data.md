@@ -143,3 +143,6 @@ v8unpack-agent remove-ordinary-form-menu-item capture.json edited-menu \
 [Создание EPF с нуля](../examples/ordinary_form_hello/README.md#создание-epf-с-нуля)
 показывает отдельный сценарий. Скрипт генерирует файлы владельца и формы
 без входного контейнера и передает их в `v8unpack.build`.
+
+[Проверка правок существующих CF и EPF](research/ordinary_form_edits_issue950.md)
+описывает повторное извлечение, сравнение файлов и проверку в клиенте 1С.
