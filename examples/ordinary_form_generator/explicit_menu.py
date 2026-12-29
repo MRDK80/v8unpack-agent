@@ -55,6 +55,18 @@ _FORM_SENTINEL_TARGETS = {
     ("142", "0"), ("142", "4294967295"),
 }
 _ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+_AUTO_FILL_ENTRY_SLOTS = {"812", "848", "849"}
+_AUTO_LONG_ITEM_SLOTS = {str(n) for n in range(11)} | {"12", "16"} | _AUTO_FILL_ENTRY_SLOTS
+_AUTO_STANDARD_COMMAND_UUID = "6b7291bf-bcd2-41af-bac7-414d47cc6e6a"
+_AUTO_STANDARD_SUBMENU = "875faa24-ba4b-4731-9f11-7a7cea99ef16"
+_AUTO_SUBMENU_STANDARD_COMMANDS = {
+    "44": ("0", _AUTO_STANDARD_COMMAND_UUID, _AUTO_STANDARD_SUBMENU, "6"),
+    **dict.fromkeys(("71", "72"),
+                    ("4294967295", _AUTO_STANDARD_COMMAND_UUID, _AUTO_STANDARD_SUBMENU, "16")),
+    "53": ("4294967295", _AUTO_STANDARD_COMMAND_UUID, _ROOT, "55"),
+    **dict.fromkeys(("80", "82", "83", "84", "85", "86", "90", "91", "93", "94", "97", "99"),
+                    ("4294967295", _ZERO_UUID, _ROOT, "55")),
+}
 # The nonzero token was observed on BSL entries with these action and item fields.
 _SLOT2_VARIANTS = {(_BSL_ACTION, "0", "1", "0", "0"), (_BSL_ACTION, "6", "1", "0", "0")}
 
@@ -210,6 +222,16 @@ def _reference(value, path: str, *, auto_standard: bool = False) -> list:
             _number(row["markerToken"], path + ".markerToken")]
 
 
+def _is_auto_submenu_standard_payload(payload: list) -> bool:
+    observed = _AUTO_SUBMENU_STANDARD_COMMANDS.get(payload[3])
+    if observed is None:
+        return False
+    target, platform, namespace, number = observed
+    return (payload[1:3] == [target, platform]
+            and payload[4] == ["1", "99", namespace, number, "1"]
+            and payload[5:] == ["0", "1"])
+
+
 def _picture(value, path: str) -> list:
     common = {"kind", "tagToken", "modeToken", "references", "pathToken",
               "widthToken", "heightToken", "stateToken", "unverifiedSlot8"}
@@ -294,7 +316,8 @@ def _payload(value, action_class: str, path: str, *, auto: bool = False) -> list
                 _number(row["unverifiedSlot5"], path + ".unverifiedSlot5"),
                 _number(row["unverifiedSlot6"], path + ".unverifiedSlot6")]
         static_target = not auto and (_requires_static_form_target(wire) or static_control_target_kinds(wire))
-        if not (is_form_close_payload(wire) or static_target):
+        if not (is_form_close_payload(wire) or static_target
+                or (auto and _is_auto_submenu_standard_payload(wire))):
             wire[4] = _reference(parent, parent_path, auto_standard=auto)
         return wire
     row = _record(value, {"payloadTag", "childNamespace", "childNumberToken",
@@ -326,8 +349,9 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     bsl_print_picture = not auto and class_name == "bsl" and flags == 5
     static_submenu_text = not auto and class_name == "submenu" and flags in (2, 6)
     static_separator_text = not auto and class_name == "separator" and flags in (2, 14)
+    auto_submenu_text = auto and class_name == "submenu" and flags == 2
     if flags not in allowed_flags and not (
-        bsl_status_hint or bsl_print_picture or static_submenu_text or static_separator_text
+        bsl_status_hint or bsl_print_picture or static_submenu_text or static_separator_text or auto_submenu_text
     ):
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
     # Flags 4 and 5 have one text record in the verified static variants.
@@ -351,6 +375,9 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
               _uuid(row["uuid"], path + ".uuid"),
               _literal(row["availabilityToken"], "1", path + ".availabilityToken"),
               class_uuid, _payload(row["payload"], class_name, path + ".payload", auto=auto), flags_token]
+    if auto_submenu_text and (result[4] != ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
+                              or row["trailerToken"] != "2"):
+        raise ValueError(f"{path}.flagsToken: unverified captioned auto submenu")
     result.extend(_caption(c, path + ".captionRecords") for c in captions)
     if flags & 1:
         picture = _picture(row["pictureOverride"], path + ".pictureOverride")
@@ -405,7 +432,7 @@ def _item(value, path: str, *, auto: bool = False) -> list:
     slot3 = _number(slots["slot3"], path + ".unverifiedSlots.slot3")
     slot8 = _text(slots["slot8"], path + ".unverifiedSlots.slot8")
     if auto and (slot2 not in ({"0"} if short else {"0", "1"})
-                 or slot3 not in ({"1"} if short else {str(n) for n in range(11)} | {"12", "16"})
+                 or slot3 not in ({"1"} if short else _AUTO_LONG_ITEM_SLOTS)
                  or slot8 not in ({"1e2", "100"} if short else {"1e2", "99"})
                  or row["display"] not in ("0", "1", "2", "3")):
         raise ValueError(f"{path}: unverified auto-menu item token")
@@ -479,8 +506,11 @@ def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
                    | ({"kind"} if auto else set()), path + ".tail")
     if auto:
         _literal(tail["kind"], "standard", path + ".tail.kind")
+        two_root_anchors = (result[1:3] == [_ROOT, "4"] and tail["leadingToken"] == "0"
+                            and tail["anchorCountToken"] == "2")
         if (tail["leadingToken"] not in ("-1", "0", "1", "2", "3", "4", "5", "6")
-                or tail["modeToken"] != "0" or tail["anchorCountToken"] not in ("0", "1")):
+                or tail["modeToken"] != "0"
+                or (tail["anchorCountToken"] not in ("0", "1") and not two_root_anchors)):
             raise ValueError(f"{path}.tail: unverified standard auto-menu tail tokens")
     anchors = _list(tail["anchors"], path + ".tail.anchors", maximum=10000)
     anchor_count = _number(tail["anchorCountToken"], path + ".tail.anchorCountToken")
@@ -684,6 +714,19 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             action = actions_by_id.get(action_uuid)
             if action is None or not isinstance(declared_class, str) or action[3].casefold() != declared_class.casefold():
                 raise ValueError(f"{path}: item references unknown action")
+            # The native Fill entry has a separator action pointing to a local collection.
+            if auto and item[3] in _AUTO_FILL_ENTRY_SLOTS and (
+                key != root_key or action[3].casefold() != _SEPARATOR_ACTION
+                or (action[4][1].casefold(), action[4][2]) not in keys
+                or (action[4][1].casefold(), action[4][2]) == key
+                or action[5] != "6" or action[-1] != "2" or (item[2], item[5]) != ("0", "1")
+                or item[8:] != ["1e2", "1", "2", "1", "0", "0", "0", "0"]
+            ):
+                raise ValueError(f"{path}: unverified auto-menu fill entry")
+            if auto and action[3].casefold() == _STANDARD_ACTION and action[4][4][-1] == "1":
+                parent = action[4][4][2].casefold(), action[4][4][3]
+                if parent != key or item[9] != "0":
+                    raise ValueError(f"{path}: standard-action parent reference differs from its collection")
             if item_key in item_ids:
                 raise ValueError(f"{path}: duplicate item identity")
             item_ids.add(item_key)
@@ -713,6 +756,9 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 ):
                     pass
                 elif parent == root_key and child != key and child in collection_keys:
+                    if auto and not (key == _ACTIONS_MENU_KEY and child == (_AUTO_STANDARD_SUBMENU, "6")
+                                     and payload[3][-1] == "1"):
+                        raise ValueError(f"{path}: submenu link differs from panel keys")
                     shared_submenus.append((key, child, payload))
                 else:
                     raise ValueError(f"{path}: submenu link differs from panel keys")
@@ -724,6 +770,8 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             anchors = [(collection[-1][2][1 + 3 * index].casefold(),
                         collection[-1][2][2 + 3 * index])
                        for index in range(int(collection[-1][2][0]))]
+            if auto and len(anchors) == 2 and anchors[0] == anchors[1]:
+                raise ValueError(f"{path}: duplicate tail anchor")
         for anchor in anchors:
             if anchor not in local_items or local_items[anchor][9] != "1":
                 raise ValueError(f"{path}: tail anchor does not refer to a role-1 item in its collection")
