@@ -41,6 +41,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal
 
+from v8unpack_agent._form_index_io import save_index
 from v8unpack_agent._safe_paths import sanitize_diagnostic
 from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
 
@@ -362,12 +363,7 @@ class FormScanIndex:
 
     def save(self, out_path: Path) -> Path:
         """Сохранить индекс как UTF-8 JSON."""
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(
-            json.dumps(self.to_dict(), indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return out_path
+        return save_index(out_path, self.to_dict())
 
     @classmethod
     def load(
