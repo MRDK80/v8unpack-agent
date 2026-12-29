@@ -38,6 +38,7 @@ _PROVIDERS = {
     "FilterCriterionList": ["f3e3cfa1-1ae3-11d6-a3c7-0050bae0a776", [2, [1, 0]]],
     "InformationRegisterList": ["4b4bf134-a7d5-4277-bb6b-8b3a07fc1527", [5, 0, 0, 0, [1, 0]]],
     "AccountingRegisterRecordSet": ["63a08578-32d4-41fc-ae5b-89b36c2d1302", [2, 0, 1, [0, 1]]],
+    "AccumulationRegisterRecordSet": ["ab2ec9e3-2af6-11d6-a3c7-0050bae0a776", [6, 0, 1, [0, 1]]],
     "InformationRegisterRecordSet": ["889101b1-b195-4125-88a8-4c7d6ed6d12b", [7, 0, 1, [0, 1]]],
     "TaskList": ["6438f3ff-436d-4690-a134-d62bf247035b", [3, 1, 1, [0], 0, [3, 1, [0, 1]], 0]],
     SETTINGS_COMPOSER_STRUCTURE_UUID: ["64bbd0e1-5ca6-4df7-aeb6-7a8e825ea9d1", [3, 1, 0]],

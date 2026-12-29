@@ -632,7 +632,8 @@ Shift+Tab. Скрытые и недоступные элементы при та
 `DocumentList`, `DocumentJournalList`, `BusinessProcessList`, `TaskList`,
 `EnumList`, `ExchangePlanList`, `FilterCriterionList`, `ChartOfCharacteristicTypesList`,
 `ChartOfAccountsList`, `ChartOfCalculationTypesList`, `AccountingRegisterList`)
-или `InformationRegisterRecordSet`. Табличное поле сохраняет тип реквизита
+или именованного набора записей (`AccountingRegisterRecordSet`,
+`AccumulationRegisterRecordSet`, `InformationRegisterRecordSet`). Табличное поле сохраняет тип реквизита
 и использует поставщика данных соответствующей коллекции. Модуль формы
 может обратиться к списку и настроить его отбор. Декларация `columns`
 создаёт колонки у реквизита `valueTable`.
