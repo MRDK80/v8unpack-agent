@@ -85,6 +85,7 @@ class ElemIndexResult:
     elem_index_ok: bool
     elements: list[dict]
     warnings: list[str] = field(default_factory=list)
+    failure_reason: str | None = field(default=None, compare=False, repr=False)
 
 
 # ---------------------------------------------------------------------------
@@ -976,7 +977,8 @@ def parse_elem_json(
             f"Не удалось прочитать {safe_path_ref(elem_path)}: "
             f"{safe_error_text(exc, elem_path)}"
         )
-        return ElemIndexResult(False, [], [elem_error])
+        reason = "read_error" if isinstance(exc, OSError) else "invalid_json"
+        return ElemIndexResult(False, [], [elem_error], reason)
 
     attribute_map = load_owner_attribute_map(form_root, warnings)
 
@@ -990,7 +992,7 @@ def parse_elem_json(
             f"Не удалось разобрать {safe_path_ref(elem_path)}: "
             f"{safe_error_text(exc, elem_path)}"
         )
-        return ElemIndexResult(False, [], [elem_error])
+        return ElemIndexResult(False, [], [elem_error], "unsupported_format")
 
     if elements:
         try:
@@ -1041,7 +1043,12 @@ def parse_elem_json(
 
     if not elements:
         warnings.append(f"Элементы формы не найдены в {safe_path_ref(elem_path)}")
-        return ElemIndexResult(False, [], warnings)
+        sections = ("elements", "tree", "data", "props", "commands", "params")
+        empty = data in ({}, []) or (
+            isinstance(data, dict) and any(data.get(k) in ([], {}) for k in sections)
+        )
+        reason = "empty_structure" if empty else "unsupported_format"
+        return ElemIndexResult(False, [], warnings, reason)
 
     _normalize_parents(elements, warnings)
     _warn_unresolved_group_hierarchy(elements, warnings)
