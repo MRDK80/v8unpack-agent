@@ -10,19 +10,22 @@ my_report.erf
 
 ```python
 from pathlib import Path
-from v8unpack_agent import unpack_erf, extract_skd_queries
+from v8unpack_agent import unpack_erf
+from v8unpack_agent.pipeline import ErfUnpacker
 
-result = unpack_erf(Path("my_report.erf"), Path("text_layer/my_report"))
-skd    = extract_skd_queries(Path("text_layer/my_report"))
 
-print(skd.skd_extracted)   # True
-for ds in skd.datasets:
-    print(ds["name"], "|", ds["query"][:60])
+def read_report(unpacker: ErfUnpacker):
+    root = Path("text_layer/my_report")
+    result = unpack_erf(Path("my_report.erf"), root, unpacker)
+    if result.skd_extracted:
+        return root / "skd_queries.json"
+    print(result.extraction_warnings)
+    return None
 ```
 
-Если `skd_extracted=False` — агент видит только BSL модуля отчёта. Это не
-ошибка пайплайна, а сигнал о неполноте контекста (отчёт без СКД или
-нераспознанный формат `Template.bin`).
+Распаковщик передаёт вызывающая сторона. `unpack_erf()` сам вызывает
+`extract_skd_queries()`. Если `skd_extracted=False`, причину можно узнать
+по [диагностике внешнего отчёта](pipeline.md#диагностика-внешнего-отчёта-944).
 
 ## Пакетный режим
 

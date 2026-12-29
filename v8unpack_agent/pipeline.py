@@ -142,16 +142,24 @@ def unpack_erf(
     1. Вызывает unpacker(erf_path, unpacked_root) — получает текстовый слой (BSL).
     2. Вызывает extract_skd_queries(unpacked_root) — best-effort, не влияет на extraction_ok.
 
-    Если СКД не извлечена, FormArtifact.skd_extracted остаётся False.
+    Поле skd_extracted отражает текущий шаг СКД. Его диагностика с отметкой
+    [skd=<status>] следует за предупреждениями распаковщика.
     """
     artifact = unpacker(erf_path, unpacked_root)
 
     skd_result: SkdResult = extract_skd_queries(unpacked_root)
 
-    if skd_result.skd_extracted:
-        artifact = replace(artifact, skd_extracted=True)
+    marker = f"[skd={skd_result.status}]"
+    warnings = [*artifact.extraction_warnings]
+    warnings.extend(f"{marker} {message}" for message in skd_result.warnings)
+    if not skd_result.skd_extracted and not skd_result.warnings:
+        warnings.append(marker)
 
-    return artifact
+    return replace(
+        artifact,
+        skd_extracted=skd_result.skd_extracted,
+        extraction_warnings=[sanitize_diagnostic(w) for w in warnings],
+    )
 
 
 def update_forms_index(
