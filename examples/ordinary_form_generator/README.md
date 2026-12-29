@@ -184,6 +184,14 @@ UUID пространства и строкового номера штатно�
 `captionRecords` и `trailerToken: "1"`. Текст этой записи отображается в
 строке состояния при наведении на команду.
 
+У статической BSL-команды с `flagsToken: "15"` поле `pictureOverride`
+поддерживает точную запись встроенной картинки «Календарь». Укажите
+`kind: "reference"`, `tagToken: "4"`, `modeToken: "1"`,
+`references.firstToken: "-5"`, пустой массив `additionalTokens`,
+размеры `"-1"` и `stateToken: "0"`. Для `pathToken` и
+`unverifiedSlot8` укажите токен пустой строки `'""'`, а для
+`unverifiedSlot7` — `"0"`.
+
 У статических разделителей `flagsToken: "2"` сохраняет одну подпись.
 Для `"14"` задайте две подписи и `auxiliaryOtherClass` с полями
 `slot0`, `slot1`, `slot2`. Поддерживаются сочетания `0, 112, 12`

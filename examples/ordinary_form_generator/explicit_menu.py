@@ -232,7 +232,7 @@ def _is_auto_submenu_standard_payload(payload: list) -> bool:
             and payload[5:] == ["0", "1"])
 
 
-def _picture(value, path: str) -> list:
+def _picture(value, path: str, *, allow_calendar_state_zero: bool = False) -> list:
     common = {"kind", "tagToken", "modeToken", "references", "pathToken",
               "widthToken", "heightToken", "stateToken", "unverifiedSlot8"}
     if not isinstance(value, dict):
@@ -245,9 +245,12 @@ def _picture(value, path: str) -> list:
     if first_token.startswith("-"):
         # Confirmed native built-in picture layout: mode 1 and one signed ID.
         _signed(first_token, path + ".references.firstToken")
+        supported_state = row["stateToken"] == "1" or (
+            allow_calendar_state_zero and first_token == "-5" and row["stateToken"] == "0"
+        )
         if (kind != "reference" or row["modeToken"] != "1" or refs["additionalTokens"] != []
                 or row["pathToken"] != '""' or row["widthToken"] != "-1"
-                or row["heightToken"] != "-1" or row["stateToken"] != "1"
+                or row["heightToken"] != "-1" or not supported_state
                 or row["unverifiedSlot7"] != "0" or row["unverifiedSlot8"] != '""'):
             raise ValueError(f"{path}: unsupported built-in picture layout")
         reference_tokens = [first_token]
@@ -380,7 +383,10 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
         raise ValueError(f"{path}.flagsToken: unverified captioned auto submenu")
     result.extend(_caption(c, path + ".captionRecords") for c in captions)
     if flags & 1:
-        picture = _picture(row["pictureOverride"], path + ".pictureOverride")
+        picture = _picture(
+            row["pictureOverride"], path + ".pictureOverride",
+            allow_calendar_state_zero=not auto and class_name == "bsl" and flags == 15,
+        )
         if bsl_print_picture and picture != [
             "4", "1", ["-13"], '""', "-1", "-1", "1", "0", '""',
         ]:
