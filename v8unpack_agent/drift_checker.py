@@ -193,10 +193,8 @@ def _index_snapshot(
     - ``mtime_map``:    dict[form_key -> baseline_mtime]  (legacy fallback)
     - ``hash_map``:     dict[form_key -> bsl_sha256 | None]
     - ``elem_map``:     dict[form_key -> elem_sha256 | None]
-    - ``elem_only_keys``: set[form_key] — ключи форм, у которых
-      ``bsl_path`` отсутствует (None/пусто) или не существует на диске
-      И при этом ``elem_json_path`` заполнен. Это elem-only формы (#58):
-      они участвуют в ``structure_modified``, но не в BSL-based modified/stale.
+    - ``elem_only_keys``: ключи записей с разметкой без сохранённого
+      признака модуля (хеша или ненулевого времени изменения).
 
     ``hash_map[key]`` / ``elem_map[key]`` равны ``None``, если запись
     не содержит соответствующего поля (старый индекс).
@@ -223,32 +221,20 @@ def _index_snapshot(
         hash_map[key] = e.get("bsl_sha256")    # None when absent
         elem_map[key] = e.get("elem_sha256")   # None when absent
 
-        # --- elem-only detection (#58) ---
-        # Форма считается elem-only, если у неё нет реального bsl_path
-        # (None/пусто/несуществующий файл) И есть elem_json_path.
-        bsl_resolved = _resolve_index_path(e.get("bsl_path") or "", root)
-        has_real_bsl = bsl_resolved is not None and bsl_resolved.exists()
-        has_elem_json = bool(e.get("elem_json_path"))
-        is_elem_only = has_elem_json and not has_real_bsl
-        if is_elem_only:
+        # У формы без кода bsl_path тоже заполнен (путь-заглушка).
+        # Состояние диска сегодня не меняет исходный тип записи.
+        stored_mtime = float(e.get("bsl_mtime", 0.0))
+        if e.get("elem_json_path") and not hash_map[key] and not stored_mtime:
             elem_only_keys.add(key)
-
-        # --- mtime (legacy) ---
-        # Для elem-only форм bsl_mtime бессмыслен, но заполняем -1.0
-        # чтобы ключ присутствовал в mtime_map (для set-операций).
-        if is_elem_only:
             mtime_map[key] = -1.0
+        elif stored_mtime or hash_map[key]:
+            mtime_map[key] = stored_mtime
         else:
-            stored_mtime = float(e.get("bsl_mtime", 0.0))
-            if stored_mtime != 0.0:
-                mtime_map[key] = stored_mtime
-            else:
-                bsl = _resolve_index_path(e.get("bsl_path", ""), root)
-                try:
-                    mtime = bsl.stat().st_mtime if bsl is not None else -1.0
-                except OSError:
-                    mtime = -1.0
-                mtime_map[key] = mtime
+            bsl = _resolve_index_path(e.get("bsl_path", ""), root)
+            try:
+                mtime_map[key] = bsl.stat().st_mtime if bsl is not None else -1.0
+            except OSError:
+                mtime_map[key] = -1.0
 
     return mtime_map, hash_map, elem_map, elem_only_keys
 
