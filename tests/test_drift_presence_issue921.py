@@ -25,12 +25,12 @@ def test_baseline_module_presence_survives_move_and_disk_change(tmp_path, with_c
     elif with_code:
         row["bsl_mtime"] = 0  # Достаточно хеша даже для пустого модуля.
     path.write_text(json.dumps(payload), encoding="utf-8")
-    expected = set() if with_code else {"Catalog/A/CatalogForm/F"}
-    assert _index_snapshot(path, root)[3] == expected
+    key = "Catalog/A/CatalogForm/F"
+    assert _index_snapshot(path, root)[key].elem_only == (not with_code)
     root.rename(moved)
     module = moved / row["bsl_path"]
     if with_code:
         module.unlink()
     else:
         module.write_bytes(b"")
-    assert _index_snapshot(path, moved)[3] == expected
+    assert _index_snapshot(path, moved)[key].elem_only == (not with_code)

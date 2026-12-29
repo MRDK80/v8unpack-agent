@@ -50,6 +50,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
@@ -153,13 +154,35 @@ class DriftReport:
 # ---------------------------------------------------------------------------
 
 def _load_index_dict(index_path: Path) -> list[dict]:
-    """Загрузить список записей форм из forms_index.json.
+    """Проверить структуру до сравнения. Старые индексы могут не иметь хешей."""
+    from v8unpack_agent.scan_forms import (
+        INDEX_SCHEMA_VERSION,
+        LEGACY_INDEX_SCHEMA_VERSION,
+    )
 
-    Возвращает список dict-записей. Бросает FileNotFoundError если файл
-    не найден.
-    """
     data = json.loads(index_path.read_text(encoding="utf-8"))
-    return data.get("forms", [])
+    if not isinstance(data, dict):
+        raise ValueError("expected a FormScanIndex object")  # noqa: TRY004 — неверное содержимое файла
+    version = data.get("schema_version", LEGACY_INDEX_SCHEMA_VERSION)
+    if type(version) is not int or version not in (LEGACY_INDEX_SCHEMA_VERSION, INDEX_SCHEMA_VERSION):
+        raise ValueError(f"unsupported FormScanIndex schema version: {version!r}")
+    rows = data.get("forms")
+    if not isinstance(rows, list):
+        raise ValueError("FormScanIndex.forms must be a list")  # noqa: TRY004 — неверное содержимое файла
+    identity = ("object_type", "object_name", "container_name", "form_name")
+    for pos, row in enumerate(rows):
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in identity):
+            raise ValueError(f"invalid form identity at forms[{pos}]")
+        for key in ("bsl_path", "elem_json_path", "bsl_sha256", "elem_sha256"):
+            if row.get(key) is not None and not isinstance(row[key], str):
+                raise ValueError(f"invalid {key} at forms[{pos}]")
+        mtime = row.get("bsl_mtime", 0.0)
+        if type(mtime) not in (int, float) or not math.isfinite(mtime):
+            raise ValueError(f"invalid bsl_mtime at forms[{pos}]")
+        if version == LEGACY_INDEX_SCHEMA_VERSION and not row.get("elem_json_path"):
+            # Отсутствие сведений в старой схеме не доказывает отсутствие файла.
+            row.pop("elem_json_path", None)
+    return rows
 
 
 def _resolve_index_path(raw: str | None, root: Path | None) -> Path | None:
@@ -183,69 +206,37 @@ class _Layout:
     path: Path | None
 
 
-def _index_snapshot(
-    index_path: Path,
-    root: Path | None = None,
-) -> tuple[
-    dict[str, float],
-    dict[str, str | None],
-    dict[str, _Layout],
-    set[str],
-]:
-    """Построить структуры из index_path.
+@dataclass(frozen=True)
+class _Baseline:
+    bsl_path: Path | None
+    mtime: float
+    digest: str | None
+    elem_only: bool
+    layout: _Layout | None
 
-    Возвращает кортеж из четырёх объектов:
 
-    - ``mtime_map``:    dict[form_key -> baseline_mtime]  (legacy fallback)
-    - ``hash_map``:     dict[form_key -> bsl_sha256 | None]
-    - ``elem_map``:     путь и хеш разметки, если её состояние известно
-    - ``elem_only_keys``: ключи записей с разметкой без сохранённого
-      признака модуля (хеша или ненулевого времени изменения).
-
-    ``hash_map[key]`` равны ``None``, если запись
-    не содержит соответствующего поля (старый индекс).
-
-    Fallback-поведение mtime (обратная совместимость со старым форматом):
-    - Если ``bsl_mtime`` отсутствует или равно 0.0 — берём mtime с диска
-      по ``bsl_path`` (старое поведение до fix #22).
-    - Если ``bsl_path`` отсутствует на диске — mtime = -1.0.
-    """
-    mtime_map: dict[str, float] = {}
-    hash_map: dict[str, str | None] = {}
-    elem_map: dict[str, _Layout] = {}
-    elem_only_keys: set[str] = set()
-
-    entries = _load_index_dict(index_path)
-    for e in entries:
-        key = _form_key(
-            e.get("object_type", ""),
-            e.get("object_name", ""),
-            e.get("container_name", ""),
-            e.get("form_name", ""),
-        )
-        # --- hash ---
-        hash_map[key] = e.get("bsl_sha256")    # None when absent
-        if e.get("elem_sha256") or "elem_json_path" in e:
-            elem_map[key] = _Layout(
-                e.get("elem_sha256"), _resolve_index_path(e.get("elem_json_path"), root)
+def _index_snapshot(index_path: Path, root: Path) -> dict[str, _Baseline]:
+    """Прочитать все признаки исходной формы из одной версии индекса."""
+    baseline = {}
+    for row in _load_index_dict(index_path):
+        key = form_key(row["object_type"], row["object_name"], row["container_name"], row["form_name"])
+        layout = None
+        if row.get("elem_sha256") or "elem_json_path" in row:
+            layout = _Layout(
+                row.get("elem_sha256"), _resolve_index_path(row.get("elem_json_path"), root)
             )
-
+        bsl = _resolve_index_path(row.get("bsl_path"), root)
+        digest = row.get("bsl_sha256")
+        mtime = float(row.get("bsl_mtime", 0.0))
         # У формы без кода bsl_path тоже заполнен (путь-заглушка).
-        # Состояние диска сегодня не меняет исходный тип записи.
-        stored_mtime = float(e.get("bsl_mtime", 0.0))
-        if e.get("elem_json_path") and not hash_map[key] and not stored_mtime:
-            elem_only_keys.add(key)
-            mtime_map[key] = -1.0
-        elif stored_mtime or hash_map[key]:
-            mtime_map[key] = stored_mtime
-        else:
-            bsl = _resolve_index_path(e.get("bsl_path", ""), root)
+        elem_only = bool(row.get("elem_json_path") and not digest and not mtime)
+        if not elem_only and not digest and not mtime:
             try:
-                mtime_map[key] = bsl.stat().st_mtime if bsl is not None else -1.0
+                mtime = bsl.stat().st_mtime if bsl is not None else -1.0
             except OSError:
-                mtime_map[key] = -1.0
-
-    return mtime_map, hash_map, elem_map, elem_only_keys
+                mtime = -1.0
+        baseline[key] = _Baseline(bsl, mtime, digest, elem_only, layout)
+    return baseline
 
 
 def _disk_snapshot(
@@ -274,33 +265,6 @@ def _disk_snapshot(
         for e in idx.forms
         if e.bsl_path.exists()
     }
-
-
-def _stale_keys(
-    index_path: Path,
-    elem_only_keys: set[str],
-    root: Path | None = None,
-) -> list[str]:
-    """Вернуть ключи форм, чей .obj.bsl не существует на диске.
-
-    Elem-only формы (ключи из ``elem_only_keys``) пропускаются: у них
-    нет BSL по дизайну — это не признак устаревшей экстракции (#58).
-    """
-    stale = []
-    for e in _load_index_dict(index_path):
-        key = _form_key(
-            e.get("object_type", ""),
-            e.get("object_name", ""),
-            e.get("container_name", ""),
-            e.get("form_name", ""),
-        )
-        if key in elem_only_keys:
-            # Elem-only форма — нет BSL по дизайну, stale не применяется
-            continue
-        bsl = _resolve_index_path(e.get("bsl_path", ""), root)
-        if bsl is not None and not bsl.exists():
-            stale.append(key)
-    return stale
 
 
 # ---------------------------------------------------------------------------
@@ -344,6 +308,12 @@ def check_drift(
         Если ``cf_export_root`` не является существующей директорией
         (несуществующий путь или файл вместо директории).
 
+    OSError:
+        Не удалось прочитать существующий индекс.
+    ValueError:
+        Повреждён JSON, неверны версия или данные индекса либо отчёт
+        указывает на сам индекс.
+
     Детекция ``modified`` (issue #38):
     - При наличии ``bsl_sha256`` в baseline сравнивается hash текущего
       BSL-файла с сохранённым. Изменение только ``mtime`` не даёт
@@ -371,8 +341,16 @@ def check_drift(
             f"cf_export_root must be an existing directory: {root}"
         )
 
-    # --- index_path не найден: всё новое ---
-    if not ipath.exists():
+    if save_to is not None:
+        target = Path(save_to)
+        if target.resolve() == ipath.resolve() or (
+            target.exists() and ipath.exists() and target.samefile(ipath)
+        ):
+            raise ValueError("save_to must differ from index_path")
+
+    try:
+        baseline = _index_snapshot(ipath, root)
+    except FileNotFoundError:
         disk = _disk_snapshot(root, mode=mode)
         # --- Фикс #91: предупреждение о нулевом скане ---
         if not disk:
@@ -395,30 +373,21 @@ def check_drift(
             report.save_to(Path(save_to))
         return report
 
-    # --- Штатный путь ---
-    try:
-        index_mtime, index_hash, index_elem, elem_only_keys = _index_snapshot(
-            ipath, root
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.error("failed to load index %s: %s", ipath, exc)
-        index_mtime, index_hash, index_elem, elem_only_keys = {}, {}, {}, set()
-
     disk_snap = _disk_snapshot(root, mode=mode)
 
     # --- Фикс #91: предупреждение о нулевом скане при наличии baseline ---
-    if not disk_snap and index_mtime:
+    if not disk_snap and baseline:
         logger.warning(
             "check_drift: scan of '%s' (mode=%s) returned zero forms, "
             "but baseline has %d entries; "
             "cf_export_root may be empty or have unexpected layout.",
             root,
             mode,
-            len(index_mtime),
+            len(baseline),
         )
 
     # index_keys_bsl: только BSL-формы (не elem-only) — для added/removed/modified
-    index_keys_bsl = set(index_mtime) - elem_only_keys
+    index_keys_bsl = {k for k, row in baseline.items() if not row.elem_only}
     disk_keys = set(disk_snap)
 
     added = sorted(disk_keys - index_keys_bsl)
@@ -427,18 +396,19 @@ def check_drift(
     modified: list[str] = []
     for k in sorted(index_keys_bsl & disk_keys):
         disk_mtime, disk_hash = disk_snap[k]
-        baseline_hash = index_hash.get(k)  # None → old index
+        baseline_hash = baseline[k].digest  # None → old index
         if baseline_hash is not None:
             # Hash-based detection (issue #38)
             if disk_hash != baseline_hash:
                 modified.append(k)
         else:
             # Legacy mtime fallback for old indexes without bsl_sha256
-            if abs(disk_mtime - index_mtime[k]) > 1.0:
+            if abs(disk_mtime - baseline[k].mtime) > 1.0:
                 modified.append(k)
 
     structure_modified: list[str] = []
     structure_unavailable: dict[str, str] = {}
+    index_elem = {k: row.layout for k, row in baseline.items() if row.layout is not None}
     if index_elem:
         from v8unpack_agent.scan_forms import scan_forms as _scan_forms
 
@@ -469,11 +439,10 @@ def check_drift(
             elif previous.path is None:
                 structure_modified.append(key)
 
-    try:
-        stale = sorted(_stale_keys(ipath, elem_only_keys, root))
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("stale check failed: %s", exc)
-        stale = []
+    stale = sorted(
+        k for k, row in baseline.items()
+        if not row.elem_only and row.bsl_path is not None and not row.bsl_path.exists()
+    )
 
     has_drift = bool(added or removed or modified or stale or structure_modified or structure_unavailable)
 
