@@ -242,7 +242,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     json_mode = bool(args.json)
     export_root = Path(args.export_root)
-    if not export_root.is_dir():
+    try:
+        valid_root = export_root.is_dir()
+    except OSError:
+        valid_root = False
+    if not valid_root:
         print(
             f"{_PROGRAM}: корень выгрузки не найден или не является каталогом: "
             f"{export_root.name}",
@@ -338,12 +342,18 @@ def _write_report(outcome: RunOutcome, report_path: Path) -> RunReportWriteError
     """Записать отчёт; вернуть ошибку записи, если она произошла."""
     try:
         write_post_run_report(outcome.report, report_path)
-    except RunReportWriteError as exc:
+    except OSError as exc:
+        # Проверка каталога может вызвать OSError ещё до создания временного
+        # файла. В исходном сообщении системной ошибки может быть полный путь.
+        error = (
+            exc if isinstance(exc, RunReportWriteError)
+            else RunReportWriteError(type(exc).__name__)
+        )
         print(
-            f"{_PROGRAM}: не удалось записать отчёт: {sanitize_diagnostic(exc)}",
+            f"{_PROGRAM}: не удалось записать отчёт: {sanitize_diagnostic(error)}",
             file=sys.stderr,
         )
-        return exc
+        return error
     return None
 
 

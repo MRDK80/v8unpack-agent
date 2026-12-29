@@ -41,7 +41,7 @@ AI-агентов: форма envelope, коды ошибок, версиони�
 | `status` | string | `ok`, `bad_input`, `degraded`, `fatal`, `write_error`, `fatal_and_write_error` |
 | `exit_code` | int | совпадает с кодом процесса |
 | `error` | object \| null | `{"code": string}`; `null` при 0 и 3 |
-| `data` | object \| null | результат прогона; `null`, если прогон не начинался |
+| `data` | object \| null | результат прогона или `null` при ошибке ввода или `internal_error` самого CLI |
 
 `data`:
 
@@ -68,13 +68,37 @@ AI-агентов: форма envelope, коды ошибок, версиони�
 | `error.code` | exit code | Условие |
 |---|---:|---|
 | `arguments_invalid` | 2 | ошибка разбора аргументов argparse или групп модулей |
-| `export_root_invalid` | 2 | `export_root` не существует или не каталог |
+| `export_root_invalid` | 2 | `export_root` не существует, недоступен для проверки или не каталог |
 | `pipeline_fatal` | 4 | управляемая фатальная ошибка; детали — `data.fatal_error` |
 | `report_write_failed` | 5 | отчёт не записан |
 | `pipeline_fatal_and_report_write_failed` | 6 | оба отказа одновременно |
 | `internal_error` | 4 | непредвиденное исключение; `data` равен `null` |
 
 Exit codes не меняются и новых не вводится ([runner](runner.md)).
+
+## Как проверить результат запуска
+
+В обоих режимах код процесса учитывает и результат обработки, и запись
+отчёта. Поле `data.completed` описывает только обработку.
+
+| Код | `data.completed` | `data.report.written` | Что произошло |
+|---:|---|---|---|
+| 0 | `true` | `true` | Нет объектов `partial` или `failed` |
+| 2 | — | — | CLI отклонил вход до запуска, отчёт не создавался |
+| 3 | `true` | `true` | Есть объекты `partial` или `failed` |
+| 4 (`pipeline_fatal`) | `false` | `true` | Отчёт содержит фатальную ошибку и результаты, полученные до неё |
+| 4 (`internal_error`) | — | — | CLI не вернул результат прогона, запись отчёта не подтверждена |
+| 5 | `true` | `false` | Ошибка записи после полной или частичной обработки |
+| 6 | `false` | `false` | Запись не удалась после фатальной ошибки |
+
+При `written=true` поле `completed` совпадает с `run.completed` в файле,
+а пять счётчиков `data.summary` совпадают с одноимёнными полями `summary`.
+В файле `found = complete + partial + failed`, число записей в `objects`
+равно `discovered = found + excluded`.
+
+При кодах 5 и 6 JSON сохраняет счётчики текущего прогона. По пути
+`--report-path` может остаться файл предыдущего запуска. В текстовом
+режиме строка «отчёт записан» появляется только при успешной записи.
 
 ## Версионирование и совместимость
 
