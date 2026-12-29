@@ -108,6 +108,7 @@ from v8unpack_agent.scan_forms import (
     SCAN_WARNING_REFERENCE_TYPES_UNRESOLVED,
     FormEntry,
     FormScanIndex,
+    _first_incomplete_warning,
     _format_scan_warning,
     scan_forms,
 )
@@ -502,15 +503,15 @@ def _process_form(
             fragment_chars,
         )
 
-    warnings = [item for item in (entry.warnings or []) if item]
-    if warnings:
+    warning = _first_incomplete_warning(entry)
+    if warning is not None:
         return (
             _object_result(
                 object_id,
                 RunObjectKind.FORM,
                 RunObjectStatus.PARTIAL,
                 stage=STAGE_SCAN,
-                reason_code=_scan_reason_code(warnings[0]),
+                reason_code=_scan_reason_code(warning),
             ),
             fragment_chars,
         )
