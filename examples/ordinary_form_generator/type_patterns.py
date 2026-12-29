@@ -32,9 +32,16 @@ _PLATFORM_IDS["v8:TypeDescription"] = "f5c65050-3bbb-11d5-b988-0050bae0a95d"
 _PLATFORM_IDS["typeDescription"] = _PLATFORM_IDS["v8:TypeDescription"]
 SETTINGS_COMPOSER_UUID = _PLATFORM_IDS["dcsset:SettingsComposer"]
 SETTINGS_COMPOSER_STRUCTURE_UUID = "3c72ff56-7e04-4385-bc03-92d4bd6c351c"
+ACCOUNT_TYPE_UUID = "872f7198-7083-4e3e-b57e-a2a9802c769e"
+CHARACTERISTIC_PLAN_REF_UUID = "99892482-ed55-4fb5-a7f7-20888820a758"
 _KNOWN_PLATFORM_IDS = {
     *_PLATFORM_IDS.values(), *REPORT_BUILDER_PROVIDERS, *PLATFORM_TYPES_WITHOUT_XDTO_NAME,
     SETTINGS_COMPOSER_STRUCTURE_UUID,
+    ACCOUNT_TYPE_UUID,  # Accounting account kind (ВидСчета).
+    CHARACTERISTIC_PLAN_REF_UUID,  # All characteristic type plan references.
+    "5878e725-50de-4998-b589-3c56ea63e735",  # Chart type (ТипДиаграммы).
+    "9cd510c7-abfc-11d4-9434-004095e12fc7",  # Color (Цвет).
+    "0387f3a2-7df5-4804-948b-4580a51e4a15",  # Standard beginning date (СтандартнаяДатаНачала).
 }
 _COLLECTION_NAMES = {"valueTable": "v8:ValueTable", "valueList": "v8:ValueListType", "valueTree": "v8:ValueTree"}
 VALUE_TABLE_UUID = _PLATFORM_IDS["v8:ValueTable"]
@@ -44,12 +51,11 @@ _SCREEN_COLUMN_TYPES = {
     "accumulationMovementType": "5a49abd5-936d-4f46-8499-9cb204efe378",
     "horizontalAlign": "43f9c095-40e8-441a-8fad-20a45798c71b",
     "accountingMovementType": "741ae838-6e42-4ac0-b6a4-17e5604b0669",
-    "accountType": "872f7198-7083-4e3e-b57e-a2a9802c769e",
+    "accountType": ACCOUNT_TYPE_UUID,
 }
 _SCREEN_COLUMN_TYPE_IDS = frozenset({
     *_SCREEN_COLUMN_TYPES.values(),
     "11e5f865-1501-40c6-b4d4-022095a296a5",  # All business process route-point reference types.
-    "99892482-ed55-4fb5-a7f7-20888820a758",  # All characteristic type plan references.
     "4652c4ec-1d1d-4af4-b835-e33fcb43af8c",  # Отбор
     "287c6d39-f32c-4cc3-b973-8a57caadc645",  # Область оформления
     "2f82c87b-0ca7-456d-b853-51bed6f08f90",  # Настройка оформления
