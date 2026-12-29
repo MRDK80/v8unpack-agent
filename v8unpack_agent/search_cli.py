@@ -97,6 +97,7 @@ from v8unpack_agent.search_index import (
     Embedder,
     SearchIndex,
     SearchIndexError,
+    _check_snapshot_paths,
     load_index,
     object_level,
 )
@@ -348,6 +349,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(argv)
         module_groups = _resolve_module_groups(parser, args)
         _check_embedder_arguments(parser, args)
+        if args.snapshot is not None and args.object_snapshot is not None:
+            try:
+                _check_snapshot_paths(args.snapshot, args.object_snapshot)
+            except (OSError, RuntimeError, ValueError):
+                parser.error("--snapshot и --object-snapshot должны указывать на разные файлы")
         filters = _resolve_query(parser, args) if args.command == "query" else None
     except SystemExit as exc:
         return _exit_code_from_system_exit(exc)
