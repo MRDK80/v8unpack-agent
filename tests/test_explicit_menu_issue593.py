@@ -685,6 +685,101 @@ def test_additional_static_slot12_variants(tmp_path, flags, trailer, slot3, over
     assert section[7][6][12] == "1"
 
 
+@pytest.mark.parametrize(("slot", "flags", "trailer", "position", "display", "slot13", "valid"), [
+    ("slot2", "7", "1", "1", "3", "0", True),
+    ("slot2", "7", "1", "3", "3", "0", False),
+    ("slot2", "7", "2", "2", "0", "1", True),
+    ("slot2", "7", "2", "2", "0", "0", False),
+    ("slot11", "6", "1", "1", "1", "1", True),
+    ("slot11", "6", "1", "1", "1", "0", False),
+    ("slot12", "6", "1", "2", "0", "0", True),
+    ("slot12", "6", "1", "3", "0", "0", False),
+])
+def test_bp_static_bsl_item_slots(tmp_path, slot, flags, trailer, position, display, slot13, valid):
+    model = _observed_mask_model("bsl", int(flags))
+    model["actions"][0].update(captionRecords=[_caption("First"), _caption("Second")], trailerToken=trailer)
+    item = model["collections"][0]["entries"][0]
+    item["display"] = display
+    item["unverifiedSlots"].update(slot3=position, slot13=slot13)
+    token = "0" if slot == "slot11" else "1"
+    item["unverifiedSlots"][slot] = token
+    path = _write_description(tmp_path, _control(model))
+    if not valid:
+        with pytest.raises(ValueError, match=rf"unverifiedSlots\.{slot}"):
+            load_description(path)
+        return
+    artifact = generate(path, tmp_path / "build")
+    repeat = artifact.parent / "repeat/Form/MainForm"
+    elements = json.loads((repeat / "Form.elem.json").read_bytes())
+    section = elements["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section == parse_explicit_menu(model, "Bar.explicitMenu").section
+    assert section[5][3] == _BSL and section[5][5] == flags and section[5][-1] == trailer
+    assert section[7][5] == _ACTION and section[7][6][int(slot.removeprefix("slot"))] == token
+    assert (repeat / "Form.obj.bsl").read_text(encoding="utf-8-sig") == (
+        tmp_path / "module.bsl").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("position", ["73", "74"])
+def test_bp_static_submenu_slot8_with_native_root_link(tmp_path, position):
+    model = _submenu_model()
+    model["actions"][0]["payload"].update(childNamespace=_ROOT, childNumberToken="55")
+    model["collections"][1]["key"].update(namespace=_ROOT, number="55")
+    item = model["collections"][0]["entries"][0]
+    item["overrideFlag"] = "0"
+    item["unverifiedSlots"].update(slot3=position, slot8="99", slot13="0")
+    path = _write_description(tmp_path, _control(model))
+    if position == "74":
+        with pytest.raises(ValueError, match=r"unverifiedSlots\.slot8"):
+            load_description(path)
+        return
+    artifact = generate(path, tmp_path / "build")
+    elements = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
+    section = elements["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section == parse_explicit_menu(model, "Bar.explicitMenu").section
+    assert section[5][4][1:3] == section[8][1:3] == [_ROOT, "55"]
+    assert section[7][6][8] == "99"
+
+
+@pytest.mark.parametrize("code", ["84", "86"])
+def test_bp_static_standard_slot2_checks_action_and_override(tmp_path, code):
+    model = _form_close_model()
+    action = model["actions"][0]
+    action.update(flagsToken="0", captionRecords=[])
+    action["payload"].update(platformNumberToken="4294967295", standardActionToken=code)
+    action["payload"]["parentReference"]["kindToken"] = "99"
+    item = model["collections"][0]["entries"][0]
+    item["unverifiedSlots"].update(slot2="1", slot13="0")
+    path = _write_description(tmp_path, _control(model))
+    if code == "86":
+        with pytest.raises(ValueError, match=r"unverifiedSlots\.slot2"):
+            load_description(path)
+        return
+    artifact = generate(path, tmp_path / "build")
+    elements = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
+    section = elements["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[5][4][3] == code and section[7][6][2] == "1"
+
+
+@pytest.mark.parametrize("marker", ["0", "5"])
+def test_bp_static_separator_slot12_checks_style(tmp_path, marker):
+    model = _observed_mask_model("separator", 0)
+    action = model["actions"][0]
+    action.update(trailerToken="2")
+    action["payload"].update(styleUuid="9d0a2e40-b978-11d4-84b6-008048da06df", markerToken=marker)
+    item = model["collections"][0]["entries"][0]
+    item.update(overrideFlag="0", role="2")
+    item["unverifiedSlots"].update(slot12="1", slot13="0")
+    path = _write_description(tmp_path, _control(model))
+    if marker == "5":
+        with pytest.raises(ValueError, match=r"unverifiedSlots\.slot12"):
+            load_description(path)
+        return
+    artifact = generate(path, tmp_path / "build")
+    elements = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())
+    section = elements["data"]["Main/Bar"]["raw"][2][1][7]
+    assert section[5][3] == _SEPARATOR and section[7][6][12] == "1"
+
+
 @pytest.mark.parametrize(("code", "kind", "valid"), [
     ("140", "field", True), ("141", "field", True), ("142", "field", True),
     ("142", "commandPanel", True), ("140", "commandPanel", False), ("142", "label", False),

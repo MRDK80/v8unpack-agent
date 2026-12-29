@@ -16,11 +16,12 @@ from .native_locales import serialized_text
 _STANDARD_ACTION = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
 _BSL_ACTION = "e1692cc2-605b-4535-84dd-28440238746c"
 _SEPARATOR_ACTION = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
+_SUBMENU_ACTION = "c93a51ed-b2d1-47f1-948d-38373f8710af"
 _CLASSES = {
     _BSL_ACTION: ("bsl", {0, 1, 2, 3, 6, 7, 8, 9, 11, 14, 15}),
     _SEPARATOR_ACTION: ("separator", {0, 1, 3, 5, 6, 7, 15}),
     _STANDARD_ACTION: ("standard", {0, 6}),
-    "c93a51ed-b2d1-47f1-948d-38373f8710af": ("submenu", {0}),
+    _SUBMENU_ACTION: ("submenu", {0}),
 }
 _ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
 _AUTO_MODES = {
@@ -400,8 +401,9 @@ def _item(value, path: str, *, auto: bool = False) -> list:
                  or slot8 not in ({"1e2", "100"} if short else {"1e2", "99"})
                  or row["display"] not in ("0", "1", "2", "3")):
         raise ValueError(f"{path}: unverified auto-menu item token")
-    if not auto:
-        _literal(slot8, "1e2", path + ".unverifiedSlots.slot8")
+    slot11_path = path + ".unverifiedSlots.slot11"
+    slot11 = (_literal(slots["slot11"], "1", slot11_path) if auto
+              else _number(slots["slot11"], slot11_path, maximum=1))
     slot12_path = path + ".unverifiedSlots.slot12"
     slot12 = (_literal(slots["slot12"], "0", slot12_path) if auto
               else _number(slots["slot12"], slot12_path, maximum=1))
@@ -414,7 +416,7 @@ def _item(value, path: str, *, auto: bool = False) -> list:
             slot8,
             _number(row["role"], path + ".role", maximum=2),
             _number(row["display"], path + ".display"),
-            _literal(slots["slot11"], "1", path + ".unverifiedSlots.slot11"),
+            slot11,
             slot12]
     if not short:
         result.extend((_number(slots["slot13"], path + ".unverifiedSlots.slot13", maximum=1),
@@ -491,28 +493,90 @@ def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
 
 
 def _supports_nonzero_slot2(action: list, item: list) -> bool:
-    variant = action[3].casefold(), action[5], item[5], item[9], item[10]
+    action_class, flags = action[3].casefold(), action[5]
+    variant = action_class, flags, item[5], item[9], item[10]
     if variant in _SLOT2_VARIANTS:
         return True
-    if item[8] != "1e2" or item[11:16] != ["1", "0", "0", "0", "0"]:
+    if item[8] != "1e2" or item[11:13] != ["1", "0"]:
         return False
+    if item[13] == "1":
+        return (variant == (_BSL_ACTION, "7", "1", "0", "0")
+                and action[-1] == "2" and item[3] == "2")
     if variant == (_SEPARATOR_ACTION, "14", "1", "1", "3"):
         return action[-2:] == [["0", "112", "12"], "1"] and item[3] in {"70", "71", "72", "73", "75"}
+    if action_class == _STANDARD_ACTION:
+        return _supports_standard_slot2(action, item)
+    if action_class != _BSL_ACTION or item[9] != "0":
+        return False
+    trailer, position, override, display = action[-1], item[3], item[5], item[10]
+    if flags == "9":
+        return (trailer == "2" and override == "1" and action[-2] == ["0", "0", "0"]
+                and (position, display) in {("1", "3"), ("2", "2")})
+    if flags == "15":
+        return (trailer == "1" and (override, display) == ("1", "3") and position in {"2", "3"}
+                and action[-2] in (["0", "68", "8"], ["0", "76", "8"]))
     return (
         variant == (_BSL_ACTION, "14", "1", "0", "0")
         and action[-2:] == [["0", "0", "0"], "1"]
         and item[3] in {"4", "5", "6", "7", "10", "11", "13", "14"}
-    ) or (
-        action[3].casefold() == _BSL_ACTION and action[-1] == "2" and item[9] == "0"
-        and (action[5], item[3], item[5], item[10]) in {
-            ("7", "3", "1", "0"), ("7", "3", "0", "3"), ("7", "1", "1", "3"), ("7", "1", "1", "0"),
-            ("0", "1", "0", "0"), ("3", "3", "0", "0"),
+    ) or (flags, trailer, position, override, display) in {
+        ("7", "2", "3", "1", "0"), ("7", "2", "3", "0", "3"), ("7", "2", "1", "1", "3"),
+        ("7", "2", "1", "1", "0"), ("0", "2", "1", "0", "0"), ("3", "2", "3", "0", "0"),
+        ("1", "2", "1", "1", "0"), ("4", "1", "1", "1", "0"), ("6", "1", "1", "1", "1"),
+        ("7", "1", "1", "1", "3"),
+    }
+
+
+def _supports_standard_slot2(action: list, item: list) -> bool:
+    if action[-1] != "1" or (item[3], item[9]) != ("1", "0"):
+        return False
+    payload = action[4]
+    if payload[2] != _ZERO_UUID or payload[5:] != ["0", "1"]:
+        return False
+    flags, code, override, display = action[5], payload[3], item[5], item[10]
+    if payload[1] == "4294967295" and payload[4] == [
+        "1", "99", _FORM_COMMAND_CONTEXT[2], _FORM_COMMAND_CONTEXT[3], "0",
+    ]:
+        return flags == "0" and display == "0" and (code, override) in {
+            ("84", "1"), ("85", "1"), ("86", "0"), ("88", "0"), ("89", "0"),
         }
+    if payload[1] == "0" and payload[4] == ["1", "99", _ROOT, "4", "1"]:
+        return (flags, override, display) == ("6", "1", "1") and code in {"140", "141"}
+    return (flags, code, override, display) == ("0", "141", "1", "1") and bool(
+        static_control_target_kinds(payload)
     )
 
 
+def _supports_alternate_slot8(action: list, item: list, collection_key: tuple[str, str]) -> bool:
+    return (
+        action[3].casefold() == _SUBMENU_ACTION and action[5:] == ["0", "1"]
+        and collection_key == (_ROOT, "4")
+        and action[4] == ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
+        and item[2:4] == ["0", "73"] and item[5] == "0"
+        and item[8:] == ["99", "1", "0", "1", "0", "0", "0", "0"]
+    )
+
+
+def _supports_zero_slot11(action: list, item: list) -> bool:
+    if (action[3].casefold() != _BSL_ACTION or item[2] != "0" or item[5] != "1"
+            or item[8:10] != ["1e2", "0"] or item[12] != "0"):
+        return False
+    flags = action[5]
+    if flags == "15" and action[-2] != ["0", "79", "16"]:
+        return False
+    return (flags, action[-1], item[3], item[10], item[13]) in {
+        ("2", "1", "1", "0", "1"), ("6", "1", "1", "1", "1"), ("6", "1", "1", "0", "0"),
+        ("7", "1", "2", "3", "0"), ("7", "2", "3", "0", "0"), ("15", "1", "2", "3", "0"),
+    }
+
+
 def _supports_nonzero_slot12(action: list, item: list) -> bool:
-    if action[3].casefold() != _BSL_ACTION or (item[2], item[9], item[13]) != ("0", "0", "0"):
+    action_class = action[3].casefold()
+    if action_class == _SEPARATOR_ACTION:
+        return (action[5:] == ["0", "2"] and action[4] == ["1", _STATIC_PANEL_MODE[0], "0"]
+                and item[2:4] == ["0", "1"] and item[5] == "0"
+                and item[8:] == ["1e2", "2", "0", "1", "1", "0", "0", "0"])
+    if action_class != _BSL_ACTION or (item[2], item[9], item[13]) != ("0", "0", "0"):
         return False
 
     flags, override, display = action[5], item[5], item[10]
@@ -522,8 +586,11 @@ def _supports_nonzero_slot12(action: list, item: list) -> bool:
     return item[8] == "1e2" and (flags, action[-1], item[3], override, display) in {
         ("0", "1", "1", "1", "0"),
         ("1", "1", "2", "0", "2"),
+        ("1", "2", "1", "0", "0"),
         ("6", "1", "1", "1", "0"),
+        ("6", "1", "2", "1", "0"),
         ("7", "1", "9", "1", "2"),
+        ("7", "2", "1", "1", "0"),
         ("7", "2", "2", "0", "0"),
         ("7", "2", "5", "1", "3"),
         ("7", "2", "6", "1", "3"),
@@ -594,13 +661,17 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             item_ids.add(item_key)
             local_items[item_key] = item
             used_actions.append(action_uuid)
-            if not auto and item[12] == "1" and not _supports_nonzero_slot12(action, item):
-                raise ValueError(f"{path}.collections[{collection_index}].entries[{offset}]"
-                                 ".unverifiedSlots.slot12: unsupported nonzero entry variant")
-            if not auto and item[2] == "1" and not _supports_nonzero_slot2(action, item):
-                raise ValueError(f"{path}.collections[{collection_index}].entries[{offset}]"
-                                 ".unverifiedSlots.slot2: unsupported nonzero entry variant")
-            if action[3].casefold() == "c93a51ed-b2d1-47f1-948d-38373f8710af":
+            if not auto:
+                slot_path = f"{path}.collections[{collection_index}].entries[{offset}].unverifiedSlots"
+                if item[8] != "1e2" and not _supports_alternate_slot8(action, item, key):
+                    raise ValueError(f"{slot_path}.slot8: expected '1e2'")
+                if item[11] == "0" and not _supports_zero_slot11(action, item):
+                    raise ValueError(f"{slot_path}.slot11: expected '1'")
+                if item[12] == "1" and not _supports_nonzero_slot12(action, item):
+                    raise ValueError(f"{slot_path}.slot12: unsupported nonzero entry variant")
+                if item[2] == "1" and not _supports_nonzero_slot2(action, item):
+                    raise ValueError(f"{slot_path}.slot2: unsupported nonzero entry variant")
+            if action[3].casefold() == _SUBMENU_ACTION:
                 child = action[4][1].casefold(), action[4][2]
                 parent = action[4][3][2].casefold(), action[4][3][3]
                 if child not in keys or item[9] != "1":
