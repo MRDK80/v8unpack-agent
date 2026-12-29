@@ -47,6 +47,7 @@ from v8unpack_agent.search_index import (
     Embedder,
     EmbedderIdentity,
     SearchIndex,
+    SearchIndexError,
     build_index,
     object_level,
     save_index,
@@ -151,6 +152,21 @@ def collect_search_corpus(
         forms=forms,
         extension=extension,
     )
+
+
+def _build_index_pair(
+    fragmentation: FragmentationResult, embedder: Embedder,
+) -> tuple[SearchIndex, SearchIndex]:
+    """Проверить оба уровня по их проекциям до первой записи (#935)."""
+    identity = embedder.identity
+    objects = object_level(fragmentation)
+    full_index = build_index(fragmentation, embedder)
+    object_index = build_index(objects, embedder)
+    for index, projection in ((full_index, fragmentation), (object_index, objects)):
+        status = index.assess(identity, projection)
+        if status.compatibility != "compatible" or status.freshness != "fresh":
+            raise SearchIndexError("snapshot_pair_mismatch", "snapshot pair mismatch")
+    return full_index, object_index
 
 
 def build_object_snapshot(
