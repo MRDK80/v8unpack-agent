@@ -101,6 +101,14 @@ def form_key(
 _form_key = form_key
 
 
+def _snapshot_key(object_type: str, object_name: str, container: str, name: str) -> str:
+    # Старые и текущие elem-only записи CommonForm не содержат object_type.
+    # При появлении BSL сканер заполняет его именем контейнера.
+    if not object_type and not object_name and container == "CommonForm":
+        object_type = container
+    return form_key(object_type, object_name, container, name)
+
+
 def _sha256_file(path: Path) -> str | None:
     """Вернуть hex-дайджест SHA-256 содержимого файла или None при ошибке."""
     try:
@@ -219,7 +227,7 @@ def _index_snapshot(index_path: Path, root: Path) -> dict[str, _Baseline]:
     """Прочитать все признаки исходной формы из одной версии индекса."""
     baseline = {}
     for row in _load_index_dict(index_path):
-        key = form_key(row["object_type"], row["object_name"], row["container_name"], row["form_name"])
+        key = _snapshot_key(row["object_type"], row["object_name"], row["container_name"], row["form_name"])
         layout = None
         if row.get("elem_sha256") or "elem_json_path" in row:
             layout = _Layout(
@@ -414,7 +422,7 @@ def check_drift(
 
         current_index = _scan_forms(root, mode=mode, include_elem_only=True)
         current_layouts = {
-            form_key(e.object_type, e.object_name, e.container_name, e.form_name): e
+            _snapshot_key(e.object_type, e.object_name, e.container_name, e.form_name): e
             for e in current_index.forms if e.elem_json_path
         }
         for key, previous in sorted(index_elem.items()):
