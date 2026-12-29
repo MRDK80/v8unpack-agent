@@ -94,7 +94,7 @@ class TestHappyPath:
 
     def test_no_bom_fallback(self, report_dir: Path) -> None:
         """Контейнер без BOM — fallback через <?xml работает."""
-        xml = '<?xml version="1.0"?><root><q>ВЫБРАТЬ Ссылка ИЗ Справочник.Контрагенты</q></root>'
+        xml = _xml_with_query("ВЫБРАТЬ Ссылка ИЗ Справочник.Контрагенты")
         _write_template(report_dir, _make_v8_container_no_bom(xml))
 
         result = extract_skd_queries(report_dir)
@@ -142,3 +142,53 @@ class TestFallback:
 
         assert result.skd_extracted is False
         assert len(result.warnings) > 0
+
+
+def test_dataset_owns_its_name_and_query(report_dir):
+    xml = """<SchemaFile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+      <dataSet><name>Первый</name><field><name>Поле</name></field>
+        <query>ВЫБРАТЬ 1 КАК Поле</query></dataSet>
+      <dataSet xsi:type="DataSetUnion"><name>Группа</name>
+        <item xsi:type="DataSetQuery"><name>Второй</name>
+          <query>ВЫБРАТЬ 2 КАК Поле</query></item></dataSet>
+      <nestedSchema><schema>
+        <dataSet Name="Третий"><query>ВЫБРАТЬ 3 КАК Поле</query></dataSet>
+      </schema></nestedSchema>
+    </SchemaFile>"""
+    _write_template(report_dir, _make_v8_container(xml))
+    result = extract_skd_queries(report_dir)
+    expected = [
+        {"name": name, "query": f"ВЫБРАТЬ {i} КАК Поле"}
+        for i, name in enumerate(["Первый", "Второй", "Третий"], 1)
+    ]
+    assert result.datasets == expected
+    assert json.loads((report_dir / "skd_queries.json").read_text(encoding="utf-8")) == expected
+
+
+@pytest.mark.parametrize("names", ["", "<name/>", "<name>A</name><name>B</name>"])
+def test_query_requires_one_nonempty_name(report_dir, names):
+    xml = f"<SchemaFile><dataSet>{names}<query>ВЫБРАТЬ 1 КАК Поле</query></dataSet></SchemaFile>"
+    _write_template(report_dir, _make_v8_container(xml))
+    result = extract_skd_queries(report_dir)
+    assert result.status == "error"
+    assert result.warnings and not result.datasets
+
+
+def test_query_preserves_literals_and_decodes_entities_once(report_dir):
+    query = '  ВЫБРАТЬ "А  Б &amp;" КАК Текст,\n\t"X & Y" ГДЕ 1 < 2 И 3 > 2 '
+    encoded = query.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    _write_template(report_dir, _make_v8_container(_xml_with_query(encoded)))
+    result = extract_skd_queries(report_dir)
+    assert result.datasets == [{"name": "MainDataset", "query": query}]
+
+
+@pytest.mark.parametrize("text", ["SELECT 10", "select 1", "ВЫБРАТЬ 1", "выбрать 2"])
+def test_short_query(report_dir, text):
+    _write_template(report_dir, _make_v8_container(_xml_with_query(text)))
+    assert extract_skd_queries(report_dir).datasets == [{"name": "MainDataset", "query": text}]
+
+
+@pytest.mark.parametrize("text", ["", "  \n "])
+def test_explicit_blank_query_is_incomplete(report_dir, text):
+    _write_template(report_dir, _make_v8_container(_xml_with_query(text)))
+    assert extract_skd_queries(report_dir).status == "error"

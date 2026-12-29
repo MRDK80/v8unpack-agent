@@ -16,23 +16,14 @@ FormScanIndex (forms_index.json) и определяет рассинхрон:
 Алгоритм детекции ``structure_modified`` (issue #40, #58):
 - Независимый от ``modified`` сигнал: сравнивается ``elem_sha256`` из
   baseline-индекса с хэшем текущего нормализованного дерева элементов.
-- Если ``elem_sha256`` в baseline отсутствует (старый индекс) — сигнал
-  ``structure_modified`` не порождается (обратная совместимость).
+- Появление и исчезновение файла определяются по сохранённому пути.
 - Правка кода формы без изменения разметки: ``modified`` есть,
   ``structure_modified`` нет.
 - Добавление/удаления элемента без правки кода: ``structure_modified`` есть,
   ``modified`` нет.
-- Elem-only формы (без .obj.bsl) участвуют в ``structure_modified``:
-  они присутствуют в index_elem, но отсутствуют в disk_snapshot (нет BSL).
-  Пересканирование выполняется с include_elem_only=True.
-
-Поддержка external-layout (issue #73):
-- ``_disk_snapshot`` принимает параметр ``mode`` и делегирует обход
-  в ``scan_forms(mode=mode, include_elem_only=False)``.
-  Собственный hard-coded обход удалён — дублирования логики нет.
-- ``check_drift`` принимает параметр ``mode`` (default ``'config'``) и
-  пробрасывает его в ``_disk_snapshot`` и в ``scan_forms`` при вычислении
-  ``structure_modified``.
+- Формы без BSL участвуют в проверке разметки наравне с остальными.
+- Один вызов ``scan_forms`` с выбранным ``mode`` даёт оба представления.
+  Если в индексе нет сведений о разметке, поиск elem-only не требуется.
 
 OS-нейтральность:
 - Пути строятся через pathlib / os.path.join.
@@ -51,10 +42,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from v8unpack_agent.scan_forms import FormEntry
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +96,14 @@ def form_key(
 _form_key = form_key
 
 
+def _snapshot_key(object_type: str, object_name: str, container: str, name: str) -> str:
+    # Старые и текущие elem-only записи CommonForm не содержат object_type.
+    # При появлении BSL сканер заполняет его именем контейнера.
+    if not object_type and not object_name and container == "CommonForm":
+        object_type = container
+    return form_key(object_type, object_name, container, name)
+
+
 def _sha256_file(path: Path) -> str | None:
     """Вернуть hex-дайджест SHA-256 содержимого файла или None при ошибке."""
     try:
@@ -128,6 +131,7 @@ class DriftReport:
     stale_extractions: list[str] = field(default_factory=list)
     structure_modified: list[str] = field(default_factory=list)
     checked_at: str = ""
+    structure_unavailable: dict[str, str] = field(default_factory=dict)
 
     def save_to(self, path: Path) -> Path:
         """Сохранить отчёт как UTF-8 JSON."""
@@ -153,16 +157,38 @@ class DriftReport:
 # ---------------------------------------------------------------------------
 
 def _load_index_dict(index_path: Path) -> list[dict]:
-    """Загрузить список записей форм из forms_index.json.
+    """Проверить структуру до сравнения. Старые индексы могут не иметь хешей."""
+    from v8unpack_agent.scan_forms import (
+        INDEX_SCHEMA_VERSION,
+        LEGACY_INDEX_SCHEMA_VERSION,
+    )
 
-    Возвращает список dict-записей. Бросает FileNotFoundError если файл
-    не найден.
-    """
     data = json.loads(index_path.read_text(encoding="utf-8"))
-    return data.get("forms", [])
+    if not isinstance(data, dict):
+        raise ValueError("expected a FormScanIndex object")  # noqa: TRY004 — неверное содержимое файла
+    version = data.get("schema_version", LEGACY_INDEX_SCHEMA_VERSION)
+    if type(version) is not int or version not in (LEGACY_INDEX_SCHEMA_VERSION, INDEX_SCHEMA_VERSION):
+        raise ValueError(f"unsupported FormScanIndex schema version: {version!r}")
+    rows = data.get("forms")
+    if not isinstance(rows, list):
+        raise ValueError("FormScanIndex.forms must be a list")  # noqa: TRY004 — неверное содержимое файла
+    identity = ("object_type", "object_name", "container_name", "form_name")
+    for pos, row in enumerate(rows):
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in identity):
+            raise ValueError(f"invalid form identity at forms[{pos}]")
+        for key in ("bsl_path", "elem_json_path", "bsl_sha256", "elem_sha256"):
+            if row.get(key) is not None and not isinstance(row[key], str):
+                raise ValueError(f"invalid {key} at forms[{pos}]")
+        mtime = row.get("bsl_mtime", 0.0)
+        if type(mtime) not in (int, float) or not math.isfinite(mtime):
+            raise ValueError(f"invalid bsl_mtime at forms[{pos}]")
+        if version == LEGACY_INDEX_SCHEMA_VERSION and not row.get("elem_json_path"):
+            # Отсутствие сведений в старой схеме не доказывает отсутствие файла.
+            row.pop("elem_json_path", None)
+    return rows
 
 
-def _resolve_index_path(raw: str, root: Path | None) -> Path | None:
+def _resolve_index_path(raw: str | None, root: Path | None) -> Path | None:
     """Разрешить путь записи индекса относительно корня выгрузки (issue #239).
 
     Схема 2 хранит относительные пути, поэтому существование файла и mtime
@@ -177,135 +203,69 @@ def _resolve_index_path(raw: str, root: Path | None) -> Path | None:
     return root / candidate
 
 
-def _index_snapshot(
-    index_path: Path,
-    root: Path | None = None,
-) -> tuple[
-    dict[str, float],
-    dict[str, str | None],
-    dict[str, str | None],
-    set[str],
-]:
-    """Построить структуры из index_path.
+@dataclass(frozen=True)
+class _Layout:
+    digest: str | None
+    path: Path | None
 
-    Возвращает кортеж из четырёх объектов:
 
-    - ``mtime_map``:    dict[form_key -> baseline_mtime]  (legacy fallback)
-    - ``hash_map``:     dict[form_key -> bsl_sha256 | None]
-    - ``elem_map``:     dict[form_key -> elem_sha256 | None]
-    - ``elem_only_keys``: set[form_key] — ключи форм, у которых
-      ``bsl_path`` отсутствует (None/пусто) или не существует на диске
-      И при этом ``elem_json_path`` заполнен. Это elem-only формы (#58):
-      они участвуют в ``structure_modified``, но не в BSL-based modified/stale.
+@dataclass(frozen=True)
+class _Baseline:
+    bsl_path: Path | None
+    mtime: float
+    digest: str | None
+    elem_only: bool
+    layout: _Layout | None
 
-    ``hash_map[key]`` / ``elem_map[key]`` равны ``None``, если запись
-    не содержит соответствующего поля (старый индекс).
 
-    Fallback-поведение mtime (обратная совместимость со старым форматом):
-    - Если ``bsl_mtime`` отсутствует или равно 0.0 — берём mtime с диска
-      по ``bsl_path`` (старое поведение до fix #22).
-    - Если ``bsl_path`` отсутствует на диске — mtime = -1.0.
-    """
-    mtime_map: dict[str, float] = {}
-    hash_map: dict[str, str | None] = {}
-    elem_map: dict[str, str | None] = {}
-    elem_only_keys: set[str] = set()
-
-    entries = _load_index_dict(index_path)
-    for e in entries:
-        key = _form_key(
-            e.get("object_type", ""),
-            e.get("object_name", ""),
-            e.get("container_name", ""),
-            e.get("form_name", ""),
-        )
-        # --- hash ---
-        hash_map[key] = e.get("bsl_sha256")    # None when absent
-        elem_map[key] = e.get("elem_sha256")   # None when absent
-
-        # --- elem-only detection (#58) ---
-        # Форма считается elem-only, если у неё нет реального bsl_path
-        # (None/пусто/несуществующий файл) И есть elem_json_path.
-        bsl_resolved = _resolve_index_path(e.get("bsl_path") or "", root)
-        has_real_bsl = bsl_resolved is not None and bsl_resolved.exists()
-        has_elem_json = bool(e.get("elem_json_path"))
-        is_elem_only = has_elem_json and not has_real_bsl
-        if is_elem_only:
-            elem_only_keys.add(key)
-
-        # --- mtime (legacy) ---
-        # Для elem-only форм bsl_mtime бессмыслен, но заполняем -1.0
-        # чтобы ключ присутствовал в mtime_map (для set-операций).
-        if is_elem_only:
-            mtime_map[key] = -1.0
-        else:
-            stored_mtime = float(e.get("bsl_mtime", 0.0))
-            if stored_mtime != 0.0:
-                mtime_map[key] = stored_mtime
-            else:
-                bsl = _resolve_index_path(e.get("bsl_path", ""), root)
-                try:
-                    mtime = bsl.stat().st_mtime if bsl is not None else -1.0
-                except OSError:
-                    mtime = -1.0
-                mtime_map[key] = mtime
-
-    return mtime_map, hash_map, elem_map, elem_only_keys
+def _index_snapshot(index_path: Path, root: Path) -> dict[str, _Baseline]:
+    """Прочитать все признаки исходной формы из одной версии индекса."""
+    baseline = {}
+    for row in _load_index_dict(index_path):
+        key = _snapshot_key(row["object_type"], row["object_name"], row["container_name"], row["form_name"])
+        layout = None
+        if row.get("elem_sha256") or "elem_json_path" in row:
+            layout = _Layout(
+                row.get("elem_sha256"), _resolve_index_path(row.get("elem_json_path"), root)
+            )
+        bsl = _resolve_index_path(row.get("bsl_path"), root)
+        digest = row.get("bsl_sha256")
+        mtime = float(row.get("bsl_mtime", 0.0))
+        # У формы без кода bsl_path тоже заполнен (путь-заглушка).
+        elem_only = bool(row.get("elem_json_path") and not digest and not mtime)
+        if not elem_only and not digest and not mtime:
+            try:
+                mtime = bsl.stat().st_mtime if bsl is not None else -1.0
+            except OSError:
+                mtime = -1.0
+        baseline[key] = _Baseline(bsl, mtime, digest, elem_only, layout)
+    return baseline
 
 
 def _disk_snapshot(
-    cf_export_root: Path,
-    mode: Literal["config", "external"] = "config",
-) -> dict[str, tuple[float, str | None]]:
-    """Обойти cf_export_root и вернуть dict[form_key -> (bsl_mtime, bsl_sha256)].
+    root: Path,
+    mode: Literal["config", "external"],
+    include_elem_only: bool,
+) -> tuple[dict[str, tuple[float, str | None]], dict[str, FormEntry]]:
+    """Построить оба представления из одного скана без повторного разбора."""
+    from v8unpack_agent.scan_forms import scan_forms
 
-    Делегирует обход в ``scan_forms(mode=mode, include_elem_only=False)``.
-    Поддерживает оба layout: ``config`` (4-уровневый и 3-уровневый CommonForm)
-    и ``external`` (External/<объект>/<контейнер>/<форма>/, issue #73).
-    Форма без .obj.bsl не включается (include_elem_only=False).
-    Best-effort: ошибки одной формы не останавливают обход (внутри scan_forms).
-    """
-    from v8unpack_agent.scan_forms import scan_forms as _scan_forms
-
-    root = Path(cf_export_root)
-    if not root.is_dir():
-        return {}
-
-    idx = _scan_forms(root, mode=mode, include_elem_only=False)
-    return {
-        _form_key(
-            e.object_type, e.object_name, e.container_name, e.form_name
-        ): (e.bsl_mtime, e.bsl_sha256)
-        for e in idx.forms
-        if e.bsl_path.exists()
-    }
-
-
-def _stale_keys(
-    index_path: Path,
-    elem_only_keys: set[str],
-    root: Path | None = None,
-) -> list[str]:
-    """Вернуть ключи форм, чей .obj.bsl не существует на диске.
-
-    Elem-only формы (ключи из ``elem_only_keys``) пропускаются: у них
-    нет BSL по дизайну — это не признак устаревшей экстракции (#58).
-    """
-    stale = []
-    for e in _load_index_dict(index_path):
-        key = _form_key(
-            e.get("object_type", ""),
-            e.get("object_name", ""),
-            e.get("container_name", ""),
-            e.get("form_name", ""),
+    index = scan_forms(root, mode=mode, include_elem_only=include_elem_only)
+    modules = {}
+    layouts = {}
+    for entry in index.forms:
+        key = _snapshot_key(
+            entry.object_type, entry.object_name, entry.container_name, entry.form_name
         )
-        if key in elem_only_keys:
-            # Elem-only форма — нет BSL по дизайну, stale не применяется
+        if entry.elem_json_path:
+            layouts[key] = entry
+        # У elem-only записей путь-заглушка может указывать на файл
+        # другого режима. Сканер не считывал его как модуль этой формы.
+        if entry.elem_json_path and not entry.bsl_sha256 and not entry.bsl_mtime:
             continue
-        bsl = _resolve_index_path(e.get("bsl_path", ""), root)
-        if bsl is not None and not bsl.exists():
-            stale.append(key)
-    return stale
+        if entry.bsl_path.exists():
+            modules[key] = (entry.bsl_mtime, entry.bsl_sha256)
+    return modules, layouts
 
 
 # ---------------------------------------------------------------------------
@@ -328,26 +288,31 @@ def check_drift(
         ``NotADirectoryError``.
     index_path:
         Путь к forms_index.json, созданному scan_forms().
-        Если файл не найден — все формы на диске считаются новыми
-        (has_drift=True, added=все).
+        Если файл не найден, все формы с BSL считаются новыми
+        (при отсутствии модулей список added пуст).
     save_to:
         Если задан, сохранить DriftReport как JSON по этому пути.
     mode:
         Режим обхода диска: ``'config'`` (по умолчанию) или ``'external'``.
         Должен совпадать с режимом, использованным при создании baseline
-        через ``scan_forms``. Пробрасывается в ``_disk_snapshot`` и в
-        ``scan_forms`` при вычислении ``structure_modified`` (issue #73).
+        через ``scan_forms``.
 
     Возвращает
     ----------
     :class:`DriftReport` с полями added / removed / modified /
-    stale_extractions / structure_modified / has_drift.
+    stale_extractions / structure_modified / structure_unavailable / has_drift.
 
     Исключения
     ----------
     NotADirectoryError:
         Если ``cf_export_root`` не является существующей директорией
         (несуществующий путь или файл вместо директории).
+
+    OSError:
+        Не удалось прочитать существующий индекс.
+    ValueError:
+        Повреждён JSON, неверны версия или данные индекса либо отчёт
+        указывает на сам индекс.
 
     Детекция ``modified`` (issue #38):
     - При наличии ``bsl_sha256`` в baseline сравнивается hash текущего
@@ -360,12 +325,9 @@ def check_drift(
     - При наличии ``elem_sha256`` в baseline пересчитывается хэш
       нормализованного дерева элементов текущей формы через scan_forms
       (``elem_sha256`` из нового сканирования) и сравнивается с baseline.
-    - Если ``elem_sha256`` в baseline отсутствует (старый индекс) —
-      сигнал ``structure_modified`` не порождается (обратная совместимость).
+    - Для записей с известным состоянием учитывается появление и удаление файла.
     - Сигнал независим от ``modified``.
-    - Elem-only формы (#58): участвуют в ``structure_modified`` напрямую
-      через ``index_elem`` (не требуют присутствия в disk_snapshot).
-      Пересканирование выполняется с ``include_elem_only=True``.
+    - Для форм без модуля сравнивается только разметка.
     """
     root = Path(cf_export_root)
     ipath = Path(index_path)
@@ -377,54 +339,29 @@ def check_drift(
             f"cf_export_root must be an existing directory: {root}"
         )
 
-    # --- index_path не найден: всё новое ---
-    if not ipath.exists():
-        disk = _disk_snapshot(root, mode=mode)
-        # --- Фикс #91: предупреждение о нулевом скане ---
-        if not disk:
-            logger.warning(
-                "check_drift: scan of '%s' (mode=%s) returned zero forms; "
-                "cf_export_root may be empty or have unexpected layout.",
-                root,
-                mode,
-            )
-        report = DriftReport(
-            has_drift=bool(disk),
-            added=sorted(disk),
-            removed=[],
-            modified=[],
-            stale_extractions=[],
-            structure_modified=[],
-            checked_at=now,
-        )
-        if save_to:
-            report.save_to(Path(save_to))
-        return report
+    if save_to is not None:
+        target = Path(save_to)
+        if target.resolve() == ipath.resolve() or (
+            target.exists() and ipath.exists() and target.samefile(ipath)
+        ):
+            raise ValueError("save_to must differ from index_path")
 
-    # --- Штатный путь ---
     try:
-        index_mtime, index_hash, index_elem, elem_only_keys = _index_snapshot(
-            ipath, root
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.error("failed to load index %s: %s", ipath, exc)
-        index_mtime, index_hash, index_elem, elem_only_keys = {}, {}, {}, set()
+        baseline = _index_snapshot(ipath, root)
+    except FileNotFoundError:
+        baseline = {}
 
-    disk_snap = _disk_snapshot(root, mode=mode)
-
-    # --- Фикс #91: предупреждение о нулевом скане при наличии baseline ---
-    if not disk_snap and index_mtime:
+    index_elem = {k: row.layout for k, row in baseline.items() if row.layout is not None}
+    disk_snap, current_layouts = _disk_snapshot(root, mode, include_elem_only=bool(index_elem))
+    if not disk_snap and not current_layouts:
         logger.warning(
             "check_drift: scan of '%s' (mode=%s) returned zero forms, "
-            "but baseline has %d entries; "
-            "cf_export_root may be empty or have unexpected layout.",
-            root,
-            mode,
-            len(index_mtime),
+            "baseline has %d entries; cf_export_root may be empty or have unexpected layout.",
+            root, mode, len(baseline),
         )
 
     # index_keys_bsl: только BSL-формы (не elem-only) — для added/removed/modified
-    index_keys_bsl = set(index_mtime) - elem_only_keys
+    index_keys_bsl = {k for k, row in baseline.items() if not row.elem_only}
     disk_keys = set(disk_snap)
 
     added = sorted(disk_keys - index_keys_bsl)
@@ -433,52 +370,46 @@ def check_drift(
     modified: list[str] = []
     for k in sorted(index_keys_bsl & disk_keys):
         disk_mtime, disk_hash = disk_snap[k]
-        baseline_hash = index_hash.get(k)  # None → old index
+        baseline_hash = baseline[k].digest  # None → old index
         if baseline_hash is not None:
             # Hash-based detection (issue #38)
             if disk_hash != baseline_hash:
                 modified.append(k)
         else:
             # Legacy mtime fallback for old indexes without bsl_sha256
-            if abs(disk_mtime - index_mtime[k]) > 1.0:
+            if abs(disk_mtime - baseline[k].mtime) > 1.0:
                 modified.append(k)
 
-    # --- structure_modified (issue #40 + #58) ---
-    # Кандидаты: все ключи из index_elem с непустым baseline elem_sha256.
-    # Для BSL-форм — только те, что присутствуют на диске (index_keys_bsl & disk_keys).
-    # Для elem-only форм (#58) — проверяем напрямую по ключу в current_elem_map
-    # (пересканирование с include_elem_only=True).
     structure_modified: list[str] = []
-    keys_with_baseline_elem = {
-        k for k, v in index_elem.items() if v is not None
-    }
-    if keys_with_baseline_elem:
-        from v8unpack_agent.scan_forms import scan_forms as _scan_forms
-        # include_elem_only=True — чтобы elem-only формы (#58) попали в результат
-        # mode пробрасывается для корректного обхода external-layout (#73)
-        current_index = _scan_forms(root, mode=mode, include_elem_only=True)
-        current_elem_map = {
-            _form_key(
-                e.object_type, e.object_name, e.container_name, e.form_name
-            ): e.elem_sha256
-            for e in current_index.forms
-        }
-        for k in sorted(keys_with_baseline_elem):
-            # Для BSL-форм: проверяем только если форма есть на диске
-            if k not in elem_only_keys and k not in disk_keys:
-                continue
-            baseline_elem = index_elem[k]
-            current_elem = current_elem_map.get(k)  # None if no elem.json
-            if current_elem is not None and current_elem != baseline_elem:
-                structure_modified.append(k)
+    structure_unavailable: dict[str, str] = {}
+    for key, previous in sorted(index_elem.items()):
+        current = current_layouts.get(key)
+        if current is None:
+            if previous.path is not None:
+                try:
+                    previous.path.stat()
+                except FileNotFoundError:
+                    structure_modified.append(key)
+                except OSError:
+                    structure_unavailable[key] = "read_error"
+                else:
+                    structure_unavailable[key] = "not_scanned"
+            elif previous.digest:
+                structure_modified.append(key)
+        elif previous.digest:
+            if not current.elem_sha256:
+                structure_unavailable[key] = current.elem_failure or "not_scanned"
+            elif current.elem_sha256 != previous.digest:
+                structure_modified.append(key)
+        elif previous.path is None:
+            structure_modified.append(key)
 
-    try:
-        stale = sorted(_stale_keys(ipath, elem_only_keys, root))
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("stale check failed: %s", exc)
-        stale = []
+    stale = sorted(
+        k for k, row in baseline.items()
+        if not row.elem_only and row.bsl_path is not None and not row.bsl_path.exists()
+    )
 
-    has_drift = bool(added or removed or modified or stale or structure_modified)
+    has_drift = bool(added or removed or modified or stale or structure_modified or structure_unavailable)
 
     report = DriftReport(
         has_drift=has_drift,
@@ -487,6 +418,7 @@ def check_drift(
         modified=modified,
         stale_extractions=stale,
         structure_modified=structure_modified,
+        structure_unavailable=structure_unavailable,
         checked_at=now,
     )
     if save_to:
