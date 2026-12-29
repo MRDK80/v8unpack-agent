@@ -39,7 +39,7 @@ stdout — один канонический JSON (``to_canonical_json``) схе
                   ``stale``; контекст ``insufficient_budget``.
 4      error      ``embedder_failed``, ``invalid_vector``, ``internal``;
                   сбой корпуса; внутренняя ошибка.
-5      error      ``snapshot_write_failed`` при ``build``.
+5      error      ``snapshot_write_failed`` или ``snapshot_recovery_required`` при ``build``.
 =====  =========  ==========================================================
 
 Значения — константы :mod:`v8unpack_agent.cli`. stderr — только однострочные
@@ -65,6 +65,7 @@ from pathlib import Path
 from typing import Any, NoReturn, cast
 
 from v8unpack_agent._safe_paths import sanitize_diagnostic
+from v8unpack_agent._search_snapshot_pair import save_index_pair
 from v8unpack_agent.cli import (
     EXIT_BAD_INPUT,
     EXIT_DEGRADED,
@@ -78,7 +79,7 @@ from v8unpack_agent.search_api import (
     DEMO_EMBEDDER_NAME,
     HashedBagOfWordsDemoEmbedder,
     SearchCorpusError,
-    build_object_snapshot,
+    _build_index_pair,
     build_search_snapshot,
     collect_search_corpus,
     search_with_context,
@@ -97,6 +98,7 @@ from v8unpack_agent.search_index import (
     Embedder,
     SearchIndex,
     SearchIndexError,
+    _check_snapshot_paths,
     load_index,
     object_level,
 )
@@ -135,6 +137,8 @@ _MESSAGES = {
     "invalid_vector": "embedder returned an invalid vector",
     "modules_failed": "module discovery failed",
     "scan_failed": "form scan failed",
+    "snapshot_recovery_required": "rebuild snapshot pair",
+    "snapshot_pair_mismatch": "snapshot pair mismatch",
     "snapshot_write_failed": "snapshot could not be written",
 }
 _STATUS_BY_CODE = {
@@ -348,6 +352,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(argv)
         module_groups = _resolve_module_groups(parser, args)
         _check_embedder_arguments(parser, args)
+        if args.snapshot is not None and args.object_snapshot is not None:
+            try:
+                _check_snapshot_paths(args.snapshot, args.object_snapshot)
+            except (OSError, RuntimeError, ValueError):
+                parser.error("--snapshot и --object-snapshot должны указывать на разные файлы")
         filters = _resolve_query(parser, args) if args.command == "query" else None
     except SystemExit as exc:
         return _exit_code_from_system_exit(exc)
@@ -444,16 +453,18 @@ def _run_build(
     )
     schema = _SNAPSHOT_FORMATS[fmt]
     try:
-        index = build_search_snapshot(
-            fragmentation, embedder, Path(args.snapshot), schema=schema,
-        )
-        object_index = None
-        if args.object_snapshot is not None:
-            object_index = build_object_snapshot(
-                fragmentation, embedder, Path(args.object_snapshot), schema=schema,
+        if args.object_snapshot is None:
+            object_index = None
+            index = build_search_snapshot(fragmentation, embedder, args.snapshot, schema=schema)
+        else:
+            index, object_index = _build_index_pair(fragmentation, embedder)
+            save_index_pair(
+                (index, object_index), (args.snapshot, args.object_snapshot), schema=schema,
             )
     except SearchIndexError as exc:
-        if exc.code not in ("embedder_failed", "invalid_vector"):
+        if exc.code == "snapshot_recovery_required":
+            return _fail(payload, exc.code, EXIT_WRITE_ERROR)
+        if exc.code not in ("embedder_failed", "invalid_vector", "snapshot_pair_mismatch"):
             raise
         return _fail(payload, exc.code, EXIT_FATAL)
     except OSError:
