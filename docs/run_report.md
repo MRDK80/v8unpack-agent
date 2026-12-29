@@ -23,6 +23,46 @@ discovered = found + excluded
 
 Запуск пайплайна, выбор стадий и причин деградации, запись отчёта на диск и отображение итога в exit code относятся к production runner и CLI — см. [docs/runner.md](runner.md). Сам модуль `run_report` ничего не запускает и код возврата не выбирает.
 
+## Статусы макетов СКД (#933)
+
+Для одного макета передайте [результат экстрактора](skd_extractor.md#статусы-результата-issue-287)
+в `skd_status` по полям. Предупреждения всего пакета к отдельному макету
+не относятся.
+
+```python
+from v8unpack_agent.run_report import skd_status
+
+status, reason_code = skd_status(
+    result.skd_extracted,
+    has_warnings=bool(result.warnings),
+    status=result.status,
+)
+```
+
+Действует первая подходящая строка таблицы.
+
+| `SkdResult.status` | `skd_extracted` | `has_warnings` | Статус объекта | `reason_code` |
+|---|---|---|---|---|
+| `error` | любой | любой | `failed` | `skd_not_extracted` |
+| `query_extracted` | `False` | любой | `failed` | `skd_not_extracted` |
+| `schema_without_query` | `False` | любой | `excluded` | `schema_without_query` |
+| `schema_without_datasets` | `False` | любой | `excluded` | `schema_without_datasets` |
+| `not_schema` | `False` | любой | `excluded` | `not_schema` |
+| `query_extracted` | `True` | `True` | `partial` | `skd_warning` |
+| `query_extracted` | `True` | `False` | `complete` | — |
+| Прочие сочетания | любой | любой | `failed` | `skd_unknown` |
+
+При штатном отсутствии запроса экстрактор может добавить пояснение в
+`warnings`. Такой макет входит в `discovered` и `excluded` и сам по себе
+не приводит к деградации. При ошибке чтения, разбора, записи или удаления
+`skd_queries.json` экстрактор возвращает `error`, даже если успел прочитать
+запросы в память (#901).
+
+Прежний вызов без `status` (или с `status=None`) сохраняет поведение #196.
+При `skd_extracted=True` применяется правило для `query_extracted`, при
+`False` — для `error`. Для различения причин отсутствия запроса нужен
+явный `status`.
+
 ## Пример
 
 ```python

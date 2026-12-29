@@ -383,17 +383,43 @@ def common_module_status(
         raise ValueError(f"unsupported CommonModule read status: {read_status}") from exc
 
 
+class _SkdReason(str, Enum):
+    """Причины деградации СКД в post-run report."""
+
+    NOT_EXTRACTED = "skd_not_extracted"
+    WARNING = "skd_warning"
+    UNKNOWN = "skd_unknown"
+
+
 def skd_status(
     skd_extracted: bool,
     *,
     has_warnings: bool,
+    status: str | None = None,
 ) -> tuple[RunObjectStatus, str | None]:
-    """Отобразить доказанные поля SkdBatchResult без нового status enum."""
+    """Отобразить SkdResult.status, сохранив вызов по двум флагам (#933)."""
 
-    if not skd_extracted:
-        return RunObjectStatus.FAILED, "skd_not_extracted"
+    from v8unpack_agent.skd_extractor import (
+        STATUS_ERROR,
+        STATUS_NOT_SCHEMA,
+        STATUS_QUERY_EXTRACTED,
+        STATUS_SCHEMA_WITHOUT_DATASETS,
+        STATUS_SCHEMA_WITHOUT_QUERY,
+    )
+
+    if status is None:
+        status = STATUS_QUERY_EXTRACTED if skd_extracted else STATUS_ERROR
+    if status == STATUS_ERROR or (status == STATUS_QUERY_EXTRACTED and not skd_extracted):
+        return RunObjectStatus.FAILED, _SkdReason.NOT_EXTRACTED.value
+    if not skd_extracted and status in (
+        STATUS_SCHEMA_WITHOUT_QUERY, STATUS_SCHEMA_WITHOUT_DATASETS, STATUS_NOT_SCHEMA,
+    ):
+        # Для этих макетов warnings поясняют штатное отсутствие запроса.
+        return RunObjectStatus.EXCLUDED, status
+    if status != STATUS_QUERY_EXTRACTED:
+        return RunObjectStatus.FAILED, _SkdReason.UNKNOWN.value
     if has_warnings:
-        return RunObjectStatus.PARTIAL, "skd_warning"
+        return RunObjectStatus.PARTIAL, _SkdReason.WARNING.value
     return RunObjectStatus.COMPLETE, None
 
 
