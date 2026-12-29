@@ -26,8 +26,11 @@ JSON-файл рядом с выгрузкой, с записью по кажд�
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from v8unpack_agent._form_index_io import save_index
 
 #: Версия схемы JSON-индекса (issue #226).
 SCHEMA_VERSION = 2
@@ -63,6 +66,33 @@ def is_form_stale(idx_entry: FormsIndexEntry | dict) -> bool:
     if isinstance(idx_entry, FormsIndexEntry):
         return idx_entry.bin_mtime > idx_entry.unpacked_mtime
     return float(idx_entry["bin_mtime"]) > float(idx_entry["unpacked_mtime"])
+
+
+def _is_form_row(row: object) -> bool:
+    """У плоского индекса даже schema_version может быть именем формы."""
+    return (
+        isinstance(row, dict)
+        and isinstance(row.get("bin_path"), str)
+        and isinstance(row.get("unpacked_root"), str)
+        and "bin_mtime" in row
+        and "unpacked_mtime" in row
+        and isinstance(row.get("form_id", ""), str)
+        and isinstance(row.get("form_name", ""), str)
+        and isinstance(row.get("extraction_ok", True), bool)
+        and isinstance(row.get("warnings", []), list)
+        and all(isinstance(item, str) for item in row.get("warnings", []))
+    )
+
+
+def _read_mtime(value: str | float) -> float:
+    # Сохраняем поддержку числовых строк старого загрузчика.
+    try:
+        timestamp = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("invalid FormsIndex entry timestamp") from None
+    if isinstance(value, bool) or not math.isfinite(timestamp):
+        raise ValueError("invalid FormsIndex entry timestamp")
+    return timestamp
 
 
 class FormsIndex:
@@ -101,14 +131,10 @@ class FormsIndex:
                 for key, entry in sorted(self._entries.items())
             },
         }
+
     def save(self, index_path: Path) -> Path:
         """Записать индекс как UTF-8 JSON (отсортированный, читаемый в diff)."""
-        index_path.parent.mkdir(parents=True, exist_ok=True)
-        index_path.write_text(
-            json.dumps(self.to_dict(), indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return index_path
+        return save_index(index_path, self.to_dict())
 
     @classmethod
     def load(cls, index_path: Path) -> FormsIndex:
@@ -116,29 +142,42 @@ class FormsIndex:
 
         Поддерживаются обе схемы. В схеме 2 поля читаются как есть, поэтому
         ``save`` → ``load`` не меняет содержимое записи. Плоский legacy-файл
-        без ``schema_version`` мигрируется: ключ становится и ``form_id``,
-        и ``form_name``, чтобы ни одна запись не потерялась (issue #226).
+        без явной версии мигрируется по ключам форм (issue #226). Имена
+        ``forms`` и ``schema_version`` допустимы в плоском индексе, если
+        значением является запись формы. Неизвестная версия или неверная
+        структура записи вызывает ``ValueError``.
         """
         if not index_path.exists():
             return cls()
         raw = json.loads(index_path.read_text(encoding="utf-8"))
-        legacy = not isinstance(raw.get("forms"), dict)
-        rows = raw if legacy else raw["forms"]
+        if not isinstance(raw, dict):
+            raise ValueError("FormsIndex must be a JSON object")  # noqa: TRY004 — неверный формат файла
+        legacy = "schema_version" not in raw or _is_form_row(raw["schema_version"])
+        if legacy:
+            rows = raw
+        else:
+            version = raw["schema_version"]
+            if type(version) is not int or version != SCHEMA_VERSION:
+                raise ValueError("unsupported FormsIndex schema_version")
+            if not isinstance(raw.get("forms"), dict):
+                raise ValueError("FormsIndex requires a forms object")
+            rows = raw["forms"]
         entries = {}
         for key, row in rows.items():
+            if not _is_form_row(row):
+                raise ValueError("invalid FormsIndex entry")
+            form_id = row.get("form_id", "")
+            form_name = row.get("form_name", "")
             if legacy:
-                form_id = str(row.get("form_id") or key)
-                form_name = str(row.get("form_name") or Path(key).name)
-            else:
-                form_id = str(row.get("form_id", ""))
-                form_name = str(row.get("form_name", ""))
+                form_id = form_id or key
+                form_name = form_name or Path(key).name
             entries[key] = FormsIndexEntry(
                 bin_path=row["bin_path"],
                 unpacked_root=row["unpacked_root"],
-                bin_mtime=float(row["bin_mtime"]),
-                unpacked_mtime=float(row["unpacked_mtime"]),
-                extraction_ok=bool(row.get("extraction_ok", True)),
-                warnings=list(row.get("warnings", [])),
+                bin_mtime=_read_mtime(row["bin_mtime"]),
+                unpacked_mtime=_read_mtime(row["unpacked_mtime"]),
+                extraction_ok=row.get("extraction_ok", True),
+                warnings=row.get("warnings", []),
                 form_id=form_id,
                 form_name=form_name,
             )

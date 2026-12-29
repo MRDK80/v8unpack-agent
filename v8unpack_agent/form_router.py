@@ -4,8 +4,7 @@ Agent routing: выбор форм из FormScanIndex по контексту з
 """
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -31,11 +30,11 @@ class FormRouter:
     ) -> None:
         """``scan_root`` — корень выгрузки для портируемой записи (#239)."""
         self._index_path = index_path
-        self._scan_root = (
-            Path(scan_root).resolve() if scan_root is not None else None
-        )
-        self._index: FormScanIndex = self._load_index(index_path)
-        self._entries: list[FormEntry] = self._index.forms
+        self._index: FormScanIndex = self._load_index(index_path, scan_root)
+
+    @property
+    def _entries(self) -> list[FormEntry]:
+        return self._index.forms
 
     # ------------------------------------------------------------------
     # Public API
@@ -86,11 +85,15 @@ class FormRouter:
 
         Составной ключ: (object_type, object_name, container_name, form_name).
         Новые добавляются, существующие заменяются, остальные не трогаются.
-        Метаданные верхнего уровня (scanned_at, scan_warnings) сохраняются.
+        Метаданные сканирования и карта ссылочных типов сохраняются.
         """
 
+        if not changed_forms:
+            if not self._index_path.exists():
+                self._index.save(self._index_path)
+            return
+
         from v8unpack_agent.drift_checker import form_key
-        from v8unpack_agent.scan_forms import FormScanIndex
 
         lookup = {
             form_key(e.object_type, e.object_name, e.container_name, e.form_name): e
@@ -103,57 +106,20 @@ class FormRouter:
                 form.container_name,
                 form.form_name,
             )] = form
-        self._entries = list(lookup.values())
-        self._index = FormScanIndex(
-            forms=self._entries,
-            total=len(self._entries),
-            scanned_at=self._index.scanned_at,
-            scan_warnings=self._index.scan_warnings,
-            scan_root=self._scan_root,
-        )
-        self._index.save(self._index_path)
+        updated = replace(self._index, forms=list(lookup.values()), total=len(lookup))
+        updated.save(self._index_path)
+        self._index = updated
 
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _load_index(index_path: Path) -> FormScanIndex:
-        """Загрузить FormScanIndex из JSON, сохраняя все поля схемы.
+    def _load_index(index_path: Path, scan_root: Path | None = None) -> FormScanIndex:
+        """Читать обе версии индекса по правилам сканера."""
+        from v8unpack_agent.scan_forms import FormScanIndex
 
-        Обратная совместимость:
-        - ``bsl_sha256`` отсутствует в старом индексе → ``None``;
-        - ``elem_sha256`` отсутствует в старом индексе → ``None``.
-        """
-
-        from v8unpack_agent.scan_forms import FormEntry, FormScanIndex
-
-        if not index_path.exists():
-            return FormScanIndex()
-        raw = json.loads(index_path.read_text(encoding="utf-8"))
-        entries = []
-        for row in raw.get("forms", []):
-            elem = row.get("form_elem_path")
-            entries.append(FormEntry(
-                object_type=row["object_type"],
-                object_name=row["object_name"],
-                container_name=row["container_name"],
-                form_name=row["form_name"],
-                form_path=Path(row["form_path"]),
-                bsl_path=Path(row["bsl_path"]),
-                json_path=Path(row["json_path"]),
-                warnings=list(row.get("warnings", [])),
-                bsl_mtime=float(row.get("bsl_mtime", 0.0)),
-                form_elem_path=Path(elem) if elem else None,
-                bsl_sha256=row.get("bsl_sha256"),   # None для старых индексов
-                elem_sha256=row.get("elem_sha256"),  # None для старых индексов
-            ))
-        return FormScanIndex(
-            forms=entries,
-            total=raw.get("total", len(entries)),
-            scanned_at=raw.get("scanned_at", ""),
-            scan_warnings=list(raw.get("scan_warnings", [])),
-        )
+        return FormScanIndex.load(index_path, root=scan_root)
 
     @staticmethod
     def _load(index_path: Path) -> list[FormEntry]:
