@@ -24,6 +24,14 @@ _CLASSES = {
     _SUBMENU_ACTION: ("submenu", {0}),
 }
 _ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
+_ACTIONS_MENU_KEY = (_ROOT, "55")
+_PLATFORM_SUBMENU_NAMESPACE = "875faa24-ba4b-4731-9f11-7a7cea99ef16"
+_PLATFORM_SUBMENU_KEYS = {
+    (_PLATFORM_SUBMENU_NAMESPACE, "15"),
+    (_PLATFORM_SUBMENU_NAMESPACE, "16"),
+    ("cbcbb11d-a355-470e-990c-87f7bbfb2146", "3"),
+}
+_PLATFORM_SUBMENU_WITHOUT_COLLECTION = _PLATFORM_SUBMENU_KEYS - {(_PLATFORM_SUBMENU_NAMESPACE, "15")}
 _AUTO_MODES = {
     ("9d0a2e40-b978-11d4-84b6-008048da06df", "0"),
     ("328c234b-87b7-4e20-9d41-45ffb6719ed9", "1"),
@@ -597,6 +605,25 @@ def _supports_nonzero_slot12(action: list, item: list) -> bool:
     }
 
 
+def _static_platform_submenu_link(
+    payload: list, container: tuple[str, str], parent: tuple[str, str], child: tuple[str, str],
+    collection_keys: set[tuple[str, str]], action_namespace: str,
+) -> bool:
+    """Check the platform-owned submenu references observed in static BP panels."""
+    if child not in _PLATFORM_SUBMENU_KEYS or payload[3][4] != "1" or payload[4:] != ["0", "0"]:
+        return False
+    root = (_ROOT, "4")
+    if container == root:
+        if parent == root:
+            return child == (_PLATFORM_SUBMENU_NAMESPACE, "16")
+        return parent == _ACTIONS_MENU_KEY and (
+            child in collection_keys
+            or (parent in collection_keys and child in _PLATFORM_SUBMENU_WITHOUT_COLLECTION)
+        )
+    return (parent == root and child in collection_keys and child != container
+            and (container == _ACTIONS_MENU_KEY or container[0] == action_namespace))
+
+
 def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> ExplicitMenu:
     """Render a bounded, structured declaration and verify its local links."""
     if not isinstance(value, dict):
@@ -635,11 +662,12 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
         raise ValueError(f"{path}.actions: duplicate UUID")
     actions_by_id = dict(zip(action_ids, rendered_actions))
     keys = [(collection[1].casefold(), collection[2]) for collection in rendered_collections]
-    if len(set(keys)) != len(keys) or (root_key[0].casefold(), root_key[1]) not in keys:
+    collection_keys = set(keys)
+    if len(collection_keys) != len(keys) or (root_key[0].casefold(), root_key[1]) not in collection_keys:
         raise ValueError(f"{path}.collections: duplicate key or missing root")
     if root_key != (_ROOT, "4"):
         raise ValueError(f"{path}.rootKey: only the observed ordinary-panel root is supported")
-    used_actions: list[str] = []
+    used_actions: dict[str, list[tuple[tuple[str, str], str]]] = {}
     item_ids: set[tuple[str, str]] = set()
     root_submenus: dict[tuple[str, str], list[list]] = {}
     shared_submenus: list[tuple[tuple[str, str], tuple[str, str], list]] = []
@@ -660,7 +688,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 raise ValueError(f"{path}: duplicate item identity")
             item_ids.add(item_key)
             local_items[item_key] = item
-            used_actions.append(action_uuid)
+            used_actions.setdefault(action_uuid, []).append((key, item[9]))
             if not auto:
                 slot_path = f"{path}.collections[{collection_index}].entries[{offset}].unverifiedSlots"
                 if item[8] != "1e2" and not _supports_alternate_slot8(action, item, key):
@@ -672,16 +700,22 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 if item[2] == "1" and not _supports_nonzero_slot2(action, item):
                     raise ValueError(f"{slot_path}.slot2: unsupported nonzero entry variant")
             if action[3].casefold() == _SUBMENU_ACTION:
-                child = action[4][1].casefold(), action[4][2]
-                parent = action[4][3][2].casefold(), action[4][3][3]
-                if child not in keys or item[9] != "1":
+                payload = action[4]
+                child = payload[1].casefold(), payload[2]
+                parent = payload[3][2].casefold(), payload[3][3]
+                if item[9] != "1":
                     raise ValueError(f"{path}: submenu link differs from panel keys")
-                if parent != key:
-                    if auto or parent != root_key or child == key:
-                        raise ValueError(f"{path}: submenu link differs from panel keys")
-                    shared_submenus.append((key, child, action[4]))
-                elif key == root_key:
-                    root_submenus.setdefault(child, []).append(action[4])
+                if parent == key and child in collection_keys:
+                    if key == root_key:
+                        root_submenus.setdefault(child, []).append(payload)
+                elif not auto and _static_platform_submenu_link(
+                    payload, key, parent, child, collection_keys, action_namespace.casefold(),
+                ):
+                    pass
+                elif parent == root_key and child != key and child in collection_keys:
+                    shared_submenus.append((key, child, payload))
+                else:
+                    raise ValueError(f"{path}: submenu link differs from panel keys")
         tail = collections[collection_index]["tail"]
         if auto and tail["kind"] == "auto-placement":
             anchors = [(link["namespace"].casefold(), link["itemNumber"])
@@ -697,8 +731,13 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
     for container, child, payload in shared_submenus:
         if container not in root_submenus or payload not in root_submenus.get(child, []):
             raise ValueError(f"{path}: submenu link differs from panel keys")
-    if len(used_actions) != len(action_ids) or set(used_actions) != set(action_ids):
-        raise ValueError(f"{path}: actions and menu items must have one-to-one UUID links")
+    for action_uuid, action in actions_by_id.items():
+        placements = used_actions.get(action_uuid, [])
+        # A static separator can share one action between the root and Actions collections.
+        shared_separator = (not auto and action[3] == _SEPARATOR_ACTION and len(placements) == 2
+                            and set(placements) == {(root_key, "2"), (_ACTIONS_MENU_KEY, "2")})
+        if len(placements) != 1 and not shared_separator:
+            raise ValueError(f"{path}: actions and menu items must have one-to-one UUID links")
     section = [_literal(header["tagToken"], "5", path + ".sectionHeader.tagToken"),
                action_namespace,
                _number(header["nextActionNumberToken"], path + ".sectionHeader.nextActionNumberToken"),
