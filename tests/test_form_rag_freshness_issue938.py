@@ -3,15 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from v8unpack_agent import (
-    FormDispatcher,
-    FormRagIndex,
-    FormRouter,
-    FormScanIndex,
-    build_form_context,
-)
-from v8unpack_agent.form_rag import RagLoadError, RagQueryError
-from v8unpack_agent.scan_forms import scan_forms
+from v8unpack_agent.form_context import build_form_context
+from v8unpack_agent.form_dispatcher import FormDispatcher
+from v8unpack_agent.form_rag import FormRagIndex, RagLoadError, RagQueryError
+from v8unpack_agent.form_router import FormRouter
+from v8unpack_agent.scan_forms import FormScanIndex, scan_forms
 
 
 def _embed(text: str) -> list[float]:
