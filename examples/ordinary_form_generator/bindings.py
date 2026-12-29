@@ -10,6 +10,7 @@ from .settings_composer import (
     REPORT_COMPOSER_MEMBER,
     REPORT_FILTER_PATH,
     REPORT_SETTINGS_TYPES,
+    SETTINGS_COMPOSER_DIRECT_PATHS,
     SETTINGS_COMPOSER_ROW_PATHS,
 )
 from .type_patterns import (
@@ -325,7 +326,7 @@ class BindingResolver:
         segments = value.get("path")
         if not isinstance(segments, list) or not segments and (current_row or "type" in value):
             raise ValueError(f"{path}.path: expected a nonempty member path")
-        row_types: tuple[str, ...] = ()
+        known_types: tuple[str, ...] = ()
         if (
             source_binding is not None
             and source_binding.root is not None
@@ -334,7 +335,13 @@ class BindingResolver:
             and domain == (ValueType("platform", (SETTINGS_COMPOSER_STRUCTURE_UUID,)),)
             and all(type(step) is int for step in segments)
         ):
-            row_types = SETTINGS_COMPOSER_ROW_PATHS.get(tuple(segments), ())
+            known_types = SETTINGS_COMPOSER_ROW_PATHS.get(tuple(segments), ())
+        elif (
+            root is not None
+            and domain == (ValueType("platform", (SETTINGS_COMPOSER_UUID,)),)
+            and all(type(step) is int for step in segments)
+        ):
+            known_types = SETTINGS_COMPOSER_DIRECT_PATHS.get(tuple(segments), ())
         supplied = value.get("parentTypeIds", [None] * len(segments))
         if not isinstance(supplied, list) or len(supplied) != len(segments):
             raise ValueError(f"{path}.parentTypeIds: expected one entry per path segment")
@@ -356,9 +363,9 @@ class BindingResolver:
                 domain = (ValueType("platform", (CONSTANTS_SET_UUID,)),)
             elif context == (REPORT_BUILDER_UUID,):
                 domain = (ValueType("platform", (REPORT_BUILDER_UUID,)),)
-            if row_types:
+            if known_types:
                 selector = (str(step),)
-                domain = (ValueType("platform", (row_types[index],)),)
+                domain = (ValueType("platform", (known_types[index],)),)
             elif (report_root and tuple(resolved) == REPORT_FILTER_PATH[:2]
                   and type(step) is int and step in REPORT_SETTINGS_TYPES
                   and domain == (ValueType("platform", (SETTINGS_COMPOSER_STRUCTURE_UUID,)),)):

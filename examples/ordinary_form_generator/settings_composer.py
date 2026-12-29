@@ -1,4 +1,6 @@
-"""Observed ordinary table paths from the current row of settings structure."""
+"""Observed ordinary table paths through the settings composer."""
+
+from .type_patterns import SETTINGS_COMPOSER_STRUCTURE_UUID
 
 _PARAMETERS_PROVIDER = "b803753d-24b9-46e1-8a96-74cc73cb1b5d"
 _AVAILABLE_FIELDS = "9d9f5b23-a154-4b09-8a43-d8f7cbcff42e"
@@ -24,6 +26,12 @@ REPORT_SETTINGS_TYPES = {
     1: SETTINGS_COMPOSER_FILTER_UUID,
     3: _ROW_TABLES[6][0],
     4: _ROW_TABLES[7][0],
+}
+
+SETTINGS_COMPOSER_DIRECT_PATHS = {
+    (0, 4): (SETTINGS_COMPOSER_STRUCTURE_UUID, _ROW_TABLES[7][0]),
+    (0, 6): (SETTINGS_COMPOSER_STRUCTURE_UUID, _ROW_TABLES[9][0]),
+    (0, 2, 0): (SETTINGS_COMPOSER_STRUCTURE_UUID, _ROW_TABLES[5][0], _AVAILABLE_FIELDS),
 }
 
 SETTINGS_COMPOSER_ROW_PATHS: dict[tuple[int, ...], tuple[str, ...]] = {
