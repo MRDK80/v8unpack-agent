@@ -63,9 +63,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         if args.command == "add-ordinary-form-button":
+            try:
+                handler_body = args.handler_body.read_text(encoding="utf-8-sig")
+            except (OSError, ValueError):
+                print("Could not read --handler-body as UTF-8.", file=sys.stderr)
+                return 2
             data = add_ordinary_form_button(
                 data, prototype=args.prototype, name=args.name, caption=args.caption,
-                handler=args.handler, handler_body=args.handler_body.read_text(encoding="utf-8-sig"),
+                handler=args.handler, handler_body=handler_body,
                 vertical_offset=args.vertical_offset,
             )
         elif args.command == "remove-ordinary-form-menu-item":
