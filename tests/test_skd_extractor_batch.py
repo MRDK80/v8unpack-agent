@@ -3,6 +3,7 @@
 Тесты для extract_all_skd_queries (SkdBatchResult) и _guess_report_root.
 Все фикстуры синтетические — реальные .erf и конфигурации не используются.
 """
+import json
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,6 @@ def _make_template_bin(dataset_name: str = "Dataset1") -> bytes:
         '<?xml version="1.0" encoding="UTF-8"?>'
         "<DataCompositionSchema>"
         f'<DataSets><DataSet name="{dataset_name}">'
-        # ВЫБРАТЬ — кириллица, именно это ищет regex в skd_extractor
         "<Query>ВЫБРАТЬ 1 КАК Поле</Query>"
         "</DataSet></DataSets>"
         "</DataCompositionSchema>"
@@ -169,3 +169,18 @@ def test_extract_skd_queries_accepts_str_and_path(tmp_path, path_type):
 
     result = extract_skd_queries(report_root)
     assert result.skd_extracted is True
+
+
+def test_query_multiplicity_and_order_survive_repeated_export(tmp_path):
+    query = "ВЫБРАТЬ 1 КАК Поле"
+    root = tmp_path / "Report" / "Example"
+    for template, names in [("B", ["Третий"]), ("A", ["Первый", "Второй"])]:
+        path = root / "Template" / template / "Template.bin"
+        path.parent.mkdir(parents=True)
+        body = "".join(f"<dataSet><name>{n}</name><query>{query}</query></dataSet>" for n in names)
+        path.write_bytes(("<SchemaFile>" + body + "</SchemaFile>").encode("utf-8-sig"))
+    expected = [{"name": n, "query": query} for n in ["Первый", "Второй", "Третий"]]
+    for _ in range(2):
+        batch = extract_all_skd_queries(tmp_path)
+        assert [r.datasets for r in batch.results] == [expected[:2], expected[2:]]
+        assert json.loads((root / "skd_queries.json").read_text(encoding="utf-8")) == expected

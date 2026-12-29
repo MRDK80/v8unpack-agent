@@ -41,6 +41,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal
 
+from v8unpack_agent._form_index_io import save_index
 from v8unpack_agent._safe_paths import sanitize_diagnostic
 from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
 
@@ -180,6 +181,10 @@ def _compute_sha256(path: Path) -> str | None:
 
 
 def _compute_elem_sha256(form_dir: Path) -> str | None:
+    return _elem_snapshot(form_dir)[0]
+
+
+def _elem_snapshot(form_dir: Path) -> tuple[str | None, str | None]:
     """Вычислить SHA-256 нормализованного дерева элементов формы (issue #40).
 
     Граница достоверности: вложенность групп не реконструируется; хэш строится
@@ -191,15 +196,17 @@ def _compute_elem_sha256(form_dir: Path) -> str | None:
         )
         result = parse_elem_json(form_dir, write_index=False)
         if not result.elem_index_ok or not result.elements:
-            return None
+            return None, result.failure_reason
         structural = [
             {k: v for k, v in elem.items() if k in _ELEM_STRUCTURAL_KEYS}
             for elem in result.elements
         ]
         payload = json.dumps(structural, sort_keys=True, ensure_ascii=False)
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest(), None
+    except OSError:
+        return None, "read_error"
     except Exception:  # noqa: BLE001
-        return None
+        return None, "unsupported_format"
 
 
 def _rel_for_message(path: Path, root: Path) -> str:
@@ -289,6 +296,9 @@ class FormEntry:
     elem_json_path: Path | None = None
     """Путь к ``*.elem.json``, relative-to-root (issue #57)."""
 
+    elem_failure: str | None = field(default=None, compare=False, repr=False)
+    """Причина отсутствия хеша в текущем скане. Не сохраняется в индексе."""
+
 
 @dataclass
 class FormScanIndex:
@@ -362,12 +372,7 @@ class FormScanIndex:
 
     def save(self, out_path: Path) -> Path:
         """Сохранить индекс как UTF-8 JSON."""
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(
-            json.dumps(self.to_dict(), indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return out_path
+        return save_index(out_path, self.to_dict())
 
     @classmethod
     def load(
@@ -578,7 +583,7 @@ def _scan_form_dir(
         bsl_mtime = 0.0
 
     bsl_sha256 = _compute_sha256(bsl_path)
-    elem_sha256 = _compute_elem_sha256(form_dir)
+    elem_sha256, elem_failure = _elem_snapshot(form_dir)
     elem_json_path = _find_elem_json_path(form_dir, root)
 
     return FormEntry(
@@ -593,6 +598,7 @@ def _scan_form_dir(
         bsl_mtime=bsl_mtime,
         bsl_sha256=bsl_sha256,
         elem_sha256=elem_sha256,
+        elem_failure=elem_failure,
         elem_json_path=elem_json_path,
     )
 
@@ -678,7 +684,7 @@ def _scan_external_form_dir(
         bsl_mtime = 0.0
 
     bsl_sha256 = _compute_sha256(bsl_path)
-    elem_sha256 = _compute_elem_sha256(form_dir)
+    elem_sha256, elem_failure = _elem_snapshot(form_dir)
     elem_json_path = _find_elem_json_path(form_dir, root)
 
     forms.append(FormEntry(
@@ -694,6 +700,7 @@ def _scan_external_form_dir(
         form_elem_path=elem_path.resolve() if elem_path.exists() else None,
         bsl_sha256=bsl_sha256,
         elem_sha256=elem_sha256,
+        elem_failure=elem_failure,
         elem_json_path=elem_json_path,
     ))
 
@@ -867,7 +874,7 @@ def _collect_elem_only_forms(
             mode,
         )
 
-        elem_sha256 = _compute_elem_sha256(form_dir_abs)
+        elem_sha256, elem_failure = _elem_snapshot(form_dir_abs)
 
         # bsl_path и json_path — заглушки (форма без bsl)
         bsl_stub = (
@@ -891,6 +898,7 @@ def _collect_elem_only_forms(
             bsl_mtime=0.0,
             bsl_sha256=None,
             elem_sha256=elem_sha256,
+            elem_failure=elem_failure,
             elem_json_path=elem_entry.elem_json_path,
         ))
 

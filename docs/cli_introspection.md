@@ -35,7 +35,7 @@ stderr пуст. Выгрузка не читается, файлы не пиш�
 | `commands` | конечные формы команд, сортировка по имени |
 
 Побочные эффекты перечисляются полностью, включая запись в выгрузку:
-`v8unpack-agent-run` пишет `skd_queries.json` в `export_root`, если не задан
+`v8unpack-agent-run` создаёт, заменяет или удаляет устаревший `skd_queries.json` в `export_root`, если не задан
 `--skip-skd` (#428).
 
 Запись команды: `name`, `invocation` (argv-префикс), `parameters`,
