@@ -16,8 +16,7 @@ FormScanIndex (forms_index.json) и определяет рассинхрон:
 Алгоритм детекции ``structure_modified`` (issue #40, #58):
 - Независимый от ``modified`` сигнал: сравнивается ``elem_sha256`` из
   baseline-индекса с хэшем текущего нормализованного дерева элементов.
-- Если ``elem_sha256`` в baseline отсутствует (старый индекс) — сигнал
-  ``structure_modified`` не порождается (обратная совместимость).
+- Появление и исчезновение файла определяются по сохранённому пути.
 - Правка кода формы без изменения разметки: ``modified`` есть,
   ``structure_modified`` нет.
 - Добавление/удаления элемента без правки кода: ``structure_modified`` есть,
@@ -162,7 +161,7 @@ def _load_index_dict(index_path: Path) -> list[dict]:
     return data.get("forms", [])
 
 
-def _resolve_index_path(raw: str, root: Path | None) -> Path | None:
+def _resolve_index_path(raw: str | None, root: Path | None) -> Path | None:
     """Разрешить путь записи индекса относительно корня выгрузки (issue #239).
 
     Схема 2 хранит относительные пути, поэтому существование файла и mtime
@@ -177,13 +176,19 @@ def _resolve_index_path(raw: str, root: Path | None) -> Path | None:
     return root / candidate
 
 
+@dataclass(frozen=True)
+class _Layout:
+    digest: str | None
+    path: Path | None
+
+
 def _index_snapshot(
     index_path: Path,
     root: Path | None = None,
 ) -> tuple[
     dict[str, float],
     dict[str, str | None],
-    dict[str, str | None],
+    dict[str, _Layout],
     set[str],
 ]:
     """Построить структуры из index_path.
@@ -192,11 +197,11 @@ def _index_snapshot(
 
     - ``mtime_map``:    dict[form_key -> baseline_mtime]  (legacy fallback)
     - ``hash_map``:     dict[form_key -> bsl_sha256 | None]
-    - ``elem_map``:     dict[form_key -> elem_sha256 | None]
+    - ``elem_map``:     путь и хеш разметки, если её состояние известно
     - ``elem_only_keys``: ключи записей с разметкой без сохранённого
       признака модуля (хеша или ненулевого времени изменения).
 
-    ``hash_map[key]`` / ``elem_map[key]`` равны ``None``, если запись
+    ``hash_map[key]`` равны ``None``, если запись
     не содержит соответствующего поля (старый индекс).
 
     Fallback-поведение mtime (обратная совместимость со старым форматом):
@@ -206,7 +211,7 @@ def _index_snapshot(
     """
     mtime_map: dict[str, float] = {}
     hash_map: dict[str, str | None] = {}
-    elem_map: dict[str, str | None] = {}
+    elem_map: dict[str, _Layout] = {}
     elem_only_keys: set[str] = set()
 
     entries = _load_index_dict(index_path)
@@ -219,7 +224,10 @@ def _index_snapshot(
         )
         # --- hash ---
         hash_map[key] = e.get("bsl_sha256")    # None when absent
-        elem_map[key] = e.get("elem_sha256")   # None when absent
+        if e.get("elem_sha256") or "elem_json_path" in e:
+            elem_map[key] = _Layout(
+                e.get("elem_sha256"), _resolve_index_path(e.get("elem_json_path"), root)
+            )
 
         # У формы без кода bsl_path тоже заполнен (путь-заглушка).
         # Состояние диска сегодня не меняет исходный тип записи.
@@ -346,8 +354,7 @@ def check_drift(
     - При наличии ``elem_sha256`` в baseline пересчитывается хэш
       нормализованного дерева элементов текущей формы через scan_forms
       (``elem_sha256`` из нового сканирования) и сравнивается с baseline.
-    - Если ``elem_sha256`` в baseline отсутствует (старый индекс) —
-      сигнал ``structure_modified`` не порождается (обратная совместимость).
+    - Для записей с известным состоянием учитывается появление и удаление файла.
     - Сигнал независим от ``modified``.
     - Elem-only формы (#58): участвуют в ``structure_modified`` напрямую
       через ``index_elem`` (не требуют присутствия в disk_snapshot).
@@ -429,34 +436,32 @@ def check_drift(
             if abs(disk_mtime - index_mtime[k]) > 1.0:
                 modified.append(k)
 
-    # --- structure_modified (issue #40 + #58) ---
-    # Кандидаты: все ключи из index_elem с непустым baseline elem_sha256.
-    # Для BSL-форм — только те, что присутствуют на диске (index_keys_bsl & disk_keys).
-    # Для elem-only форм (#58) — проверяем напрямую по ключу в current_elem_map
-    # (пересканирование с include_elem_only=True).
     structure_modified: list[str] = []
-    keys_with_baseline_elem = {
-        k for k, v in index_elem.items() if v is not None
-    }
-    if keys_with_baseline_elem:
+    if index_elem:
         from v8unpack_agent.scan_forms import scan_forms as _scan_forms
-        # include_elem_only=True — чтобы elem-only формы (#58) попали в результат
-        # mode пробрасывается для корректного обхода external-layout (#73)
+
         current_index = _scan_forms(root, mode=mode, include_elem_only=True)
-        current_elem_map = {
-            _form_key(
-                e.object_type, e.object_name, e.container_name, e.form_name
-            ): e.elem_sha256
-            for e in current_index.forms
+        current_layouts = {
+            form_key(e.object_type, e.object_name, e.container_name, e.form_name): e
+            for e in current_index.forms if e.elem_json_path
         }
-        for k in sorted(keys_with_baseline_elem):
-            # Для BSL-форм: проверяем только если форма есть на диске
-            if k not in elem_only_keys and k not in disk_keys:
-                continue
-            baseline_elem = index_elem[k]
-            current_elem = current_elem_map.get(k)  # None if no elem.json
-            if current_elem is not None and current_elem != baseline_elem:
-                structure_modified.append(k)
+        for key, previous in sorted(index_elem.items()):
+            current = current_layouts.get(key)
+            if current is None:
+                if previous.path is not None:
+                    try:
+                        previous.path.stat()
+                    except FileNotFoundError:
+                        structure_modified.append(key)
+                    except OSError:
+                        continue
+                elif previous.digest:
+                    structure_modified.append(key)
+            elif previous.digest:
+                if current.elem_sha256 and current.elem_sha256 != previous.digest:
+                    structure_modified.append(key)
+            elif previous.path is None:
+                structure_modified.append(key)
 
     try:
         stale = sorted(_stale_keys(ipath, elem_only_keys, root))
