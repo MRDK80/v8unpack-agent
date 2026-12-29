@@ -39,6 +39,7 @@
 | Непредвиденное исключение прогона | public API, persisted artifact | `run_pipeline`: `fatal_error.reason_code = internal_error` |
 | CLI `v8unpack-agent-run`, stderr | log | ошибка записи отчёта; `internal_error` без traceback и без `str(exc)` |
 | `FormsIndexEntry.warnings` | persisted artifact | `pipeline.update_forms_index` |
+| `FormArtifact.extraction_warnings` внешнего отчёта | public API | `pipeline.unpack_erf` после объединения сообщений распаковщика и СКД |
 | `safe_error_text` (`elem_parser`, `object_decoder`) | все каналы выше | итог проходит через `sanitize_diagnostic` |
 
 ## Вне границы
