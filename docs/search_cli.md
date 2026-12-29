@@ -57,6 +57,13 @@ build: обязательны export_root, `--snapshot PATH`,
 Проверка путей опирается на текущее состояние файловой системы. Во время команды
 нельзя подменять каталоги и ссылки.
 
+Обновляйте пару при остановленных читателях и единственном писателе.
+Ошибка записи даёт код 5. Если [откат](search_index.md#публикация-пары-и-восстановление-936)
+тоже не удался (`snapshot_recovery_required`) или процесс прерван,
+повторите `build` с обоими путями. До использования результатов проверьте
+через `query` с тем же эмбеддером, что оба уровня `fresh` и `compatible`.
+Одиночный снимок сохраняется прежним способом.
+
 query: обязательны export_root и `--query TEXT`.
 
 | Аргумент | Default / действие |
@@ -176,8 +183,8 @@ snapshot:stale, context:STATUS. Внутренний fail-closed обработ�
 | 0 | ok | exact/ambiguous/empty/semantic; built/truncated; без замечаний к снимку |
 | 2 | без JSON | аргументы/валидация; export_root не каталог |
 | 3 | degraded | index_not_ready/incompatible_index; сбой, incompatible/stale снимок; insufficient_budget |
-| 4 | error | embedder_failed/invalid_vector/internal; scan_failed/common_modules_failed/modules_failed; ошибка build или внутренняя ошибка |
-| 5 | error | snapshot_write_failed при build |
+| 4 | error | embedder_failed/invalid_vector/snapshot_pair_mismatch/internal; scan_failed/common_modules_failed/modules_failed; ошибка build или внутренняя ошибка |
+| 5 | error | snapshot_write_failed или snapshot_recovery_required при build |
 
 Коды — константы cli.py, не контракт runner с кодом 6. main(argv) возвращает
 число, python -m завершает процесс. Help — 0. Токенного бюджета в CLI нет:

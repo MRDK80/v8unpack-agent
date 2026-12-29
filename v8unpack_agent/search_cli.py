@@ -39,7 +39,7 @@ stdout — один канонический JSON (``to_canonical_json``) схе
                   ``stale``; контекст ``insufficient_budget``.
 4      error      ``embedder_failed``, ``invalid_vector``, ``internal``;
                   сбой корпуса; внутренняя ошибка.
-5      error      ``snapshot_write_failed`` при ``build``.
+5      error      ``snapshot_write_failed`` или ``snapshot_recovery_required`` при ``build``.
 =====  =========  ==========================================================
 
 Значения — константы :mod:`v8unpack_agent.cli`. stderr — только однострочные
@@ -65,6 +65,7 @@ from pathlib import Path
 from typing import Any, NoReturn, cast
 
 from v8unpack_agent._safe_paths import sanitize_diagnostic
+from v8unpack_agent._search_snapshot_pair import save_index_pair
 from v8unpack_agent.cli import (
     EXIT_BAD_INPUT,
     EXIT_DEGRADED,
@@ -100,7 +101,6 @@ from v8unpack_agent.search_index import (
     _check_snapshot_paths,
     load_index,
     object_level,
-    save_index,
 )
 from v8unpack_agent.search_local_model import (
     DEVICES,
@@ -137,6 +137,7 @@ _MESSAGES = {
     "invalid_vector": "embedder returned an invalid vector",
     "modules_failed": "module discovery failed",
     "scan_failed": "form scan failed",
+    "snapshot_recovery_required": "rebuild snapshot pair",
     "snapshot_pair_mismatch": "snapshot pair mismatch",
     "snapshot_write_failed": "snapshot could not be written",
 }
@@ -457,9 +458,12 @@ def _run_build(
             index = build_search_snapshot(fragmentation, embedder, args.snapshot, schema=schema)
         else:
             index, object_index = _build_index_pair(fragmentation, embedder)
-            save_index(index, args.snapshot, schema=schema)
-            save_index(object_index, args.object_snapshot, schema=schema)
+            save_index_pair(
+                (index, object_index), (args.snapshot, args.object_snapshot), schema=schema,
+            )
     except SearchIndexError as exc:
+        if exc.code == "snapshot_recovery_required":
+            return _fail(payload, exc.code, EXIT_WRITE_ERROR)
         if exc.code not in ("embedder_failed", "invalid_vector", "snapshot_pair_mismatch"):
             raise
         return _fail(payload, exc.code, EXIT_FATAL)
