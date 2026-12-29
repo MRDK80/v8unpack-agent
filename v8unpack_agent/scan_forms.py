@@ -119,6 +119,7 @@ SCAN_WARNING_CODE_MARKER = " [code="
 SCAN_WARNING_REFERENCE_METADATA_INCOMPLETE = "REFERENCE_METADATA_INCOMPLETE"
 SCAN_WARNING_REFERENCE_UUID_CONFLICT = "REFERENCE_UUID_CONFLICT"
 SCAN_WARNING_FORM_MODULE_MISSING = "FORM_MODULE_MISSING"
+_ELEM_ONLY_MESSAGE = "elem-only: no .obj.bsl found"
 SCAN_WARNING_FORM_SCAN_ERROR = "FORM_SCAN_ERROR"
 SCAN_WARNING_ELEM_DISCOVERY_UNAVAILABLE = "ELEM_DISCOVERY_UNAVAILABLE"
 # issue #288: непустой остаток Ref#uuid; эмитирует post-run (runner), не scan_forms.
@@ -298,6 +299,21 @@ class FormEntry:
 
     elem_failure: str | None = field(default=None, compare=False, repr=False)
     """Причина отсутствия хеша в текущем скане. Не сохраняется в индексе."""
+
+
+def _first_incomplete_warning(entry: FormEntry) -> str | None:
+    """Вернуть первое существенное предупреждение, сохранив диагностику формы."""
+    elem_only = entry.elem_json_path is not None and not entry.bsl_sha256 and not entry.bsl_mtime
+    for warning in entry.warnings or ():
+        if not warning:
+            continue
+        if elem_only and (
+            scan_warning_code(warning) == SCAN_WARNING_FORM_MODULE_MISSING
+            or warning == _ELEM_ONLY_MESSAGE
+        ):
+            continue
+        return warning
+    return None
 
 
 @dataclass
@@ -894,7 +910,7 @@ def _collect_elem_only_forms(
             form_path=form_dir_abs,
             bsl_path=bsl_stub,
             json_path=json_stub,
-            warnings=["elem-only: no .obj.bsl found"],
+            warnings=[_format_scan_warning(SCAN_WARNING_FORM_MODULE_MISSING, _ELEM_ONLY_MESSAGE)],
             bsl_mtime=0.0,
             bsl_sha256=None,
             elem_sha256=elem_sha256,

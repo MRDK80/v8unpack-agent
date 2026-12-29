@@ -108,6 +108,7 @@ from v8unpack_agent.scan_forms import (
     SCAN_WARNING_REFERENCE_TYPES_UNRESOLVED,
     FormEntry,
     FormScanIndex,
+    _first_incomplete_warning,
     _format_scan_warning,
     scan_forms,
 )
@@ -502,15 +503,15 @@ def _process_form(
             fragment_chars,
         )
 
-    warnings = [item for item in (entry.warnings or []) if item]
-    if warnings:
+    warning = _first_incomplete_warning(entry)
+    if warning is not None:
         return (
             _object_result(
                 object_id,
                 RunObjectKind.FORM,
                 RunObjectStatus.PARTIAL,
                 stage=STAGE_SCAN,
-                reason_code=_scan_reason_code(warnings[0]),
+                reason_code=_scan_reason_code(warning),
             ),
             fragment_chars,
         )
@@ -586,8 +587,8 @@ def _process_skd(
 ) -> RunFatalError | None:
     """Обработать артефакты СКД; вернуть фатальную ошибку обнаружения.
 
-    ``SkdResult`` не несёт ни имени, ни пути, поэтому идентификатор строится
-    как порядковый номер позиции в ``SkdBatchResult.results``.
+    Порядковый номер позиции в ``SkdBatchResult.results`` позволяет
+    не раскрывать путь к макету в отчёте.
     """
     try:
         batch = extract_all_skd_queries(export_root)
@@ -598,6 +599,7 @@ def _process_skd(
         object_id = f"skd_artifact_{position:03d}"
         status, reason_code = skd_status(
             skd_extracted=result.skd_extracted,
+            status=result.status,
             has_warnings=bool(result.warnings),
         )
         if status is RunObjectStatus.COMPLETE:
