@@ -1,6 +1,7 @@
 """Explicit edits for ordinary form layout version 0-27."""
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from typing import Any
 
@@ -58,7 +59,7 @@ def add_ordinary_form_button(
     key = "/".join(part for part in (node.get("page"), name) if part)
     if any(name.casefold() == existing.rsplit("/", 1)[-1].casefold() for existing in elements["data"]):
         raise OrdinaryFormDataError("button name already exists in the form")
-    if handler.casefold() in result["module"].casefold():
+    if handler.casefold() in re.findall(r"\w+", result["module"].casefold()):
         raise OrdinaryFormDataError("handler name already appears in the module")
 
     new_record = deepcopy(record)
