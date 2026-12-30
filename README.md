@@ -205,13 +205,17 @@ POSIX-пути, одинаковые на POSIX и NT.
 
 ## Версии схем
 
-Три независимые версии, которые не сравниваются друг с другом.
+У каждого артефакта своя независимая версия схемы. В таблице указаны версии при записи.
 
 | Артефакт | Версия | Где описан |
 |---|---:|---|
 | `FormsIndex` | 2 | [`docs/pipeline.md`](docs/pipeline.md) |
-| `FormScanIndex` | 2 при чтении legacy 1 | [`docs/scan_forms.md`](docs/scan_forms.md) |
-| post-run report | 2 (legacy 1 без reference-resolution) | [`docs/run_report.md`](docs/run_report.md) |
+| `FormScanIndex` | 2 | [`docs/scan_forms.md`](docs/scan_forms.md) |
+| post-run report | 2 | [`docs/run_report.md`](docs/run_report.md) |
+| Оболочка `v8unpack-agent-run --json` | `"1.0"` | [`docs/cli_json.md`](docs/cli_json.md) |
+
+`FormScanIndex` также читает версию 1. Модель `PostRunReport` допускает версию 1
+только без блока `summary.reference_resolution`.
 
 ## Публичная поверхность
 
