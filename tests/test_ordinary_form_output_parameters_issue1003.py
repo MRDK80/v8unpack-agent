@@ -48,6 +48,14 @@ def _source(folder, binding):
 
 
 @pytest.mark.parametrize(("binding", "selectors", "parents", "type_id", "provider"), [
+    ({"root": "Composer", "path": [0, 0]}, [["0"], ["0"]],
+     [_COMPOSER, _STRUCTURE], _DATA_PARAMETERS, _PARAMETERS_PROVIDER),
+    ({"root": "Composer", "path": [0, 1]}, [["0"], ["1"]],
+     [_COMPOSER, _STRUCTURE], "f6841c6b-6c71-4c82-ae9e-d08b49db326c",
+     ["44c6793c-98d3-4635-bbfe-58bbded2bb4e", ["3", "0", "1"]]),
+    ({"root": "Composer", "path": [0, 3]}, [["0"], ["3"]],
+     [_COMPOSER, _STRUCTURE], "11743ff3-2db3-4cfc-9404-90ed8209437f",
+     ["ee5b5ab5-3a8d-41ae-b8a3-a18d4f7ef07c", ["1"]]),
     ({"root": "Composer", "path": [0, 5]}, [["0"], ["5"]],
      [_COMPOSER, _STRUCTURE], _OUTPUT_PARAMETERS, _PARAMETERS_PROVIDER),
     ({"root": "Composer", "path": [0, 5], "type": {"typeId": _OUTPUT_PARAMETERS},
@@ -60,7 +68,7 @@ def _source(folder, binding):
     ({"root": "Report", "path": [{"uuid": _REPORT_COMPOSER}, 0, 0]},
      [["0", _REPORT_COMPOSER], ["0"], ["0"]], [_REPORT, _COMPOSER, _STRUCTURE],
      _DATA_PARAMETERS, _PARAMETERS_PROVIDER),
-], ids=["direct-inferred", "direct-explicit", "row-output", "row-selection", "report-data"])
+], ids=["data", "filter", "order", "direct-inferred", "direct-explicit", "row-output", "row-selection", "report-data"])
 def test_output_parameter_paths_round_trip(tmp_path, binding, selectors, parents, type_id, provider):
     source, metadata = _source(tmp_path, binding)
     artifact = generate(source, tmp_path / "out", metadata)
