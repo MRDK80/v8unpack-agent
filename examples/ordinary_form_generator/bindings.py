@@ -380,5 +380,8 @@ class BindingResolver:
                 raise ValueError(f"{path}.type: does not match terminal metadata member")
             domain = declared
         resolved_path = tuple(resolved)
-        return Binding(root, current_row, resolved_path, domain, tuple(parents),
-                       report_filter=report_root and resolved_path == REPORT_FILTER_PATH)
+        report_filter = (
+            (report_root and resolved_path == REPORT_FILTER_PATH)
+            or (root is not None and bool(known_types) and resolved_path == REPORT_FILTER_PATH[1:])
+        )
+        return Binding(root, current_row, resolved_path, domain, tuple(parents), report_filter=report_filter)
