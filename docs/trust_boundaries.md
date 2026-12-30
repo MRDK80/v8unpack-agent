@@ -16,9 +16,9 @@
 | Выбранный BSL → `build_task_evidence` → предложение отчёта | [`validate_report_action`](action_validation.md) сверяет аргументы и байты. Для [статической формы](form_evidence.md) действует отдельная проверка | Решить, разрешена ли запись, проверить полноту, закрыть обходные пути записи | [BSL](../tests/test_action_validation_issue483.py), [форма](../tests/test_form_evidence_issue500.py) |
 | Проверенный отчёт → `checked_envelope` → другой клиент | [Происхождение](report_provenance.md) связывает поля и снимок | Сверить запрос и источник. Хеш не удостоверяет автора и не даёт разрешения | [Цепочка](../tests/test_report_provenance_issue501.py) |
 
-`v8unpack-agent-run --describe-cli` описывает запуск и `search_cli build`,
-`search_cli query`. Отдельный `v8unpack-agent --help` перечисляет операции
-редактора. [Проверка точек входа](../tests/test_trust_boundaries_issue953.py)
+`v8unpack-agent-run --describe-cli` описывает runner, обе команды поиска
+и четыре операции редактора. Для справки по редактору используйте
+`v8unpack-agent --help`. [Проверка точек входа](../tests/test_trust_boundaries_issue953.py)
 не требует модели. [План экспериментов #494](research/agent_defense_v2_issue494.md)
 ограничен выбранными профилями и задачами. [Примеры](agent_security_quickstart.md)
 не предоставляют песочницу или разрешение на действие.

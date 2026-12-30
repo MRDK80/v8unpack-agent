@@ -54,9 +54,9 @@ python -m build
 python -m twine check dist/*
 ```
 
-Проверяются ровно один wheel и один sdist, корректные Name/Version/Requires-Dist, наличие LICENSE и README, console script `v8unpack-agent-run`, отсутствие тестов, локальных путей, credentials и временных artifacts. Wheel должен иметь tag `py3-none-any`, если состав пакета остаётся платформенно независимым.
+Проверяются ровно один wheel и один sdist, корректные Name/Version/Requires-Dist, наличие LICENSE и README, обе команды из `[project.scripts]`, отсутствие тестов, локальных путей, credentials и временных artifacts. Wheel должен иметь tag `py3-none-any`, если состав пакета остаётся платформенно независимым.
 
-Install smoke выполняется для wheel и sdist на Ubuntu и Windows с Python 3.10 и 3.12. Проверяются импорт, CLI help, синтетический запуск и создание post-run report.
+Install smoke выполняется для wheel и sdist на Ubuntu и Windows с Python 3.10 и 3.12. После установки каждого архива запустить `python scripts/smoke_release.py` из корня проекта в соответствующем окружении. Скрипт вызывает `v8unpack-agent-run --help` и `v8unpack-agent --help` во временном каталоге без `PYTHONPATH`. Команда `v8unpack-agent restore-ordinary-form` восстанавливает синтетическую форму `ordinary-form/1`. Проверяются состав каталога и содержимое `Form.json`, `Form.id.json`, `Form.elem.json` и `Form.obj.bsl`. Для режимов `legacy` и `framed` проверяются отчёты и размеры промптов.
 
 [Инвентарь проверочной сборки](release_inventory.md) описывает отдельную сверку зависимостей wheel и sdist без публикации пакета.
 

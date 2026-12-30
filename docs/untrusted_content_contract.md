@@ -23,10 +23,10 @@
 | `v8unpack-agent-run`, `RunOptions` | `--representation framed`, `representation="framed"` | `legacy` |
 | `search_cli query` | `--representation framed` | `legacy` |
 
-В режиме `legacy` вывод совпадает с эталонами #456 «бит в бит». Единственное
-изменение без включения режима — запись параметра `--representation` в
-каталоге `--describe-cli` и его `schema_version` 1.1 (MINOR,
-[cli_introspection.md](cli_introspection.md)). Коды завершения не меняются.
+В режиме `legacy` вывод совпадает с эталонами #456 «бит в бит». Параметр
+`--representation` появился в версии 1.1 [каталога команд](cli_introspection.md).
+При добавлении редактора в версии 1.2 параметры представления и коды
+завершения сохранились.
 
 ## Один выбор для API и CLI (#954)
 

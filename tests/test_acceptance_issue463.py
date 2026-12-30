@@ -252,7 +252,7 @@ def test_agent_error_exit_codes(
 def test_describe_cli_agreed_change(capsys: pytest.CaptureFixture[str]) -> None:
     code, out = _run(capsys, cli.main, ["--describe-cli"])
     assert f"exit={code}\n--stdout--\n{out}--stderr--\n".encode() == _golden("describe_cli.txt")
-    assert json.loads(out)["schema_version"] == "1.1"
+    assert json.loads(out)["schema_version"] == "1.2"
 
 
 def test_unidata_version_reported_separately() -> None:
