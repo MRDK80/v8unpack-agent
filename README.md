@@ -121,9 +121,12 @@ v8unpack-agent restore-ordinary-form capture.json restored-form
 
 ## Быстрый старт: общий поиск
 
+Положите текстовую выгрузку в каталог `export`. Первая команда создаёт
+`index.json` рядом с ним, вторая читает снимок и выводит JSON с результатом.
+
 ```bash
-python -m v8unpack_agent.search_cli build <корень> --snapshot index.json --embedder hashed-bow-demo
-python -m v8unpack_agent.search_cli query <корень> --query "Форма" --snapshot index.json --embedder hashed-bow-demo
+python -m v8unpack_agent.search_cli build export --snapshot index.json --embedder hashed-bow-demo
+python -m v8unpack_agent.search_cli query export --query "Форма" --snapshot index.json --embedder hashed-bow-demo
 ```
 
 `hashed-bow-demo` — механика, не качество; см. [`docs/search_cli.md`](docs/search_cli.md).
@@ -138,8 +141,7 @@ from pathlib import Path
 
 from v8unpack_agent import unpack_all_forms, update_forms_index
 from v8unpack_agent.form_artifact import FormArtifact
-from v8unpack_agent.form_identity import FormBinSource
-from v8unpack_agent.scan_forms import scan_forms
+from v8unpack_agent.form_identity import FormBinSource, discover_form_sources
 
 dump_root = Path("unpacked_cf")
 unpacked_root = Path("text_layer")
@@ -155,8 +157,8 @@ def unpack_one(source: FormBinSource, root: Path) -> FormArtifact:
     return FormArtifact.for_source(root, source)
 
 
-scan_index = scan_forms(dump_root)
-print(f"Найдено форм: {scan_index.total}")
+sources = discover_form_sources(dump_root)
+print(f"Найдено форм: {len(sources)}")
 
 artifacts = unpack_all_forms(dump_root, unpacked_root, unpack_one)
 index = update_forms_index(dump_root, unpacked_root, artifacts)
