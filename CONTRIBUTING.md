@@ -195,6 +195,9 @@ pytest tests/test_form_artifact.py
 
 ## Проверки перед PR
 
+Для изменений защитных контрактов сверьте
+[матрицу тестов и проверку сборки](docs/protective_checks.md).
+
 Окружение разработчика:
 
     python -m pip install -e ".[dev]"
