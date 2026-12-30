@@ -762,8 +762,10 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 ):
                     pass
                 elif parent == root_key and child != key and child in collection_keys:
-                    if auto and not (key == _ACTIONS_MENU_KEY and child == (_AUTO_STANDARD_SUBMENU, "6")
-                                     and payload[3][-1] == "1"):
+                    if auto and not (
+                        (key == _ACTIONS_MENU_KEY or key[0] == action_namespace.casefold())
+                        and child == (_AUTO_STANDARD_SUBMENU, "6") and payload[3][-1] == "1"
+                    ):
                         raise ValueError(f"{path}: submenu link differs from panel keys")
                     shared_submenus.append((key, child, payload))
                 else:

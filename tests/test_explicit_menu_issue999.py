@@ -111,12 +111,16 @@ def test_platform_menu_requires_observed_link_role_and_marker(field):
 
 
 @pytest.mark.parametrize("exact_payload", [True, False])
-def test_auto_nested_item_repeats_root_submenu_link(tmp_path, exact_payload):
+@pytest.mark.parametrize("actions_menu", [False, True])
+def test_auto_nested_item_repeats_root_submenu_link(tmp_path, exact_payload, actions_menu):
     model = _auto_menu()
     root, nested = model["collections"]
     model["actions"].pop()
     root["entries"].pop()
     model["standardTargetLinks"] = []
+    if actions_menu:
+        nested["key"] = _key(_ROOT, "55")
+        model["actions"][0]["payload"].update(childNamespace=_ROOT, childNumberToken="55")
     child = _collection(model, (_PLATFORM, "6"))
     second = deepcopy(model["actions"][0])
     second.update(uuid=_SECOND_ACTION, order=1)
