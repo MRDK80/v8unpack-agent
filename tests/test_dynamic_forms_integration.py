@@ -144,9 +144,9 @@ def test_default_off_context_and_report_compatibility(tmp_path,monkeypatch):
         assert to_llm_prompt_fragment(a,representation=representation)==to_llm_prompt_fragment(b,representation=representation)
 
 
-def test_catalog_exposes_both_flags():
-    from v8unpack_agent._cli_catalog import build_catalog
-    catalog=build_catalog()
+def test_catalog_exposes_both_flags(capsys):
+    assert cli.main(["--describe-cli"]) == cli.EXIT_OK
+    catalog = json.loads(capsys.readouterr().out)
     command=next(c for c in catalog['commands'] if c['name']=='v8unpack-agent-run')
     options={p['name']:p for p in command['parameters']}
     assert options['--dynamic-analysis']['type']==options['--no-dynamic-analysis']['type']=='boolean'
