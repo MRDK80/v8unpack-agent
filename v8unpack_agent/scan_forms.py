@@ -39,6 +39,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from sys import float_info
 from typing import Literal
 
 from v8unpack_agent._form_index_io import save_index
@@ -218,6 +219,44 @@ def _rel_for_message(path: Path, root: Path) -> str:
         return path.relative_to(root).as_posix()
     except ValueError:
         return path.name
+
+
+def _read_scan_index(index_path: Path, *, require_paths: bool) -> dict:
+    """Проверить общие поля FormScanIndex и сохранить неполные baseline для drift."""
+    data = json.loads(index_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("expected a FormScanIndex object")  # noqa: TRY004 — неверное содержимое файла
+    version = data.get("schema_version", LEGACY_INDEX_SCHEMA_VERSION)
+    if type(version) is not int or version not in (LEGACY_INDEX_SCHEMA_VERSION, INDEX_SCHEMA_VERSION):
+        raise ValueError(f"unsupported FormScanIndex schema version: {version!r}")
+    rows = data.get("forms")
+    if not isinstance(rows, list):
+        raise ValueError("FormScanIndex.forms must be a list")  # noqa: TRY004 — неверное содержимое файла
+    identity = ("object_type", "object_name", "container_name", "form_name")
+    required = ("form_path", "bsl_path", "json_path") if require_paths else ()
+    optional = (
+        "elem_json_path", "bsl_sha256", "elem_sha256",
+        "form_elem_path" if require_paths else "bsl_path",
+    )
+    fields = required + optional
+    for pos, row in enumerate(rows):
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in identity):
+            raise ValueError(f"invalid form identity at forms[{pos}]")
+        for key in fields:
+            value = row.get(key)
+            if value is None and key in optional:
+                continue
+            if not isinstance(value, str):
+                raise ValueError(f"invalid {key} at forms[{pos}]")  # noqa: TRY004 — неверное поле JSON
+        mtime = row.get("bsl_mtime", 0.0)
+        # Проверяем до float(), чтобы и слишком большое целое дало ValueError.
+        if type(mtime) not in (int, float) or not -float_info.max <= mtime <= float_info.max:
+            raise ValueError(f"invalid bsl_mtime at forms[{pos}]")
+        row["bsl_mtime"] = float(mtime)
+        if version == LEGACY_INDEX_SCHEMA_VERSION and not row.get("elem_json_path"):
+            # Отсутствие сведений в старой схеме не доказывает отсутствие файла.
+            row.pop("elem_json_path", None)
+    return data
 
 
 def _is_serialized_absolute(value: str) -> bool:
@@ -403,8 +442,9 @@ class FormScanIndex:
         ``root`` задаёт корень выгрузки, относительно которого разрешаются
         относительные пути схемы 2. Без ``root`` пути остаются относительными.
         Payload без ключа ``schema_version`` считается legacy-схемой 1
-        с абсолютными путями и читается без их изменения. Неизвестная версия
-        отклоняется ``ValueError``.
+        с абсолютными путями и читается без их изменения. Неизвестная версия,
+        отсутствие списка ``forms`` и неверные общие поля записи вызывают
+        ``ValueError``. Для полной карточки нужны пути формы, модуля и JSON.
 
         Обратная совместимость полей: отсутствующие ``bsl_sha256`` /
         ``elem_sha256`` / ``elem_json_path`` → ``None``; отсутствующий
@@ -412,14 +452,10 @@ class FormScanIndex:
         """
         path = Path(index_path)
         scan_root = Path(root).resolve() if root is not None else None
-        if not path.exists():
+        try:
+            raw = _read_scan_index(path, require_paths=True)
+        except FileNotFoundError:
             return cls(scan_root=scan_root)
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        version = raw.get("schema_version", LEGACY_INDEX_SCHEMA_VERSION)
-        if version not in (LEGACY_INDEX_SCHEMA_VERSION, INDEX_SCHEMA_VERSION):
-            raise ValueError(
-                f"unsupported FormScanIndex schema version: {version!r}"
-            )
         forms: list[FormEntry] = [
             FormEntry(
                 object_type=row["object_type"],
@@ -430,7 +466,7 @@ class FormScanIndex:
                 bsl_path=_restore_path(row["bsl_path"], scan_root),
                 json_path=_restore_path(row["json_path"], scan_root),
                 warnings=list(row.get("warnings", [])),
-                bsl_mtime=float(row.get("bsl_mtime", 0.0)),
+                bsl_mtime=row["bsl_mtime"],
                 form_elem_path=_restore_optional_path(
                     row.get("form_elem_path"), scan_root
                 ),
@@ -438,7 +474,7 @@ class FormScanIndex:
                 elem_sha256=row.get("elem_sha256"),  # None for old indexes
                 elem_json_path=_keep_relative_path(row.get("elem_json_path")),
             )
-            for row in raw.get("forms", [])
+            for row in raw["forms"]
         ]
         return cls(
             forms=forms,
