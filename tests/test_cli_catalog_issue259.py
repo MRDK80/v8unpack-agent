@@ -16,9 +16,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import test_ordinary_form_preservation_issue951 as forms
+import test_skd_edit as skd
 
 from v8unpack_agent import _cli_catalog as catalog
-from v8unpack_agent import cli, runner, search_api, search_cli
+from v8unpack_agent import cli, ordinary_form_cli, runner, search_api, search_cli
 from v8unpack_agent.run_report import PostRunReport, RunFatalError, RunSummary
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -61,9 +63,9 @@ def _minimal_argv(name: str, params: list[dict[str, Any]]) -> list[str]:
         if not param["required"]:
             continue
         if param["kind"] == "positional":
-            argv.append("root")
+            argv.append(param["name"])
         else:
-            value = param["choices"][0] if param["choices"] else "v"
+            value = param["choices"][0] if param["choices"] else ("1" if param["type"] == "integer" else "v")
             argv += [param["name"], value]
     return argv
 
@@ -73,7 +75,7 @@ def _minimal_argv(name: str, params: list[dict[str, Any]]) -> list[str]:
 
 def test_catalog_envelope_and_contract_link() -> None:
     data = _catalog()
-    assert data["schema_version"] == "1.1"
+    assert data["schema_version"] == "1.2"
     assert data["kind"] == "v8unpack-agent.cli-catalog"
     assert data["json_contract"] == {
         "kind": cli.JSON_KIND,
@@ -132,7 +134,7 @@ def test_required_flags_match_parser_behaviour(name: str) -> None:
         if not param["required"]:
             continue
         if param["kind"] == "positional":
-            reduced = [arg for arg in base if arg != "root"]
+            reduced = [arg for arg in base if arg != param["name"]]
         else:
             idx = base.index(param["name"])
             reduced = base[:idx] + base[idx + 2 :]
@@ -288,6 +290,10 @@ def test_usage_error_is_universal(name: str, capsys: pytest.CaptureFixture[str])
     argv = ["--no-such-flag"]
     if name.startswith("search_cli"):
         code = search_cli.main([name.split()[1], *argv])
+    elif name.startswith("v8unpack-agent "):
+        with pytest.raises(SystemExit) as error:
+            ordinary_form_cli.main([name.split()[1], *argv])
+        code = error.value.code
     else:
         code = cli.main(argv)
     capsys.readouterr()
@@ -300,7 +306,10 @@ def test_registries_do_not_duplicate_usage_semantics() -> None:
             assert entry.status != "usage"
             assert "аргумент" not in entry.condition
         bad_input = [e for e in spec.exit_codes if e.code == catalog.USAGE_ERROR_EXIT_CODE]
-        assert bad_input == [catalog._ROOT_INVALID]
+        if spec.invocation[0] == "v8unpack-agent":
+            assert len(bad_input) == 1 and bad_input[0] != catalog._ROOT_INVALID
+        else:
+            assert bad_input == [catalog._ROOT_INVALID]
 
 
 def test_json_error_codes_only_for_json_commands(
@@ -379,3 +388,60 @@ def test_catalog_has_no_paths_or_internal_api() -> None:
     assert WINDOWS_SEPARATOR not in text
     assert "_cli_catalog" not in text
     assert "help" not in json.dumps([p for c in _catalog()["commands"] for p in c["parameters"]])
+
+
+extraction = forms.extraction
+button_data = forms.button_data
+package = forms.package
+
+
+@pytest.mark.parametrize("command,extra", [
+    ("restore-ordinary-form", []),
+    ("add-ordinary-form-button", [
+        "--prototype", "Main/Action", "--name", "Run", "--caption", "Verify",
+        "--handler", "OnCheck", "--handler-body", "handler.bsl", "--vertical-offset", "-30",
+    ]),
+    ("remove-ordinary-form-menu-item", ["--panel", "Main/Panel", "--name", "Remove"]),
+    ("replace-skd-query", ["--dataset", "A", "--query-file", "query.txt"]),
+])
+def test_editor_contract(command, extra, package, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    spec = _command(f"v8unpack-agent {command}")
+    assert spec["invocation"] == ["v8unpack-agent", command]
+    assert spec["json_mode"] is None
+    template = command == "replace-skd-query"
+    source = "template" if template else "data"
+    positions = [p["name"] for p in spec["parameters"] if p["kind"] == "positional"]
+    assert positions == [source, "destination"]
+    inputs = {source, *({"--handler-body", "--query-file"} & set(extra))}
+    assert {(e["action"], e["parameter"]) for e in spec["side_effects"]} == {
+        ("write", "destination"), *(("read", key) for key in inputs)
+    }
+    for param in spec["parameters"]:
+        name = param["name"]
+        if name in inputs or name == "destination":
+            assert param["type"] == "path"
+        elif name in ("--right-edge", "--vertical-offset"):
+            assert param["type"] == "integer"
+        else:
+            assert param["type"] == "string"
+
+    output = Path("result")
+    args = [*spec["invocation"][1:], "input", str(output), *extra]
+    Path("handler.bsl").write_bytes(b"    Return;")
+    Path("query.txt").write_bytes(b"SELECT 2")
+    Path("input").write_bytes(b"{}")
+    codes = {ordinary_form_cli.main(args)}
+    assert codes == {2} and not output.exists()
+    content = skd._template(("A", "SELECT 1")) if template else json.dumps(package).encode()
+    Path("input").write_bytes(content)
+    codes.add(ordinary_form_cli.main(args))
+    if template:
+        assert output.read_bytes() == skd._template(("A", "SELECT 2"))
+    else:
+        assert {p.name for p in output.iterdir()} == {
+            "Form.json", "Form.id.json", "Form.elem.json", "Form.obj.bsl"
+        }
+    codes.add(ordinary_form_cli.main(args))
+    assert codes == {entry["code"] for entry in spec["exit_codes"]} == {0, 2, 5}
+    assert Path("input").read_bytes() == content

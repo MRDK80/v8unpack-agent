@@ -5,6 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from scripts import validate_release
+
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = ROOT / "pyproject.toml"
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
@@ -34,6 +38,22 @@ def test_packaging_metadata_contract() -> None:
         _quoted_value(text, "v8unpack-agent-run")
         == "v8unpack_agent.cli:main"
     )
+    assert _quoted_value(text, "v8unpack-agent") == "v8unpack_agent.ordinary_form_cli:main"
+
+
+@pytest.mark.parametrize("name", ["v8unpack-agent", "v8unpack-agent-run"])
+@pytest.mark.parametrize("missing", [True, False], ids=["missing", "misbound"])
+def test_validator_rejects_broken_console_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, missing: bool,
+) -> None:
+    text = _pyproject_text()
+    other = "v8unpack-agent-run" if name == "v8unpack-agent" else "v8unpack-agent"
+    declaration = f'{name} = "{_quoted_value(text, name)}"'
+    replacement = "" if missing else f'{name} = "{_quoted_value(text, other)}"'
+    project = tmp_path / "pyproject.toml"
+    project.write_text(text.replace(declaration, replacement), encoding="utf-8")
+    monkeypatch.setattr(validate_release, "PYPROJECT", project)
+    assert f"console script {name} is missing or invalid" in validate_release.validate_release()
 
 
 def test_vcs_dependency_is_an_explicit_release_blocker() -> None:

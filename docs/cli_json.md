@@ -7,7 +7,8 @@ AI-агентов: форма envelope, коды ошибок, версиони�
 
 | Команда | JSON-режим | Причина |
 |---|---|---|
-| `v8unpack-agent-run` | флаг `--json` | единственный console script пакета |
+| `v8unpack-agent-run` | флаг `--json` | машинная сводка runner |
+| `v8unpack-agent` | отсутствует | команды редактора создают файлы |
 | `python -m v8unpack_agent.search_cli build/query` | не добавляется | stdout уже один канонический JSON схемы `search_cli/1` ([search_cli](search_cli.md)); второй envelope сломал бы действующий контракт |
 
 `--help` не переводится в JSON: справка остаётся текстом с кодом 0.

@@ -99,7 +99,7 @@ def test_invalid_representation_is_usage_error(export: Path, capsys: pytest.Capt
 
 def test_catalog_lists_flag_additively() -> None:
     catalog = _cli_catalog.build_catalog()
-    assert catalog["schema_version"] == "1.1"
+    assert catalog["schema_version"] == "1.2"
     by_name = {c["name"]: c for c in catalog["commands"]}
     for name in ("v8unpack-agent-run", "search_cli query"):
         names = [p["name"] for p in by_name[name]["parameters"]]
