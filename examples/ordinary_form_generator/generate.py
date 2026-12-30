@@ -172,6 +172,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 pattern_domain=control.table_pattern_domain,
                 value_table_provider_flag=control.value_table_provider_flag,
                 composer_provider_flag=control.composer_provider_flag,
+                standalone=control.binding is None,
                 initial_list_display=control.initial_list_display,
                 show_header=control.show_header,
                 report_filter=(control.binding is not None and control.binding.report_filter
