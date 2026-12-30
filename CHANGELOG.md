@@ -2,6 +2,10 @@
 
 ## Не выпущено
 
+- [#985](https://github.com/MRDK80/v8unpack-agent/issues/985). В `ModuleIndex` и точном поиске доступны команды
+  `AccumulationRegister`, `DocumentJournal`, `ExchangePlan` и `Task`.
+  Формат индекса сохранён.
+
 - [#984](https://github.com/MRDK80/v8unpack-agent/issues/984). В `scan_forms` и `RunOptions` добавлен необязательный `owner_index`
   для внешних форм. Индекс принадлежит явно указанной конфигурации. Неоднозначные
   UUID остаются неразрешёнными.

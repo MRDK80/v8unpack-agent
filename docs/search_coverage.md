@@ -58,7 +58,7 @@
 | `manager` / `metadata_object` | #205 | включается | `artifact_id`; `owner_name` | да | `module_entry` | #323; пример `unified_search.py` (фильтр `module_kind=manager`) | issue369: 1.0000 / 0.8750 (n=8) |
 | `record_set` / `metadata_object` | `scan_record_set_modules` (#206) | включается | `artifact_id`; `owner_name` | да | `module_entry` | #323; пример | issue369: 1.0000 / 0.7750 (n=8) |
 | `command` / `common_command` | `scan_command_modules` (#207) | включается | `artifact_id`; `owner_name` = имя команды | да | `module_entry` | #323 (`owner_kinds` содержит `common_command`) | issue369: 0.8750 / 0.8958 (n=8) |
-| `command` / `metadata_object_command` | #207 | включается | `artifact_id`; `owner_name` = `<Объект>.<Команда>`; короткое имя — не алиас | да | `module_entry` | #323 | issue369: 1.0000 / 0.9167 (n=8) |
+| `command` / `metadata_object_command` | #207, #985 | включается | `artifact_id`; `owner_name` = `<Объект>.<Команда>`; короткое имя — не алиас | да | `module_entry` | #323 | issue369: 1.0000 / 0.9167 (n=8) |
 | `value_manager` / `metadata_object` (Constant) | `scan_value_manager_modules` (#337) | включается | `artifact_id`; `owner_name` | да | `module_entry` | #323; #371 (`Constant/Rate`, ambiguous по `Rate`) | issue369: 1.0000 / 0.9167 (n=8) |
 | `service` / `metadata_object` (HTTPService, WebService) | `scan_service_modules` (#337) | включается | `artifact_id`; `owner_name` | да | `module_entry` | #323; #328 и #371 (`HTTPService/Api`, `HTTPService/Rate`) | issue369: HTTPService 1.0000 / 0.8542, WebService 0.8750 / 0.6042 (по 8) |
 | `object` / `external_data_processor`, `external_report` | `scan_external_object_modules` (#351), только `mode="external"` | включается | `artifact_id`; `owner_name` из `ExternalDataProcessor.json` | да | `module_entry` | `test_search_corpus_issue323.py::test_external_object_module_and_form`; `test_search_api_issue328.py::test_external_scanner_only_in_external_mode` | issue369: 1.0000 / 0.8750 и 1.0000 / 0.9375 (по 8) |
@@ -70,6 +70,12 @@
 | Содержимое разметки формы (`.elem.json`) | `scan_forms` | отдельного документа нет, текст полей в BSL не добавляется | нет | нет | форма без BSL может дать связь | [#940](research/search_quality_issue940.md) | — |
 | Запросы СКД (`Template.bin`, `skd_queries.json`) | `skd_extractor` читает макет и может записать JSON | не входят в поисковый корпус | нет | нет | — | [#940](research/search_quality_issue940.md) | — |
 | карточка владельца `owner:<kind>:<type>:<name>` | строится корпусом | включается для владельцев с подтверждённой связью | только `artifact_id` | да | — | `test_owner_links_and_cards`; #371 (`owner_name` фильтр) | отдельно не измерялась |
+
+В #985 добавлены [команды четырёх типов объектов](bsl_coverage_matrix.md#команды-объектов-985).
+В группе `commands` проверен точный поиск по полному `artifact_id`
+для одноимённых команд всех четырёх типов и справочника
+(`test_command_layouts_issue985.py`). Показатели #369 относятся к прежнему
+набору. Качество семантического поиска по новым типам отдельно не измерялось.
 
 ## Не поддержано и не проверено
 
