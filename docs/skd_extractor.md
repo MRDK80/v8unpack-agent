@@ -92,7 +92,7 @@ print(batch.warnings)            # предупреждения по неуда�
 ## Запись `skd_queries.json` (issue #335)
 
 По умолчанию `extract_skd_queries()` и `extract_all_skd_queries()` пишут
-`skd_queries.json` рядом со входом. С `write_json=False` файлы не создаются и
+`skd_queries.json` в [каталоге своего режима](#конвенция-путей-внешние-отчёты). С `write_json=False` файлы не создаются и
 не изменяются, результат доступен только в возвращаемом объекте. Шаг 10
 `examples/full_pipeline_walkthrough.py` вызывает пакетный режим с
 `write_json=False` и не изменяет выгрузку.
@@ -149,14 +149,52 @@ print(batch.warnings)            # предупреждения по неуда�
 
 ## Конвенция путей (внешние отчёты)
 
+Для одного отчёта передайте его корень в `extract_skd_queries`.
+Если передать весь каталог `export`, экстрактор возьмёт только первый
+макет по порядку путей (здесь A) и запишет результат прямо в `export`.
+
+```text
+export/
+  Report/One/Template/A/Template.bin
+  Report/One/Template/B/Template.bin
+  Report/Two/Template/C/Template.bin
+  skd_queries.json
 ```
-<unpacked_root>/
-  ExternalDataProcessor.obj.bsl                  # BSL модуль отчёта
-  Template/
-    ОсновнаяСхемаКомпоновкиДанных/
-      Template.bin                               # v8-контейнер с XML СКД
-  skd_queries.json                               # извлечённые запросы СКД
+
+На таком же входе `extract_all_skd_queries("export")` группирует макеты
+по объектам. В файле One сначала идут запросы A, затем B. Каждый элемент
+массива содержит только `name` и `query`. Путь к макету доступен в
+`template_path` отдельного результата из `batch.results`.
+
+```text
+export/
+  Report/One/
+    Template/A/Template.bin
+    Template/B/Template.bin
+    skd_queries.json
+  Report/Two/
+    Template/C/Template.bin
+    skd_queries.json
 ```
+
+В относительном пути вида `Report/<имя>/…/Template.bin` владельцем
+служит каталог объекта под первым `Report`. Для остальных путей
+берётся третий родитель файла в пределах входного дерева, а если
+путь короче, то непосредственно каталог файла.
+
+Команда `v8unpack-agent-run export --report-path post-run.json`
+применяет пакетный режим. Сам отчёт runner записывает отдельно.
+
+```text
+post-run.json
+export/
+  Report/One/skd_queries.json
+  Report/Two/skd_queries.json
+```
+
+С `--skip-skd` runner пропускает извлечение и сохраняет прежние файлы СКД.
+Оба вызова Python с `write_json=False` читают макеты без создания, замены
+или удаления файлов.
 
 ## Формат Template.bin
 
