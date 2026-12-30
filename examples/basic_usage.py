@@ -198,6 +198,14 @@ def main() -> None:
 
         # 2) строим карту актуальности
         index = update_forms_index(dump_root, unpacked_root, artifacts)
+        # Дерево не менялось. Без фильтра распаковщик снова получил бы
+        # обе формы. Явно повторяем только неполное извлечение.
+        pending = [key for key, row in index.entries().items() if not row.extraction_ok]
+        retry = unpack_all_forms(dump_root, unpacked_root, demo_unpacker, form_ids=pending)
+        index = update_forms_index(dump_root, unpacked_root, retry, index=index)
+        print("Повторно выбрано форм:", len(retry))
+        print("Неполных форм в индексе:", sum(not row.extraction_ok for row in index.entries().values()))
+
         index_path = unpacked_root / "forms_index.json"
         index.save(index_path)
         print("\nforms_index сохранён:", rel_posix(index_path, base))
