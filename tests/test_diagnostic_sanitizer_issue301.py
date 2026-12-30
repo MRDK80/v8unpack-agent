@@ -236,7 +236,7 @@ def test_spaced_path_in_post_run_report(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     canary = SPACED_CANARIES[kind]
-    monkeypatch.setattr(runner, "scan_forms", _raiser(_canary_error(canary)))
+    monkeypatch.setattr(runner, "_discover_forms", _raiser(_canary_error(canary)))
 
     outcome = runner.run_pipeline(runner.RunOptions(export_root=tmp_path))
 
