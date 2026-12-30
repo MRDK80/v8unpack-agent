@@ -70,6 +70,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from v8unpack_agent._form_index_io import save_index
 from v8unpack_agent._safe_paths import safe_error_text, safe_path_ref
 from v8unpack_agent.chain_data_path import (  # noqa: F401  # реэкспорт для #89
     build_form_attribute_ids,
@@ -1057,9 +1058,9 @@ def parse_elem_json(
     if write_index:
         index_path = form_root / "form_elements_index.json"
         try:
-            index_path.write_text(
-                json.dumps({"form": form_root.name, "elements": elements}, ensure_ascii=False, indent=2),
-                encoding="utf-8",
+            save_index(
+                index_path, {"form": form_root.name, "elements": elements},
+                reject_symlink=True,
             )
         except Exception as exc:  # noqa: BLE001 — best-effort контракт: сбой превращается в диагностику
             warnings.append(f"Не удалось записать {safe_path_ref(index_path)}: "

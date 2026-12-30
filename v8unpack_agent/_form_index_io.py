@@ -1,4 +1,4 @@
-"""Общая запись JSON для двух независимых реестров форм."""
+"""Общая запись JSON для индексов форм и отчёта о дрейфе."""
 from __future__ import annotations
 
 import json
@@ -8,10 +8,14 @@ from contextlib import suppress
 from pathlib import Path
 
 
-def save_index(path: Path, payload: dict) -> Path:
+def save_index(path: Path, payload: dict, *, reject_symlink: bool = False) -> Path:
     """Заменить индекс только после успешной записи и закрытия файла рядом с ним."""
     text = json.dumps(payload, indent=2, ensure_ascii=False)
-    target = path.resolve() if path.is_symlink() else path
+    target = path
+    if path.is_symlink():
+        if reject_symlink:
+            raise OSError("refusing symlink for generated index")
+        target = path.resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
