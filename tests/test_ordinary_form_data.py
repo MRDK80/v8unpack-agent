@@ -146,9 +146,8 @@ def test_missing_raw_record_fails_before_restore(extraction):
         validate_ordinary_form_data(data)
 
 
-def test_add_button_cli_preserves_prototype_and_binds_new_handler(extraction, tmp_path):
-    from v8unpack_agent.ordinary_form_cli import main
-
+@pytest.fixture
+def button_data(extraction):
     root, _ = extraction
     data = capture_ordinary_form(root, "Form/Main")
     anchor = ["0", ["2", "2", "1", "-22"], ["2", "-1", "6", "0"]]
@@ -160,6 +159,14 @@ def test_add_button_cli_preserves_prototype_and_binds_new_handler(extraction, tm
         ["14", '"Action"', "4294967295", "0", "0", "0"], ["0"],
     ]
     data["elements"]["data"]["Main/Action"]["raw"] = prototype_raw
+    return data
+
+
+def test_add_button_cli_preserves_prototype_and_binds_new_handler(button_data, tmp_path):
+    from v8unpack_agent.ordinary_form_cli import main
+
+    data = button_data
+    prototype_raw = data["elements"]["data"]["Main/Action"]["raw"]
     bundle = tmp_path / "form.json"
     bundle.write_text(json.dumps(data), encoding="utf-8")
     source = bundle.read_bytes()
