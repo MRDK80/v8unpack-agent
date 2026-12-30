@@ -6,10 +6,9 @@
       └─► v8unpack.extract() → текстовый слой (BSL виден)
            └─► skd_extractor.extract_skd_queries() → skd_queries.json
 
-Если ``skd_extracted=False`` — агент видит только BSL модуля отчёта.
-Это не ошибка пайплайна, а сигнал о неполноте контекста. Причину
-различает поле ``SkdResult.status`` (issue #287): схема без текстового
-запроса, макет другого вида или доказанная ошибка чтения/разбора.
+При ``skd_extracted=False`` причину показывает ``SkdResult.status`` (issue #287).
+Возможны схема без запроса, макет другого вида, ошибка чтения, разбора
+или публикации. При отказе записи извлечённые данные остаются в памяти.
 
 Запросы извлекаются из элементов схемы, с учётом вложенных наборов.
 Ошибка СКД-шага не влияет на ``extraction_ok`` основного артефакта.
@@ -61,9 +60,9 @@ class SkdResult:
     Attributes
     ----------
     skd_extracted:
-        ``True`` — хотя бы один датасет с запросом найден и сохранён.
+        ``True`` — извлечён запрос и при включённой записи он сохранён.
     datasets:
-        Список словарей ``{"name": str, "query": str}``.
+        Список словарей ``{"name": str, "query": str}``. Сохраняется при ошибке записи.
     warnings:
         Диагностические сообщения (неполнота, отсутствие файла и т.п.).
     status:
@@ -86,6 +85,18 @@ class SkdResult:
     def __post_init__(self) -> None:
         if not self.status:
             self.status = STATUS_QUERY_EXTRACTED if self.skd_extracted else STATUS_ERROR
+
+    def _set_status(
+        self, status: str, warning: str | None = None, *, datasets: list[dict] | None = None,
+    ) -> SkdResult:
+        """При отказе публикации сохранить извлечённые данные и прежнюю диагностику."""
+        self.status = status
+        self.skd_extracted = status == STATUS_QUERY_EXTRACTED
+        if warning is not None:
+            self.warnings.append(warning)
+        if datasets is not None:
+            self.datasets = datasets
+        return self
 
 
 @dataclass
@@ -242,57 +253,42 @@ def _publish_datasets(root: Path, group: list[SkdResult]) -> str | None:
         message = f"Не удалось обновить {_SKD_QUERIES_JSON} ({type(exc).__name__})."
         for result in group:
             if result.skd_extracted or not datasets:
-                result.skd_extracted = False
-                result.status = STATUS_ERROR
-                result.warnings.append(message)
+                result._set_status(STATUS_ERROR, message)
         return message
     return None
 
 
 def _extract_template(template_path: Path) -> SkdResult:
     """Разобрать один Template.bin без записи на диск и классифицировать."""
-    result_warnings: list[str] = []
-    path_text = str(template_path)
-
-    def done(status: str, datasets: list[dict] | None = None) -> SkdResult:
-        return SkdResult(
-            skd_extracted=status == STATUS_QUERY_EXTRACTED,
-            datasets=datasets or [],
-            warnings=result_warnings,
-            status=status,
-            template_path=path_text,
+    result = SkdResult(False, template_path=str(template_path))
+    try:
+        xml_text = _read_xml_from_v8_container(template_path, result.warnings)
+    except Exception as exc:  # noqa: BLE001
+        return result._set_status(
+            STATUS_ERROR, f"Не удалось прочитать {template_path.name}: {sanitize_diagnostic(exc)}"
         )
 
-    try:
-        xml_text = _read_xml_from_v8_container(template_path, result_warnings)
-    except Exception as exc:  # noqa: BLE001
-        result_warnings.append(f"Не удалось прочитать {template_path.name}: {sanitize_diagnostic(exc)}")
-        return done(STATUS_ERROR)
-
     if xml_text is None:
-        return done(STATUS_ERROR)
+        return result._set_status(STATUS_ERROR)
 
     if xml_text.lstrip().startswith("{"):
-        result_warnings.append("Макет другого вида (не СКД).")
-        return done(STATUS_NOT_SCHEMA)
+        return result._set_status(STATUS_NOT_SCHEMA, "Макет другого вида (не СКД).")
 
     try:
         root = ET.fromstring(xml_text)
         if _tag(root) not in _SCHEMA_ROOTS:
-            result_warnings.append("Корень XML не относится к СКД.")
-            return done(STATUS_NOT_SCHEMA)
+            return result._set_status(STATUS_NOT_SCHEMA, "Корень XML не относится к СКД.")
         sets = list(_data_sets(root))
         datasets = _extract_datasets(sets)
     except (ET.ParseError, ValueError, RecursionError):
-        result_warnings.append("Некорректная схема СКД: проверьте XML, уникальность имени и запроса внутри набора.")
-        return done(STATUS_ERROR)
+        return result._set_status(
+            STATUS_ERROR, "Некорректная схема СКД: проверьте XML, уникальность имени и запроса внутри набора."
+        )
     if datasets:
-        return done(STATUS_QUERY_EXTRACTED, datasets)
+        return result._set_status(STATUS_QUERY_EXTRACTED, datasets=datasets)
     if not sets:
-        result_warnings.append("Наборы данных СКД не найдены.")
-        return done(STATUS_SCHEMA_WITHOUT_DATASETS)
-    result_warnings.append("СКД без текстового запроса.")
-    return done(STATUS_SCHEMA_WITHOUT_QUERY)
+        return result._set_status(STATUS_SCHEMA_WITHOUT_DATASETS, "Наборы данных СКД не найдены.")
+    return result._set_status(STATUS_SCHEMA_WITHOUT_QUERY, "СКД без текстового запроса.")
 
 
 def _tag(node: ET.Element) -> str:
