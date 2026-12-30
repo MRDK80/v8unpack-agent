@@ -55,8 +55,9 @@ AI-агентов: форма envelope, коды ошибок, версиони�
 | `fatal_error` | object \| null | `reason_code`, `error_type` (string) |
 | `report` | object | `file_name` (string), `written` (bool), `schema_version` (int) |
 
-`report.file_name` — только последний сегмент `--report-path` по `pathlib`;
-каталоги, абсолютные пути и содержимое модулей в envelope не попадают.
+`report.file_name` содержит только последний сегмент `--report-path`.
+При выводе учитываются разделители POSIX и Windows независимо от ОС.
+Каталоги, абсолютные пути и содержимое модулей в envelope не попадают.
 Временные метки не выводятся, поэтому повторный запуск на тех же данных
 даёт байтово тот же envelope.
 

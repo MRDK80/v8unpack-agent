@@ -7,6 +7,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from v8unpack_agent._cli_diagnostics import DiagnosticParser, diagnostic_line
 from v8unpack_agent.ordinary_form_data import OrdinaryFormDataError
 from v8unpack_agent.ordinary_form_edits import (
     add_ordinary_form_button,
@@ -17,7 +18,7 @@ from v8unpack_agent.skd_edit import replace_skd_query
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="v8unpack-agent")
+    parser = DiagnosticParser(prog="v8unpack-agent")
     commands = parser.add_subparsers(dest="command", required=True)
     restore = commands.add_parser(
         "restore-ordinary-form",
@@ -80,7 +81,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             right_edge=getattr(args, "right_edge", None),
         )
     except OrdinaryFormDataError as exc:
-        print(str(exc), file=sys.stderr)
+        print(diagnostic_line(exc), file=sys.stderr)
         return 2
     except (OSError, UnicodeError, ValueError):
         print("Could not write ordinary form files. Destination must be new.", file=sys.stderr)
@@ -93,7 +94,7 @@ def _edit_skd(args: argparse.Namespace) -> int:
         query = args.query_file.read_text(encoding="utf-8-sig")
         replace_skd_query(args.template, args.destination, dataset=args.dataset, query=query)
     except ValueError as exc:
-        print(str(exc), file=sys.stderr)
+        print(diagnostic_line(exc), file=sys.stderr)
         return 2
     except OSError:
         print("Could not read input or write a new SKD template file.", file=sys.stderr)

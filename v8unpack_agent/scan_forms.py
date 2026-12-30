@@ -1027,11 +1027,11 @@ def _configure_cli_output() -> None:
 
 def main() -> None:
     """CLI-entrypoint для scan_forms."""
-    import argparse
+    from v8unpack_agent._cli_diagnostics import DiagnosticParser
 
     _configure_cli_output()
 
-    parser = argparse.ArgumentParser(
+    parser = DiagnosticParser(
         description="Сканировать cf_export и собрать индекс форм."
     )
     parser.add_argument(
