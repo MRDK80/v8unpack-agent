@@ -77,8 +77,7 @@ from pathlib import Path
 
 from v8unpack_agent import unpack_all_forms, update_forms_index
 from v8unpack_agent.form_artifact import FormArtifact
-from v8unpack_agent.form_identity import FormBinSource, discover_form_sources
-from v8unpack_agent.form_router import form_paths
+from v8unpack_agent.form_identity import FormBinSource
 
 dump_root = Path("unpacked_cf")
 unpacked_root = Path("text_layer")
@@ -86,11 +85,8 @@ unpacked_root = Path("text_layer")
 
 def unpack_one(source: FormBinSource, root: Path) -> FormArtifact:
     """Минимальный распаковщик под канонический контракт."""
-    # Перед проверкой вызовите здесь реальное извлечение из source.bin_path.
-    # Без него этот шаблон вернёт частичный результат.
-    paths = form_paths(root, source.form_id)
-    if paths["object_module"].exists():
-        return FormArtifact.for_source(root, source)
+    # Замените заглушку извлечением из source.bin_path и проверкой
+    # результата текущего вызова. Старый файл мог остаться на диске.
     return FormArtifact.for_source(
         root,
         source,
@@ -99,7 +95,6 @@ def unpack_one(source: FormBinSource, root: Path) -> FormArtifact:
     )
 
 
-sources = discover_form_sources(dump_root)
 artifacts = unpack_all_forms(dump_root, unpacked_root, unpack_one)
 index = update_forms_index(dump_root, unpacked_root, artifacts)
 index.save(Path("forms_index.json"))
@@ -108,6 +103,31 @@ index.save(Path("forms_index.json"))
 Вызывать `discover_form_sources()` вручную нужно только тогда, когда требуется
 собственный отбор или диагностика источников: `unpack_all_forms()` выполняет
 обнаружение самостоятельно.
+
+## Повторная распаковка
+
+При каждом вызове без фильтров `unpack_all_forms()` заново передаёт распаковщику
+все обнаруженные источники, даже если `Form.bin` не менялся. Функция не
+читает `FormsIndex` и не сравнивает даты. На каждый выбранный источник она
+возвращает один `FormArtifact` в порядке отбора, включая частичные результаты.
+
+Для выборочного запуска вызывающая сторона сама определяет новые и изменённые
+источники, добавляет формы с неполным извлечением и передаёт их `form_ids`.
+Пустой список выбирает ноль форм. У пропущенных форм нет артефактов в списке
+этого запуска. Чтобы сохранить остальные записи, передайте прежний индекс
+в `update_forms_index(..., index=index)`. Удалённые источники при таком
+обновлении автоматически не исключаются.
+
+`is_form_stale(entry)` сравнивает только записанные при обновлении индекса
+`bin_mtime` и `unpacked_mtime`. Функция не перечитывает текущий источник и
+не проверяет `extraction_ok`. Равные даты возможны и при изменившихся байтах.
+Пропускайте форму только при подтверждённой неизменности источника и наличии
+полного результата. При сомнениях повторяйте извлечение.
+
+В [исполнимом примере](../examples/basic_usage.py) входное дерево между
+вызовами неизменно. Из двух форм повторно выбирается одна с
+`extraction_ok=False`. Заглушка снова извлекает её частично, поэтому в
+обновлённом индексе по-прежнему две записи и одна неполная форма.
 
 ## Контракт FormUnpacker
 

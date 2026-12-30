@@ -40,11 +40,14 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from sys import float_info
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from v8unpack_agent._form_index_io import save_index
 from v8unpack_agent._safe_paths import sanitize_diagnostic
 from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
+
+if TYPE_CHECKING:
+    from v8unpack_agent.elem_parser import ElemIndexResult
 
 logger = logging.getLogger(__name__)
 
@@ -199,18 +202,26 @@ def _elem_snapshot(form_dir: Path) -> tuple[str | None, str | None]:
             parse_elem_json,  # local import — избегаем цикл
         )
         result = parse_elem_json(form_dir, write_index=False)
-        if not result.elem_index_ok or not result.elements:
-            return None, result.failure_reason
-        structural = [
-            {k: v for k, v in elem.items() if k in _ELEM_STRUCTURAL_KEYS}
-            for elem in result.elements
-        ]
-        payload = json.dumps(structural, sort_keys=True, ensure_ascii=False)
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest(), None
+        return _structure_digest(result)
     except OSError:
         return None, "read_error"
     except Exception:  # noqa: BLE001
         return None, "unsupported_format"
+
+
+def _structure_digest(result: ElemIndexResult) -> tuple[str | None, str | None]:
+    """Хеш только доказанных структурных полей, в порядке парсера."""
+    if not result.elem_index_ok or not result.elements:
+        return None, result.failure_reason
+    structural = [
+        {k: v for k, v in elem.items() if k in _ELEM_STRUCTURAL_KEYS}
+        for elem in result.elements
+    ]
+    try:
+        payload = json.dumps(structural, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        return None, "unsupported_format"
+    return hashlib.sha256(payload).hexdigest(), None
 
 
 def _rel_for_message(path: Path, root: Path) -> str:
@@ -340,6 +351,11 @@ class FormEntry:
 
     elem_failure: str | None = field(default=None, compare=False, repr=False)
     """Причина отсутствия хеша в текущем скане. Не сохраняется в индексе."""
+
+
+def _structure_directory(entry: FormEntry, root: Path) -> Path:
+    """Использовать расположение найденного источника так же, как при сборке контекста."""
+    return (root / entry.elem_json_path).parent if entry.elem_json_path else Path(entry.form_path)
 
 
 def _first_incomplete_warning(entry: FormEntry) -> str | None:
@@ -645,7 +661,6 @@ def _scan_form_dir(
         bsl_mtime = 0.0
 
     bsl_sha256 = _compute_sha256(bsl_path)
-    elem_sha256, elem_failure = _elem_snapshot(form_dir)
     elem_json_path = _find_elem_json_path(form_dir, root)
 
     return FormEntry(
@@ -659,8 +674,6 @@ def _scan_form_dir(
         warnings=warnings,
         bsl_mtime=bsl_mtime,
         bsl_sha256=bsl_sha256,
-        elem_sha256=elem_sha256,
-        elem_failure=elem_failure,
         elem_json_path=elem_json_path,
     )
 
@@ -756,7 +769,6 @@ def _scan_external_form_dir(
         bsl_mtime = 0.0
 
     bsl_sha256 = _compute_sha256(bsl_path)
-    elem_sha256, elem_failure = _elem_snapshot(form_dir)
     elem_json_path = _find_elem_json_path(form_dir, root)
 
     forms.append(FormEntry(
@@ -771,8 +783,6 @@ def _scan_external_form_dir(
         bsl_mtime=bsl_mtime,
         form_elem_path=elem_path.resolve() if elem_path.exists() else None,
         bsl_sha256=bsl_sha256,
-        elem_sha256=elem_sha256,
-        elem_failure=elem_failure,
         elem_json_path=elem_json_path,
     ))
 
@@ -958,8 +968,6 @@ def _collect_elem_only_forms(
             mode,
         )
 
-        elem_sha256, elem_failure = _elem_snapshot(form_dir_abs)
-
         # bsl_path и json_path — заглушки (форма без bsl)
         bsl_stub = (
             form_dir_abs / (container_name + ".obj.bsl")
@@ -981,8 +989,6 @@ def _collect_elem_only_forms(
             warnings=[_format_scan_warning(SCAN_WARNING_FORM_MODULE_MISSING, _ELEM_ONLY_MESSAGE)],
             bsl_mtime=0.0,
             bsl_sha256=None,
-            elem_sha256=elem_sha256,
-            elem_failure=elem_failure,
             elem_json_path=elem_entry.elem_json_path,
         ))
 
@@ -1008,6 +1014,23 @@ def scan_forms(
     ``max_forms`` ограничивает число карточек. При обнаружении следующей
     формы индекс неполон, в ``scan_warnings`` есть ``FORM_BUDGET_EXCEEDED``.
     """
+    index = _discover_forms(cf_export_root, mode, include_elem_only, max_forms=max_forms)
+    for entry in index.forms:
+        directory = _structure_directory(entry, Path(cf_export_root))
+        entry.elem_sha256, entry.elem_failure = _elem_snapshot(directory)
+    if save_to is not None:
+        index.save(Path(save_to))
+    return index
+
+
+def _discover_forms(
+    cf_export_root: Path,
+    mode: Literal["config", "external"],
+    include_elem_only: bool,
+    *,
+    max_forms: int | None = None,
+) -> FormScanIndex:
+    """Обнаружить карточки до разбора. Сохранять можно только после заполнения хешей."""
     if max_forms is not None:
         if isinstance(max_forms, bool) or not isinstance(max_forms, int):
             raise TypeError("max_forms must be an integer or None")
@@ -1038,7 +1061,7 @@ def scan_forms(
             SCAN_WARNING_FORM_BUDGET_EXCEEDED, "form budget exceeded"
         ))
 
-    index = FormScanIndex(
+    return FormScanIndex(
         forms=forms,
         total=len(forms),
         scanned_at=datetime.now(tz=timezone.utc).isoformat(),
@@ -1046,11 +1069,6 @@ def scan_forms(
         reference_types=reference_types,
         scan_root=root.resolve(),
     )
-
-    if save_to is not None:
-        index.save(Path(save_to))
-
-    return index
 
 
 def _configure_cli_output() -> None:

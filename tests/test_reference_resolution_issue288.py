@@ -129,8 +129,8 @@ def _run(monkeypatch, tmp_path: Path, contexts: list):
             return None
 
     it = iter(contexts)
-    monkeypatch.setattr(runner, "scan_forms", lambda *a, **k: _Index())
-    monkeypatch.setattr(runner, "build_form_context", lambda *a, **k: next(it))
+    monkeypatch.setattr(runner, "_discover_forms", lambda *a, **k: _Index())
+    monkeypatch.setattr(runner, "_build_form_context", lambda *a, **k: next(it))
     monkeypatch.setattr(runner, "_fallback_form_id", lambda entry, root: "Catalog/X/F")
     monkeypatch.setattr(runner, "_context_form_id", lambda ctx, fid: fid)
     monkeypatch.setattr(runner, "to_llm_prompt_fragment", lambda ctx, limit: "фрагмент")

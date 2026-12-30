@@ -225,7 +225,7 @@ def test_runner_fatal_message_is_clean(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     canary = CANARIES[kind]
-    monkeypatch.setattr(runner, "scan_forms", _raiser(_canary_error(canary)))
+    monkeypatch.setattr(runner, "_discover_forms", _raiser(_canary_error(canary)))
 
     outcome = runner.run_pipeline(runner.RunOptions(export_root=tmp_path))
 
@@ -317,7 +317,7 @@ def test_sanitizer_failure_through_channels(
     assert all(w == SANITIZER_FAILED_TEXT for w in persisted["scan_warnings"])
     _assert_clean(json.dumps(persisted, ensure_ascii=False), POSIX_CANARY)
 
-    monkeypatch.setattr(runner, "scan_forms", boom)
+    monkeypatch.setattr(runner, "_discover_forms", boom)
     outcome = runner.run_pipeline(runner.RunOptions(export_root=export_root))
     fatal = outcome.report.fatal_error
     assert fatal is not None
