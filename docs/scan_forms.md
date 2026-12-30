@@ -47,6 +47,7 @@ def scan_forms(
     include_elem_only: bool = True,
     *,
     max_forms: int | None = None,
+    owner_index: FormScanIndex | None = None,
 ) -> FormScanIndex: ...
 ```
 
@@ -57,6 +58,7 @@ def scan_forms(
 | `mode` | `"config"` | `config` — структура конфигурации; `external` — распакованные внешние обработки/отчёты (issues #25, #32) |
 | `include_elem_only` | `True` | Добавлять elem-формы без `.obj.bsl`, обнаруженные через `discover_elem_forms` (issue #57) |
 | `max_forms` | `None` | Верхняя граница числа карточек в Python API. Только именованный аргумент |
+| `owner_index` | `None` | [Снимок конфигурации владельца](#ссылки-во-внешних-формах). Только именованный аргумент в режиме `external` |
 
 ## Бюджет форм (#955)
 
@@ -225,8 +227,8 @@ v8unpack материализует каждую форму как `*.elem.json`
 
 Поэтому индекс собирается в той же точке, где обход и так перебирает каталоги
 объектов — отдельного discovery нет, дерево читается один раз. В режиме
-`mode="external"` индекс не собирается: у внешних объектов нет каталогов
-метаданных конфигурации.
+`mode="external"` индекс конфигурации не собирается. Можно передать его
+[явно](#ссылки-во-внешних-формах).
 
 ```python
 from pathlib import Path
@@ -284,6 +286,63 @@ from v8unpack_agent.scan_forms import scan_forms
 index = scan_forms(Path("/path/to/External"), mode="external",
                    save_to=Path("forms_scan_index.json"))
 ```
+
+### Ссылки во внешних формах
+
+В EPF и ERF узел `Pattern` реквизита с маркером `#` сообщает UUID типа.
+Сам по себе он не указывает имя объекта конфигурации. Без данных владельца
+резолвер знает только [платформенные типы](#двухступенчатая-резолюция-ссылочных-типов-165).
+Остальные ссылки сохраняются как `Ref#<uuid>`. Соседние выгрузки не читаются.
+
+Если приложение проверило, что **все** внешние объекты относятся к одной
+конкретной версии конфигурации, передайте её индекс. Для разных владельцев
+сканируйте группы файлов отдельно. Сопоставление по имени файла, сходству
+имён или случайному совпадению UUID в чужой конфигурации недопустимо.
+Для подготовки снимка используйте полную доверенную выгрузку. После её
+изменения заново вызовите `scan_forms`. Библиотека не проверяет совпадение
+версий или принадлежность внешних файлов этой конфигурации.
+
+```python
+from pathlib import Path
+
+from v8unpack_agent.form_context import build_form_context
+from v8unpack_agent.runner import RunOptions, run_pipeline
+from v8unpack_agent.scan_forms import scan_forms
+
+owner = scan_forms(Path("config"))
+root = Path("external")
+index = scan_forms(root, mode="external", owner_index=owner)
+for entry in index.forms:
+    context = build_form_context(entry, root, type_resolver=index.resolve_reference_type)
+
+# Вместо ручной сборки контекстов можно получить агрегаты runner.
+options = RunOptions(root, mode="external", owner_index=owner, include_skd=False)
+resolution = run_pipeline(options).report.reference_resolution
+```
+
+- Для владельца учитываются только поддержанные виды метаданных и слоты
+  1–3 блока `header[0][1]` по правилам #88. Нулевой UUID пропускается.
+  Две записи одного UUID с разными именами типов, включая разный регистр
+  UUID, или пересечение с UUID платформы дают `REFERENCE_UUID_CONFLICT`.
+  Резолвер возвращает `None` для спорного UUID. Остальные имена доступны.
+  При обычном сканировании `config` по-прежнему сохраняется первое имя.
+- `owner_index` принимается только от сканирования `config` в памяти.
+  Отсутствие файла метаданных поддержанного объекта, отсутствие распознанных
+  UUID в нём или обрыв обхода из-за `max_forms` делают снимок непригодным.
+  Его передача, как и передача вручную созданного индекса, результата
+  `FormScanIndex.load`, индекса внешних форм или использование параметра
+  в режиме `config`, вызывает `ValueError`. Если достоверного источника нет,
+  пропустите параметр.
+- Снимок хранит исходные решения по UUID отдельно от изменяемого
+  `reference_types`. Внешняя опись не копирует словарь имён владельца
+  в JSON. Схема 2 не хранит доказательства отсутствия конфликта.
+  После загрузки внешней описи для повторного разрешения вызовите
+  `scan_forms` с проверенным владельцем.
+- `FormContext.object_attributes` содержит полученные типы, а
+  `summary.reference_resolution` отчёта считает разрешённые и оставшиеся
+  ссылки по тем же реквизитам. Разбор `resolved_relations` выполняется
+  отдельно и индекс владельца не использует. [Тесты на EPF и ERF](../tests/test_external_references_issue984.py)
+  проверяют также платформенный тип и неизвестный UUID.
 
 ## Семантика контейнеров
 
@@ -524,7 +583,7 @@ issues #143, #164, #165, #166.
 | `FORM_SCAN_ERROR` | исключение при обходе каталога формы; обход продолжается (best-effort) |
 | `REFERENCE_METADATA_INCOMPLETE` | блок идентификации объекта не содержит UUID |
 | `REFERENCE_TYPES_UNRESOLVED` | непустой остаток `Ref#uuid` после резолюции; эмитирует post-run (`run_pipeline`), не `scan_forms()`; в тексте только счётчики (#288) |
-| `REFERENCE_UUID_CONFLICT` | один UUID указывает на разные имена типов; сохранена первая запись |
+| `REFERENCE_UUID_CONFLICT` | конфликт UUID. В `config` сохранена первая запись, в `external` с владельцем спорный тип остаётся неразрешённым |
 | `SCAN_ROOT_INVALID` | зарезервированный legacy-код; `scan_forms()` не эмитирует его после #234, невалидный корень приводит к `NotADirectoryError` |
 <!-- scan-warning-codes:end -->
 
@@ -630,8 +689,8 @@ Windows. Для сравнения разметки важно, было ли п
 
 ## Двухступенчатая резолюция ссылочных типов (#165)
 
-`FormScanIndex.resolve_reference_type` отвечает на вопрос «какое имя типа
-соответствует UUID» в фиксированном порядке:
+Без `owner_index` метод `FormScanIndex.resolve_reference_type` проверяет
+следующие источники по порядку.
 
 1. `reference_types` — индекс, построенный обходом выгрузки: имена объектов
    самой конфигурации в стиле `CatalogRef.<Имя>`;

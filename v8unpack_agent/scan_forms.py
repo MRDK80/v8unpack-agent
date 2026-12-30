@@ -44,7 +44,10 @@ from typing import TYPE_CHECKING, Literal
 
 from v8unpack_agent._form_index_io import save_index
 from v8unpack_agent._safe_paths import sanitize_diagnostic
-from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
+from v8unpack_agent.platform_reference_types import (
+    PLATFORM_REFERENCE_TYPES,
+    PLATFORM_TYPES_WITHOUT_XDTO_NAME,
+)
 
 if TYPE_CHECKING:
     from v8unpack_agent.elem_parser import ElemIndexResult
@@ -374,6 +377,28 @@ def _first_incomplete_warning(entry: FormEntry) -> str | None:
 
 
 @dataclass
+class _OwnerReferences:
+    """Снимок слотов владельца до потери конфликтов в плоском индексе #88."""
+
+    types: dict[str, str | None] = field(default_factory=dict)
+    complete: bool = True
+
+    def add(self, uuid: str, type_name: str) -> None:
+        key = uuid.lower()
+        if key == "00000000-0000-0000-0000-000000000000":
+            return
+        if (
+            key in PLATFORM_REFERENCE_TYPES
+            or key in PLATFORM_TYPES_WITHOUT_XDTO_NAME
+            or (key in self.types and self.types[key] != type_name)
+        ):
+            # Следующее совпадение с одним из имён не снимает конфликт.
+            self.types[key] = None
+        else:
+            self.types[key] = type_name
+
+
+@dataclass
 class FormScanIndex:
     """Результат сканирования cf_export."""
 
@@ -387,6 +412,11 @@ class FormScanIndex:
     scan_root: Path | None = None
     """Корень сканирования. Runtime-only: в сериализацию не попадает (#239)."""
 
+    # Текущий снимок config или явно присоединённые сведения для external.
+    # Их нет в сериализации v2, поэтому load не может подтвердить владельца.
+    _owner_snapshot: _OwnerReferences | None = field(default=None, init=False, repr=False, compare=False)
+    _external_types: dict[str, str | None] | None = field(default=None, init=False, repr=False, compare=False)
+
     def resolve_reference_type(self, uuid: str) -> str | None:
         """UUID -> имя ссылочного типа либо ``None`` (issues #88, #165).
 
@@ -396,9 +426,12 @@ class FormScanIndex:
         :func:`~v8unpack_agent.object_decoder.decode_object_attributes`
         сохраняет ``Ref#uuid``.
 
-        Первая ступень приоритетнее статики: объекты конфигурации не
-        перекрываются платформенной таблицей.
+        В config первая ступень приоритетнее статики. Для external
+        с явным владельцем она заменяется его однозначными записями.
+        Коллизия в этом режиме даёт None даже для платформенного UUID.
         """
+        if self._external_types is not None:
+            return self._external_types.get(uuid.lower(), PLATFORM_REFERENCE_TYPES.get(uuid))
         indexed = self.reference_types.get(uuid)
         if indexed is not None:
             return indexed
@@ -584,6 +617,7 @@ def _collect_reference_type(
     object_name: str,
     reference_types: dict[str, str],
     scan_warnings: list[str],
+    owner: _OwnerReferences,
 ) -> None:
     """Дополнить индекс UUID → имя типа в точке уже идущего обхода (issue #88).
 
@@ -599,10 +633,12 @@ def _collect_reference_type(
     candidates = (obj_dir / f"{object_type}.json", obj_dir / f"{object_name}.json")
     object_json = next((path for path in candidates if path.is_file()), None)
     if object_json is None:
+        owner.complete = False
         return
 
     uuids = _metadata_object_uuids(object_json)
     if not uuids:
+        owner.complete = False
         scan_warnings.append(
             _format_scan_warning(
                 SCAN_WARNING_REFERENCE_METADATA_INCOMPLETE,
@@ -613,6 +649,7 @@ def _collect_reference_type(
 
     type_name = f"{prefix}.{object_name}"
     for uuid in uuids:
+        owner.add(uuid, type_name)
         previous = reference_types.get(uuid)
         if previous is None:
             reference_types[uuid] = type_name
@@ -841,13 +878,14 @@ def _scan_config(
     root: Path,
     forms: list[FormEntry],
     scan_warnings: list[str],
-    reference_types: dict[str, str] | None = None,
+    reference_types: dict[str, str],
+    owner: _OwnerReferences,
     *,
     max_forms: int | None,
 ) -> None:
     """Обход структуры конфигурации (4- и 3-уровневый layout). Логика #9/#13.
 
-    Если передан ``reference_types``, тот же обход попутно наполняет индекс
+    Тот же обход попутно наполняет индекс
     ссылочных типов (issue #88) — без второго discovery.
     """
     for type_dir in sorted(root.iterdir()):
@@ -875,10 +913,9 @@ def _scan_config(
                 continue
             object_name = obj_dir.name
 
-            if reference_types is not None:
-                _collect_reference_type(
-                    obj_dir, object_type, object_name, reference_types, scan_warnings
-                )
+            _collect_reference_type(
+                obj_dir, object_type, object_name, reference_types, scan_warnings, owner
+            )
 
             for container_dir in sorted(obj_dir.iterdir()):
                 if not _is_form_container(container_dir):
@@ -995,6 +1032,16 @@ def _collect_elem_only_forms(
         existing_form_paths.add(form_dir_abs)
 
 
+def _owner_types(mode: str, owner_index: FormScanIndex | None) -> dict[str, str | None] | None:
+    if owner_index is None:
+        return None
+    if mode != "external":
+        raise ValueError("owner_index requires external mode")
+    if not isinstance(owner_index, FormScanIndex) or owner_index._owner_snapshot is None:
+        raise ValueError("owner_index requires a complete in-memory config scan")
+    return owner_index._owner_snapshot.types
+
+
 def scan_forms(
     cf_export_root: Path,
     save_to: Path | None = None,
@@ -1002,19 +1049,24 @@ def scan_forms(
     include_elem_only: bool = True,
     *,
     max_forms: int | None = None,
+    owner_index: FormScanIndex | None = None,
 ) -> FormScanIndex:
     """Обойти ``cf_export_root`` и собрать FormScanIndex.
 
     В режиме ``config`` тот же обход попутно строит индекс ссылочных типов
     (``FormScanIndex.reference_types``, issue #88). Ошибка отдельной формы не
-    останавливает обход (best-effort).
+    останавливает обход (best-effort). Для ``external`` можно явно передать
+    ``owner_index`` от свежего сканирования конфигурации владельца. Связь
+    выгрузок удостоверяет вызывающий код. Индекс с диска не подходит.
 
     ``cf_export_root`` должен существовать и быть директорией; иначе
     выбрасывается ``NotADirectoryError``.
     ``max_forms`` ограничивает число карточек. При обнаружении следующей
     формы индекс неполон, в ``scan_warnings`` есть ``FORM_BUDGET_EXCEEDED``.
     """
-    index = _discover_forms(cf_export_root, mode, include_elem_only, max_forms=max_forms)
+    index = _discover_forms(
+        cf_export_root, mode, include_elem_only, max_forms=max_forms, owner_index=owner_index,
+    )
     for entry in index.forms:
         directory = _structure_directory(entry, Path(cf_export_root))
         entry.elem_sha256, entry.elem_failure = _elem_snapshot(directory)
@@ -1029,6 +1081,7 @@ def _discover_forms(
     include_elem_only: bool,
     *,
     max_forms: int | None = None,
+    owner_index: FormScanIndex | None = None,
 ) -> FormScanIndex:
     """Обнаружить карточки до разбора. Сохранять можно только после заполнения хешей."""
     if max_forms is not None:
@@ -1044,12 +1097,18 @@ def _discover_forms(
     forms: list[FormEntry] = []
     scan_warnings: list[str] = []
     reference_types: dict[str, str] = {}
+    external_types = _owner_types(mode, owner_index)
+    owner = _OwnerReferences()
 
     try:
         if mode == "external":
+            if external_types and None in external_types.values():
+                scan_warnings.append(_format_scan_warning(
+                    SCAN_WARNING_REFERENCE_UUID_CONFLICT, "conflicting owner UUIDs left unresolved"
+                ))
             _scan_external(root, forms, scan_warnings, max_forms)
         else:
-            _scan_config(root, forms, scan_warnings, reference_types, max_forms=max_forms)
+            _scan_config(root, forms, scan_warnings, reference_types, owner, max_forms=max_forms)
 
         if include_elem_only:
             existing_form_paths = {e.form_path.resolve() for e in forms}
@@ -1057,11 +1116,12 @@ def _discover_forms(
                 root, existing_form_paths, forms, scan_warnings, mode, max_forms=max_forms
             )
     except _FormBudgetExceeded:
+        owner.complete = False
         scan_warnings.append(_format_scan_warning(
             SCAN_WARNING_FORM_BUDGET_EXCEEDED, "form budget exceeded"
         ))
 
-    return FormScanIndex(
+    index = FormScanIndex(
         forms=forms,
         total=len(forms),
         scanned_at=datetime.now(tz=timezone.utc).isoformat(),
@@ -1069,6 +1129,10 @@ def _discover_forms(
         reference_types=reference_types,
         scan_root=root.resolve(),
     )
+    if mode == "config" and owner.complete:
+        index._owner_snapshot = owner
+    index._external_types = external_types
+    return index
 
 
 def _configure_cli_output() -> None:
