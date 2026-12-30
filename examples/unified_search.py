@@ -151,13 +151,13 @@ def _run() -> None:
         )
         exact = search_with_context(
             fragmentation, selected["form"].artifact_id,
-            search_mode="exact", max_chars=-1,
+            search_mode="exact", representation="framed", max_chars=-1,
         )
         _check(exact.search_kind == "exact" and bool(exact.text), "exact_form")
         _check(exact.to_dict() != exact.to_dict(include_text=True), "include_text")
         print(f"Точный id формы: search={exact.search_kind}; context={exact.status}")
         ambiguous = search_with_context(
-            fragmentation, "ФормаКарточки", max_chars=-1,
+            fragmentation, "ФормаКарточки", representation="framed", max_chars=-1,
         )
         _check(ambiguous.search_kind == "ambiguous", "ambiguous_name")
         _check(len(ambiguous.dispatch.result.hits) == 2, "alternatives")
@@ -165,20 +165,20 @@ def _run() -> None:
         filtered = search_with_context(
             fragmentation, selected["manager"].artifact_id,
             search_mode="exact", filters=SearchFilters(module_kinds=("manager",)),
-            max_chars=-1,
+            representation="framed", max_chars=-1,
         )
         _check(filtered.search_kind == "exact", "module_filter")
         _check(filtered.dispatch.result.hits[0].artifact.module_kind == "manager", "manager_kind")
         print("Фильтр module_kind=manager: search=exact")
         empty = search_with_context(
             fragmentation, "несуществующий точный идентификатор",
-            search_mode="exact", max_chars=-1,
+            search_mode="exact", representation="framed", max_chars=-1,
         )
         _check(empty.search_kind == "empty", "exact_miss")
         print("Точный промах: search=empty")
         semantic = search_with_context(
             fragmentation, "печать карточка товара", search_mode="semantic",
-            top_k=3, index=index, embedder=embedder, max_chars=-1,
+            top_k=3, index=index, embedder=embedder, representation="framed", max_chars=-1,
         )
         _check(semantic.search_kind == "semantic", "semantic_query")
         hits = semantic.dispatch.result.hits
@@ -187,14 +187,14 @@ def _run() -> None:
         print(f"Смысловой запрос: search=semantic; candidates={len(hits)}")
         unavailable = search_with_context(
             fragmentation, "печать карточка товара", search_mode="semantic",
-            index=index, max_chars=-1,
+            index=index, representation="framed", max_chars=-1,
         )
         error = unavailable.dispatch.result.error
         _check(error is not None and error.code == "index_not_ready", "missing_embedder")
         print("Без эмбеддера: search=error; code=index_not_ready")
         limited = search_with_context(
             fragmentation, selected["form"].artifact_id,
-            search_mode="exact", max_chars=0,
+            search_mode="exact", representation="framed", max_chars=0,
         )
         _check(limited.status == "insufficient_budget", "zero_budget")
         _check(not limited.text, "empty_context")
