@@ -2,6 +2,19 @@
 
 ## Не выпущено
 
+- [#985](https://github.com/MRDK80/v8unpack-agent/issues/985). В `ModuleIndex` и точном поиске доступны команды
+  `AccumulationRegister`, `DocumentJournal`, `ExchangePlan` и `Task`.
+  Формат индекса сохранён.
+
+- [#984](https://github.com/MRDK80/v8unpack-agent/issues/984). В `scan_forms` и `RunOptions` добавлен необязательный `owner_index`
+  для внешних форм. Индекс принадлежит явно указанной конфигурации. Неоднозначные
+  UUID остаются неразрешёнными.
+
+- [#983](https://github.com/MRDK80/v8unpack-agent/issues/983). Декодер реквизитов сохраняет варианты `Pattern` и квалификаторы
+  в `TypeVariants`, а полноту разбора отражает в `TypeComplete`. Для составного
+  типа `Type` равен `None` вместо первой альтернативы. Одиночные подтверждённые
+  типы сохраняют прежнее значение `Type`.
+
 - [Каталог CLI 1.2](https://github.com/MRDK80/v8unpack-agent/issues/979).
   В `v8unpack-agent-run --describe-cli` добавлены четыре команды редактора
   `v8unpack-agent` с параметрами, кодами выхода и операциями над файлами.

@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Literal
@@ -108,6 +108,7 @@ from v8unpack_agent.scan_forms import (
     _discover_forms,
     _first_incomplete_warning,
     _format_scan_warning,
+    _owner_types,
     _structure_digest,
     _structure_directory,
 )
@@ -186,6 +187,9 @@ class RunOptions:
         Корень уже распакованной выгрузки. Распаковка в задачу не входит.
     mode:
         Режим сканирования форм: конфигурация или внешние обработки.
+    owner_index:
+        Для внешних форм можно передать явный снимок конфигурации владельца
+        от ``scan_forms``. Принадлежность проверяет вызывающая сторона.
     include_common_modules:
         ``False`` полностью отключает обнаружение общих модулей.
     include_skd:
@@ -224,8 +228,10 @@ class RunOptions:
     include_dynamic_analysis: bool = False
     include_common_form_creation: bool = False
     common_form_max_depth: int | None = None
+    owner_index: FormScanIndex | None = field(default=None, kw_only=True, repr=False, hash=False)
 
     def __post_init__(self) -> None:
+        _owner_types(self.mode, self.owner_index)
         if self.representation not in ("legacy", "framed"):
             raise ValueError("representation: ожидается 'legacy' или 'framed'")
         depth = self.common_form_max_depth
@@ -337,6 +343,7 @@ def _run_pipeline(options: RunOptions, started_at: str) -> RunOutcome:
             export_root,
             mode=options.mode,
             include_elem_only=True,
+            owner_index=options.owner_index,
         )
     except Exception as exc:  # noqa: BLE001
         fatal = _fatal_error(FATAL_SCAN_FAILED, exc)

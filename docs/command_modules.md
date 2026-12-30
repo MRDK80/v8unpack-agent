@@ -8,12 +8,12 @@
 
 ## Доказанные классы команд
 
-Классы взяты только из строк исследования #202
-([`docs/research/bsl_module_inventory_issue202.md`](research/bsl_module_inventory_issue202.md))
-с `module_kind=command` и доказательством `designer_content_match_A`:
-текст файлов v8unpack совпал с `Ext/CommandModule.bsl` выгрузки
-Конфигуратором в файлы. Все шесть строк #202 с `module_kind=command` имеют
-это доказательство; других классов команд исследование не обнаружило.
+Первые шесть строк таблицы подтверждены
+[сверкой #202](research/bsl_module_inventory_issue202.md) с
+`Ext/CommandModule.bsl` из выгрузки Конфигуратора (`designer_content_match_A`).
+Для последних четырёх строк основание другое. В дополнительной выгрузке
+проверены связи команды с владельцем по UUID, имена и процедура обработки
+команды. [Методика и ограничения #985](bsl_coverage_matrix.md#команды-объектов-985).
 
 | Класс | `owner_kind` | `metadata_type` | Относительный путь модуля |
 |---|---|---|---|
@@ -23,6 +23,10 @@
 | команда документа | `metadata_object_command` | `Document` | `Document/<Объект>/DocumentCommand/<Команда>/DocumentCommand.obj.bsl` |
 | команда регистра сведений | `metadata_object_command` | `InformationRegister` | `InformationRegister/<Объект>/InformationRegisterCommand/<Команда>/InformationRegisterCommand.obj.bsl` |
 | команда отчёта | `metadata_object_command` | `Report` | `Report/<Объект>/ReportCommand/<Команда>/ReportCommand.obj.bsl` |
+| команда регистра накопления | `metadata_object_command` | `AccumulationRegister` | `AccumulationRegister/<Объект>/AccumulationRegisterCommand/<Команда>/AccumulationRegisterCommand.obj.bsl` |
+| команда журнала документов | `metadata_object_command` | `DocumentJournal` | `DocumentJournal/<Объект>/DocumentJournalCommand/<Команда>/DocumentJournalCommand.obj.bsl` |
+| команда плана обмена | `metadata_object_command` | `ExchangePlan` | `ExchangePlan/<Объект>/ExchangePlanCommand/<Команда>/ExchangePlanCommand.obj.bsl` |
+| команда задачи | `metadata_object_command` | `Task` | `Task/<Объект>/TaskCommand/<Команда>/TaskCommand.obj.bsl` |
 
 Вид владельца и вид модуля различаются: `module_kind` у всех записей —
 `command`, а `owner_kind` показывает, общая это команда или команда
@@ -33,8 +37,8 @@
 
 | Случай | Причина |
 |---|---|
-| команды других типов (`BusinessProcess`, `Task`, `ExchangePlan`, `Enum`, `AccumulationRegister`, `ChartOfCharacteristicType`, ...) | в #202 файлы `<Type>Command.obj.bsl` не встретились ни в одной выгрузке; классифицировать догадкой нельзя |
-| расширения, внешние обработки и отчёты | в #202 not_detected |
+| команды других типов (`BusinessProcess`, `Enum`, `ChartOfCharacteristicType` и другие) | требуется отдельное подтверждение по выгрузке |
+| специальные имена файлов команд расширений, внешних обработок и отчётов | не подтверждены. Для расширений с общим layout действуют [правила #435](modules.md#модули-расширения-435) |
 | raw-layout и выгрузка Конфигуратором (`Commands/<Команда>/Ext/CommandModule.bsl`, `CommonCommands/...`) | исследован только normalized-layout v8unpack |
 | контейнер команд с чужим именем (`Catalog/<Объект>/DocumentCommand/...`) или в другом регистре | не соответствует доказанному layout |
 

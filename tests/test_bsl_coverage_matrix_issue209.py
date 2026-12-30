@@ -1,6 +1,6 @@
 """Итоговая матрица BSL-покрытия: сквозной синтетический fixture (issue #209).
 
-Fixture содержит все доказанные в #202 layout индекса модулей, форму, общий
+Fixture содержит все подтверждённые варианты индекса модулей, форму, общий
 модуль, граничные состояния и неподдержанные файлы. Данные синтетические:
 имена владельцев условные, production-выгрузка не используется.
 """
@@ -26,7 +26,10 @@ README = REPO_ROOT / "README.md"
 
 BSL = "Процедура Тест()\nКонецПроцедуры\n".encode()
 OWNER = "Alpha"
-COMMAND_TYPES = ("Catalog", "DataProcessor", "Document", "InformationRegister", "Report")
+COMMAND_TYPES = (
+    "AccumulationRegister", "Catalog", "DataProcessor", "Document", "DocumentJournal",
+    "ExchangePlan", "InformationRegister", "Report", "Task",
+)
 SERVICE_TYPES = ("HTTPService", "WebService")
 FORM_ID = "Catalog/Alpha/CatalogForm/Main"
 COMMON_MODULE_ID = "CommonModule/Shared/CommonModule.obj.bsl"
@@ -139,7 +142,7 @@ def _without_time(outcome: RunOutcome) -> dict[str, Any]:
 def test_fixture_covers_every_proven_layout() -> None:
     kinds = set(_supported().values())
     assert kinds == set(MODULE_KINDS) - {"form", "common_module"}
-    assert len(_supported()) == 36
+    assert len(_supported()) == 40
 
 
 def test_end_to_end_module_statuses(tmp_path: Path) -> None:
