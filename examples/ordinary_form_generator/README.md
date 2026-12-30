@@ -601,6 +601,16 @@ Shift+Tab. Скрытые и недоступные элементы при та
 Ссылки на все планы счетов задаются `"cfg:ChartOfAccountsRef"` или
 `{"typeId":"ac606d60-0209-4159-8e4c-794bc091ce38"}` (#867).
 
+В реквизитах и `editorType` обычной формы также доступны следующие `typeId` (#1002).
+
+| Тип | UUID |
+|---|---|
+| Общая ссылка на планы видов характеристик | `99892482-ed55-4fb5-a7f7-20888820a758` |
+| Вид счета | `872f7198-7083-4e3e-b57e-a2a9802c769e` |
+| Тип диаграммы | `5878e725-50de-4998-b589-3c56ea63e735` |
+| Цвет | `9cd510c7-abfc-11d4-9434-004095e12fc7` |
+| Стандартная дата начала | `0387f3a2-7df5-4804-948b-4580a51e4a15` |
+
 Для именованных типов укажите `--metadata-root` с каталогом XML-выгрузки.
 Типы из XML определяются по URI пространства имён. Например,
 `ent:ComparisonType` и `enterprise:ComparisonType` эквивалентны, если оба
@@ -622,7 +632,8 @@ Shift+Tab. Скрытые и недоступные элементы при та
 `DocumentList`, `DocumentJournalList`, `BusinessProcessList`, `TaskList`,
 `EnumList`, `ExchangePlanList`, `FilterCriterionList`, `ChartOfCharacteristicTypesList`,
 `ChartOfAccountsList`, `ChartOfCalculationTypesList`, `AccountingRegisterList`)
-или `InformationRegisterRecordSet`. Табличное поле сохраняет тип реквизита
+или именованного набора записей (`AccountingRegisterRecordSet`,
+`AccumulationRegisterRecordSet`, `InformationRegisterRecordSet`). Табличное поле сохраняет тип реквизита
 и использует поставщика данных соответствующей коллекции. Модуль формы
 может обратиться к списку и настроить его отбор. Декларация `columns`
 создаёт колонки у реквизита `valueTable`.
@@ -1309,6 +1320,14 @@ BSL-действия остаётся прежней (#593).
 У вложенного `tableField` свой размер области просмотра тоже можно
 задать через `pageSize`. Внутри листа рамка с `title: ""` сохраняет
 отсутствие подписи; `commandPanel` с `commands: []` содержит ноль явных команд.
+
+При структурном переносе формы 0-27 используйте
+`sheet_control_transfer.transfer_sheet_controls(raw[-1], path, describe_properties)`
+для заполнения `controls` из записи поля, которую вернул saby (#1005).
+Функция читает вложенные панели, поля ввода, надписи и рамки. Она сохраняет
+порядок элементов, страницы, координаты и размещение на листе.
+В `describe_properties(control, native_record, path)` передайте привязки,
+типы редакторов и обработчики из контекста исходной формы.
 
 В `grid` размеры указывают в единицах свойств 1С `ШиринаКолонки` (шаг 1/8)
 и `ВысотаСтроки` (шаг 1/4); `null` в массиве оставляет обычный размер.
