@@ -143,7 +143,7 @@ def test_mixed_builder_runner_and_report_share_one_index(tmp_path,monkeypatch):
     meta.write_bytes(encoded(metadata));elem.write_bytes(encoded(elements));module.write_bytes(MIXED.encode('utf-8'))
     entry=FormEntry('CommonForm','','','Demo',folder,module,meta,elem_json_path=elem.relative_to(tmp_path))
     context=build_form_context(entry,tmp_path,include_dynamic_analysis=True)
-    monkeypatch.setattr(runner,'scan_forms',lambda *a,**kw:FormScanIndex(forms=[entry]))
+    monkeypatch.setattr(runner,'_discover_forms',lambda *a,**kw:FormScanIndex(forms=[entry]))
     result=runner.run_pipeline(runner.RunOptions(tmp_path,include_common_modules=False,
         include_skd=False,include_reference_resolution=False,include_dynamic_analysis=True))
     metrics=context.dynamic_analysis.metrics();summary=result.report.dynamic_analysis.to_dict()
