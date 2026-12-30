@@ -28,7 +28,11 @@ WINDOWS_SEPARATOR = chr(92)
 
 
 def _catalog() -> dict[str, Any]:
-    return catalog.build_catalog()
+    return cli._build_catalog(cli.build_parser())
+
+
+def _parsers() -> dict[str, argparse.ArgumentParser]:
+    return catalog.command_parsers(cli.build_parser(), search_cli.build_parser())
 
 
 def _command(name: str) -> dict[str, Any]:
@@ -39,7 +43,7 @@ def _command(name: str) -> dict[str, Any]:
 
 
 def _parser(name: str) -> argparse.ArgumentParser:
-    return catalog._parsers()[name]
+    return _parsers()[name]
 
 
 def _parses(parser: argparse.ArgumentParser, argv: list[str]) -> bool:
@@ -73,6 +77,17 @@ def _minimal_argv(name: str, params: list[dict[str, Any]]) -> list[str]:
 # --- форма каталога ------------------------------------------------------------
 
 
+def test_catalog_and_search_do_not_import_entry_points() -> None:
+    script = """
+import sys
+import v8unpack_agent._cli_catalog
+assert 'v8unpack_agent.search_cli' not in sys.modules
+import v8unpack_agent.search_cli
+assert 'v8unpack_agent.cli' not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", script], cwd=REPO_ROOT, check=True)
+
+
 def test_catalog_envelope_and_contract_link() -> None:
     data = _catalog()
     assert data["schema_version"] == "1.2"
@@ -86,7 +101,7 @@ def test_catalog_envelope_and_contract_link() -> None:
 
 def test_catalog_lists_exactly_parser_commands() -> None:
     names = [item["name"] for item in _catalog()["commands"]]
-    assert sorted(names) == list(catalog.parser_commands())
+    assert sorted(names) == sorted(_parsers())
     assert len(names) == len(set(names))
 
 
@@ -102,18 +117,18 @@ def test_new_parser_command_breaks_catalog(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(search_cli, "build_parser", extended)
     registry = {spec.name for spec in catalog.COMMANDS}
-    assert "search_cli extra" in catalog.parser_commands()
-    assert set(catalog.parser_commands()) != registry
+    assert "search_cli extra" in _parsers()
+    assert set(_parsers()) != registry
 
 
 def test_registry_covers_parser_commands() -> None:
-    assert set(catalog.parser_commands()) == {spec.name for spec in catalog.COMMANDS}
+    assert set(_parsers()) == {spec.name for spec in catalog.COMMANDS}
 
 
 # --- эквивалентность параметров поведению parser ---------------------------------
 
 
-@pytest.mark.parametrize("name", catalog.parser_commands())
+@pytest.mark.parametrize("name", sorted(_parsers()))
 def test_parameter_names_match_parser(name: str) -> None:
     parser = _parser(name)
     expected = set()
@@ -124,7 +139,7 @@ def test_parameter_names_match_parser(name: str) -> None:
     assert {p["name"] for p in _command(name)["parameters"]} == expected
 
 
-@pytest.mark.parametrize("name", catalog.parser_commands())
+@pytest.mark.parametrize("name", sorted(_parsers()))
 def test_required_flags_match_parser_behaviour(name: str) -> None:
     params = _command(name)["parameters"]
     parser = _parser(name)
@@ -141,7 +156,7 @@ def test_required_flags_match_parser_behaviour(name: str) -> None:
         assert not _parses(parser, reduced), f"{param['name']} не обязателен в parser"
 
 
-@pytest.mark.parametrize("name", catalog.parser_commands())
+@pytest.mark.parametrize("name", sorted(_parsers()))
 def test_types_and_choices_match_parser_behaviour(name: str) -> None:
     params = _command(name)["parameters"]
     parser = _parser(name)
@@ -174,7 +189,7 @@ def test_value_registries_are_enforced_by_cli(tmp_path: Path) -> None:
     assert cli.main([*base, "--module-group", "no-such-group"]) == cli.EXIT_BAD_INPUT
 
 
-@pytest.mark.parametrize("name", catalog.parser_commands())
+@pytest.mark.parametrize("name", sorted(_parsers()))
 def test_side_effects_reference_parser_parameters(name: str) -> None:
     names = {p["name"] for p in _command(name)["parameters"]}
     for effect in _command(name)["side_effects"]:
@@ -285,7 +300,7 @@ def test_exit_codes_match_real_invocations(
     assert observed == declared
 
 
-@pytest.mark.parametrize("name", catalog.parser_commands())
+@pytest.mark.parametrize("name", sorted(_parsers()))
 def test_usage_error_is_universal(name: str, capsys: pytest.CaptureFixture[str]) -> None:
     argv = ["--no-such-flag"]
     if name.startswith("search_cli"):
@@ -382,8 +397,9 @@ def test_introspection_is_side_effect_free_and_deterministic(tmp_path: Path) -> 
     assert outputs[0] == outputs[1]
 
 
-def test_catalog_has_no_paths_or_internal_api() -> None:
-    text = catalog.render_catalog()
+def test_catalog_has_no_paths_or_internal_api(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--describe-cli"]) == cli.EXIT_OK
+    text = capsys.readouterr().out
     assert str(REPO_ROOT) not in text
     assert WINDOWS_SEPARATOR not in text
     assert "_cli_catalog" not in text

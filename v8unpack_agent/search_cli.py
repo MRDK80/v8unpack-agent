@@ -42,7 +42,7 @@ stdout — один канонический JSON (``to_canonical_json``) схе
 5      error      ``snapshot_write_failed`` или ``snapshot_recovery_required`` при ``build``.
 =====  =========  ==========================================================
 
-Значения — константы :mod:`v8unpack_agent.cli`. stderr — только однострочные
+Общие коды доступны через :mod:`v8unpack_agent.cli`. stderr — только однострочные
 санитизированные сообщения без traceback и текста исключений.
 
 Эмбеддер
@@ -65,14 +65,14 @@ from pathlib import Path
 from typing import Any, NoReturn, cast
 
 from v8unpack_agent._cli_diagnostics import diagnostic_line
-from v8unpack_agent._search_snapshot_pair import save_index_pair
-from v8unpack_agent.cli import (
+from v8unpack_agent._cli_exit_codes import (
     EXIT_BAD_INPUT,
     EXIT_DEGRADED,
     EXIT_FATAL,
     EXIT_OK,
     EXIT_WRITE_ERROR,
 )
+from v8unpack_agent._search_snapshot_pair import save_index_pair
 from v8unpack_agent.modules import MODULE_KINDS, OWNER_KINDS, ModuleKind, OwnerKind
 from v8unpack_agent.runner import MODULE_GROUPS
 from v8unpack_agent.search_api import (

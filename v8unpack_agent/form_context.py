@@ -84,9 +84,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from v8unpack_agent._form_element_types import DATA_ELEMENT_TYPES
 from v8unpack_agent._safe_paths import sanitize_diagnostic
 from v8unpack_agent.catalog_resolver import object_json_path, resolve_data_path
-from v8unpack_agent.coverage_metric import DATA_ELEMENT_TYPES
 from v8unpack_agent.elem_parser import ElemIndexResult, _find_elem_json, parse_elem_json
 from v8unpack_agent.form_summary import (
     FormSummary,
