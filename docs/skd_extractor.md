@@ -1,31 +1,70 @@
 # Внешние отчёты (.erf) и СКД (skd_extractor)
 
-`.erf`-файлы распаковываются в два шага:
+## Распаковка внешнего отчёта
 
-```
-my_report.erf
-  └─► unpack_erf() / v8unpack.extract() → текстовый слой
-       └─► extract_skd_queries()         → skd_queries.json
-```
+Для файла `.erf` вызовите [`unpack_erf(erf_path, unpacked_root, unpacker)`](../v8unpack_agent/pipeline.py).
+Третий аргумент обязателен. Это функция типа `ErfUnpacker`, которая
+принимает два пути (`Path`), создаёт текстовый слой и возвращает
+`FormArtifact`. Затем `unpack_erf` сам извлекает запросы СКД.
+
+Пример можно выполнить целиком без 1С. Заглушка принимает только
+синтетические файлы, в которых вместо бинарного контейнера лежит XML.
+Для настоящего отчёта передайте свой адаптер распаковщика.
 
 ```python
+import json
 from pathlib import Path
-from v8unpack_agent import unpack_erf
+from tempfile import TemporaryDirectory
+
+from v8unpack_agent import FormArtifact, unpack_erf
 from v8unpack_agent.pipeline import ErfUnpacker
 
 
-def read_report(unpacker: ErfUnpacker):
-    root = Path("text_layer/my_report")
-    result = unpack_erf(Path("my_report.erf"), root, unpacker)
-    if result.skd_extracted:
-        return root / "skd_queries.json"
-    print(result.extraction_warnings)
-    return None
+def unpack_demo(source: Path, root: Path) -> FormArtifact:
+    template = root / "Template" / "Schema" / "Template.bin"
+    template.parent.mkdir(parents=True)
+    template.write_bytes(source.read_bytes())
+    module = root / "ExternalDataProcessor.obj.bsl"
+    module.write_text("// Demo", encoding="utf-8")
+    return FormArtifact(source.stem, {"object_module": module}, extraction_ok=True)
+
+
+unpacker: ErfUnpacker = unpack_demo
+with TemporaryDirectory() as work:
+    folder = Path(work)
+    source = folder / "demo.erf"
+    source.write_text(
+        "<Schema><dataSet><name>A</name><query>SELECT 1</query></dataSet></Schema>",
+        encoding="utf-8-sig",
+    )
+    root = folder / "demo"
+    artifact = unpack_erf(source, root, unpacker)
+    assert artifact.extraction_ok and artifact.skd_extracted
+    rows = json.loads((root / "skd_queries.json").read_text(encoding="utf-8"))
+    assert rows == [{"name": "A", "query": "SELECT 1"}]
+    print(artifact.name, rows[0]["query"])
+
+    other = folder / "object.erf"
+    other.write_text("<Schema><dataSet/></Schema>", encoding="utf-8-sig")
+    no_query = unpack_erf(other, folder / "object", unpacker)
+    assert no_query.extraction_ok and not no_query.skd_extracted
+    assert not (folder / "object" / "skd_queries.json").exists()
+    print(no_query.extraction_warnings[0])
 ```
 
-Распаковщик передаёт вызывающая сторона. `unpack_erf()` сам вызывает
-`extract_skd_queries()`. Если `skd_extracted=False`, причину можно узнать
-по [диагностике внешнего отчёта](pipeline.md#диагностика-внешнего-отчёта-944).
+Во втором отчёте набор данных не содержит запроса.
+`[skd=schema_without_query]` в `extraction_warnings` объясняет, почему
+`skd_extracted=False` при успешной распаковке. При `[skd=error]`
+проверьте причину сбоя. Если у самого адаптера были предупреждения,
+они идут первыми. Подробнее в [диагностике внешнего отчёта](pipeline.md#диагностика-внешнего-отчёта-944).
+
+## Чтение готового каталога
+
+Когда текстовый слой уже есть, вместо `unpack_erf` вызовите
+`extract_skd_queries(unpacked_root, write_json=False)` из
+[`v8unpack_agent.skd_extractor`](../v8unpack_agent/skd_extractor.py).
+Запросы доступны в `result.datasets`, где `result` — возвращённый
+`SkdResult`. Состояние чтения отражают `result.status` и `result.warnings`.
 
 ## Пакетный режим
 
