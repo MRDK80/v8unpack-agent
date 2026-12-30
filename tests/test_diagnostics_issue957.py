@@ -101,7 +101,7 @@ def test_scanner_keeps_reason_at_each_boundary(tmp_path, monkeypatch, caplog, ca
     _clean(target.read_text(encoding="utf-8"))
     reloaded = scanner.FormScanIndex.load(target, root=root)
     assert scanner.scan_warning_code(reloaded.forms[0].warnings[-1]) == "FORM_SCAN_ERROR"
-    monkeypatch.setattr(runner, "scan_forms", lambda *a, **kw: reloaded)
+    monkeypatch.setattr(runner, "_discover_forms", lambda *a, **kw: reloaded)
     assert cli.main([str(root), "--report-path", str(report), "--skip-skd", "--json"]) == 3
     out, err = capsys.readouterr()
     _clean(out + err + report.read_text(encoding="utf-8"))

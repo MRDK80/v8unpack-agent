@@ -4,7 +4,7 @@ import json
 import pytest
 
 from v8unpack_agent import cli, runner
-from v8unpack_agent.scan_forms import _format_scan_warning, scan_forms
+from v8unpack_agent.scan_forms import _discover_forms, _format_scan_warning
 
 
 @pytest.mark.parametrize(("valid", "extra", "code", "reason"), [
@@ -21,11 +21,11 @@ def test_form_without_module(tmp_path, monkeypatch, capsys, valid, extra, code, 
     (folder / "Form.elem.json").write_bytes(b'{"elements":[{"name":"Field","type":"InputField"}]}' if valid else b"{}")
     if extra:
         def with_error(*args, **kwargs):
-            index = scan_forms(*args, **kwargs)
+            index = _discover_forms(*args, **kwargs)
             index.forms[0].warnings.append(_format_scan_warning("FORM_SCAN_ERROR", "extra"))
             return index
 
-        monkeypatch.setattr(runner, "scan_forms", with_error)
+        monkeypatch.setattr(runner, "_discover_forms", with_error)
     rc = cli.main([str(root), "--report-path", str(report), "--skip-skd", "--json"])
     data = json.loads(report.read_bytes())
     envelope = json.loads(capsys.readouterr().out)
