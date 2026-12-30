@@ -179,6 +179,62 @@ def test_explicit_menu_keeps_previous_picture_variants(tmp_path, kind):
         assert actual[7][0][0] == picture["imageDataToken"]
 
 
+def test_static_bsl_picture_override_of_calendar_roundtrips(tmp_path):
+    model = _observed_mask_model("bsl", 15)
+    picture = _built_in_picture("-5")
+    picture["stateToken"] = "0"
+    model["actions"][0]["pictureOverride"] = picture
+    artifact = generate(_write_description(tmp_path, _control(model)), tmp_path / "build")
+    assert artifact.is_file()
+    repeated = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
+    section = repeated["data"]["Main/Bar"]["raw"][2][1][7]
+    action = section[5]
+    assert action[1] == section[7][5] == _ACTION
+    assert action[4][1] == '"DoWork"'
+    assert action[8] == ["4", "1", ["-5"], '""', "-1", "-1", "0", "0", '""']
+
+
+@pytest.mark.parametrize("change", [
+    lambda p: p["references"].update(firstToken="-6"),
+    lambda p: p["references"].update(additionalTokens=[_PANEL]),
+    lambda p: p.update(modeToken="0"),
+    lambda p: p.update(pathToken='"other"'),
+    lambda p: p.update(widthToken="0"),
+    lambda p: p.update(heightToken="0"),
+    lambda p: p.update(stateToken="2"),
+    lambda p: p.update(unverifiedSlot7="1"),
+    lambda p: p.update(unverifiedSlot8='"other"'),
+    _as_embedded_with_negative_id,
+])
+def test_static_bsl_calendar_override_rejects_unverified_layout(change):
+    model = _observed_mask_model("bsl", 15)
+    picture = _built_in_picture("-5")
+    picture["stateToken"] = "0"
+    change(picture)
+    model["actions"][0]["pictureOverride"] = picture
+    with pytest.raises(ValueError, match=r"pictureOverride: unsupported built-in picture layout"):
+        parse_explicit_menu(model, "Bar")
+
+
+@pytest.mark.parametrize("context", ["separator", "bsl-flags-1", "presentation", "auto"])
+def test_calendar_picture_state_zero_requires_static_bsl_override_with_flags_15(context):
+    model = _observed_mask_model("separator" if context == "separator" else "bsl",
+                                 1 if context in ("separator", "bsl-flags-1") else 15)
+    picture = _built_in_picture("-5")
+    picture["stateToken"] = "0"
+    action = model["actions"][0]
+    if context == "presentation":
+        action["payload"]["presentation"]["picture"] = picture
+    else:
+        action["pictureOverride"] = picture
+    auto = context == "auto"
+    if auto:
+        model.update(schemaVersion=1, autoPanel={}, standardTargetLinks=[])
+        action["trailerPresent"] = True
+    with pytest.raises(ValueError, match="unsupported built-in picture layout"):
+        parse_explicit_menu(model, "Bar", auto_fill=auto)
+
+
 @pytest.mark.parametrize("change", [
     lambda p: p.update(modeToken="0"),
     lambda p: p.update(modeToken="3"),

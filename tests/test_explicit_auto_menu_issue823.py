@@ -270,3 +270,78 @@ def test_auto_menu_requires_auto_fill_and_keeps_legacy_commands(tmp_path):
     legacy = {"kind": "commandPanel", "name": "Bar", "rect": [105, 2, 290, 30],
               "autoFill": True, "commands": []}
     assert generate(_write(tmp_path, legacy), tmp_path / "legacy").is_file()
+
+
+@pytest.mark.parametrize("slot3", ["812", "848", "849"])
+def test_auto_menu_native_fill_entry_preserves_slot3(slot3):
+    menu = _auto_menu()
+    fill = _action(SUB_ACTION, SEPARATOR, "separator",
+                   {"payloadTag": "1", "styleUuid": PANEL, "markerToken": "5"})
+    fill.update(flagsToken="6", captionRecords=[_caption(), _caption()], trailerToken="2")
+    menu["actions"][0] = fill
+    entry = menu["collections"][0]["entries"][0]
+    entry.update(actionClass=SEPARATOR, overrideFlag="1", display="2")
+    entry["unverifiedSlots"]["slot3"] = slot3
+    section = parse_explicit_menu(menu, "menu", auto_fill=True).section
+    assert section[8][6][3] == slot3
+
+    entry["unverifiedSlots"]["slot3"] = "850"
+    with pytest.raises(ValueError, match="unverified auto-menu item token"):
+        parse_explicit_menu(menu, "menu", auto_fill=True)
+    entry["unverifiedSlots"]["slot3"] = slot3
+    fill["payload"]["markerToken"] = "9"
+    with pytest.raises(ValueError, match="auto-menu fill entry"):
+        parse_explicit_menu(menu, "menu", auto_fill=True)
+
+
+@pytest.mark.parametrize(("code", "target", "platform", "parent", "number"), [
+    ("44", "0", "6b7291bf-bcd2-41af-bac7-414d47cc6e6a", "875faa24-ba4b-4731-9f11-7a7cea99ef16", "6"),
+    ("85", "4294967295", "00000000-0000-0000-0000-000000000000", ROOT, "55"),
+])
+def test_auto_menu_native_standard_submenu_parent(code, target, platform, parent, number):
+    menu = _auto_menu()
+    child = menu["collections"][1]
+    child["key"].update(namespace=parent, number=number)
+    menu["actions"][0]["payload"].update(childNamespace=parent, childNumberToken=number)
+    child["entries"].append(menu["collections"][0]["entries"].pop())
+    menu["standardTargetLinks"].clear()
+    payload = menu["actions"][1]["payload"]
+    reference = {"tagToken": "1", "kindToken": "99", "namespace": parent,
+                 "numberToken": number, "markerToken": "1"}
+    payload.update(platformNumberToken=target, platformUuid=platform,
+                   standardActionToken=code, parentReference=reference)
+    section = parse_explicit_menu(menu, "menu", auto_fill=True).section
+    assert section[6][4] == ["6", target, platform, code, ["1", "99", parent, number, "1"], "0", "1"]
+
+    menu["collections"][0]["entries"].append(child["entries"].pop())
+    with pytest.raises(ValueError, match="standard-action parent reference"):
+        parse_explicit_menu(menu, "menu", auto_fill=True)
+    menu["collections"][0]["entries"].pop()
+    child["entries"].append(_item(STD_ACTION, STANDARD, 2, 0))
+    payload["standardActionToken"] = "45"
+    with pytest.raises(ValueError, match="standard-action parent reference"):
+        parse_explicit_menu(menu, "menu", auto_fill=True)
+
+
+def test_auto_menu_preserves_two_ordered_standard_anchors():
+    menu = _auto_menu()
+    root = menu["collections"][0]
+    second_fill = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    other = _action(second_fill, SEPARATOR, "separator",
+                    {"payloadTag": "1", "styleUuid": PANEL, "markerToken": "5"})
+    other["order"] = 2
+    menu["actions"].append(other)
+    root["entries"].append(_item(second_fill, SEPARATOR, 3, 1))
+    anchors = [{"namespace": PANEL, "itemNumber": number, "marker": "0"} for number in ("3", "1")]
+    root["tail"] = {"kind": "standard", "leadingToken": "0", "modeToken": "0",
+                    "anchorCountToken": "2", "anchors": anchors}
+    menu["autoPanel"]["rootPlacement"].update(offsetToken="0", tailKind="standard")
+    section = parse_explicit_menu(menu, "menu", auto_fill=True).section
+    assert section[9][-1] == ["0", "0", ["2", PANEL, "3", "0", PANEL, "1", "0"]]
+
+    anchors[1]["itemNumber"] = "3"
+    with pytest.raises(ValueError, match="duplicate tail anchor"):
+        parse_explicit_menu(menu, "menu", auto_fill=True)
+    anchors[1]["itemNumber"] = "2"
+    with pytest.raises(ValueError, match="tail anchor does not refer to a role-1 item"):
+        parse_explicit_menu(menu, "menu", auto_fill=True)
