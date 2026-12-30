@@ -748,6 +748,10 @@ def test_additional_static_slot12_variants(tmp_path, flags, trailer, slot3, over
     ("slot2", "7", "2", "2", "0", "0", False),
     ("slot11", "6", "1", "1", "1", "1", True),
     ("slot11", "6", "1", "1", "1", "0", False),
+    ("slot11", "6", "2", "2", "0", "0", True),
+    ("slot11", "6", "2", "1", "0", "0", True),
+    ("slot11", "6", "2", "3", "0", "0", False),
+    ("slot11", "6", "2", "2", "0", "1", False),
     ("slot12", "6", "1", "2", "0", "0", True),
     ("slot12", "6", "1", "3", "0", "0", False),
 ])
