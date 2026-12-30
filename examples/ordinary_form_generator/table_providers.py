@@ -72,7 +72,7 @@ def table_provider_family(domain: Domain) -> str:
 
 def table_provider(domain: Domain) -> list | None:
     family = table_provider_family(domain)
-    if family.endswith("TabularSection"):
+    if family.endswith("TabularSection") or family == "ChartOfAccountsExtDimensionTypes":
         return ["51d1e122-c0f3-496f-901e-806df8206ba9", [2, 1, [0, 1]]]
     return _PROVIDERS.get(family)
 
