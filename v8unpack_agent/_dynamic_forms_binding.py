@@ -5,6 +5,7 @@ import heapq
 import itertools
 from dataclasses import dataclass, replace
 
+from v8unpack_agent._dynamic_binding_model import DynamicBindingIndex
 from v8unpack_agent.bsl_facts import _Failure, _Token
 from v8unpack_agent.dynamic_forms import (
     ConditionReference,
@@ -22,7 +23,6 @@ from v8unpack_agent.dynamic_forms import (
 from v8unpack_agent.dynamic_forms import (
     ResolutionStatus as R,
 )
-from v8unpack_agent.dynamic_forms_binding import DynamicBindingIndex
 from v8unpack_agent.dynamic_forms_detector import (
     _BASE_FORM_PROPERTIES,
     _COLLECTIONS,
