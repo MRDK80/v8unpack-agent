@@ -69,27 +69,36 @@ def decode_object_attributes(
     Она получает UUID без префикса ``Ref#``. Если резолвер не передан либо
     вернул ``None``, значение остаётся ``Ref#<uuid>``.
     """
+    result, _ = _decode_with_header(object_json, type_resolver)
+    return result
+
+
+def _decode_with_header(
+    object_json: Path,
+    type_resolver: Callable[[str], str | None] | None = None,
+) -> tuple[DecodeResult, list]:
+    """Декодировать файл и вернуть тот же header для стандартных реквизитов."""
     object_json = Path(object_json)
 
     if not object_json.exists():
         return _fail(DecodeError.JSON_NOT_FOUND,
-                     f"object_decoder: файл не найден: {safe_path_ref(object_json, tail=3)}")
+                     f"object_decoder: файл не найден: {safe_path_ref(object_json, tail=3)}"), []
 
     try:
         raw = json.loads(object_json.read_text(encoding="utf-8-sig"))
     except Exception as exc:  # noqa: BLE001 — best-effort контракт: сбой превращается в диагностику
         return _fail(DecodeError.JSON_PARSE_ERROR,
                      f"object_decoder: ошибка чтения {safe_path_ref(object_json, tail=3)}: "
-                     f"{safe_error_text(exc, object_json, tail=3)}")
+                     f"{safe_error_text(exc, object_json, tail=3)}"), []
 
     if not isinstance(raw, dict) or "header" not in raw:
         return _fail(DecodeError.HEADER_MISSING,
-                     f"object_decoder: отсутствует 'header' в {object_json.name}")
+                     f"object_decoder: отсутствует 'header' в {object_json.name}"), []
 
     header = raw["header"]
     if not isinstance(header, list):
         return _fail(DecodeError.VERSION_UNSUPPORTED,
-                     f"object_decoder: 'header' не является списком в {object_json.name}")
+                     f"object_decoder: 'header' не является списком в {object_json.name}"), []
 
     warnings: list[str] = []
 
@@ -99,7 +108,7 @@ def decode_object_attributes(
     real_data = _decode_real_header(header, warnings)
     if real_data is not None:
         _apply_type_resolver(real_data, type_resolver, warnings)
-        return DecodeResult(ok=True, data=real_data, warnings=warnings)
+        return DecodeResult(ok=True, data=real_data, warnings=warnings), header
 
     properties: list[dict] = []
     tabular_sections: list[dict] = []
@@ -114,7 +123,7 @@ def decode_object_attributes(
     data = {"Properties": properties, "TabularSections": tabular_sections}
     _apply_type_resolver(data, type_resolver, warnings)
 
-    return DecodeResult(ok=True, data=data, warnings=warnings)
+    return DecodeResult(ok=True, data=data, warnings=warnings), header
 
 
 # ---------------------------------------------------------------------------
