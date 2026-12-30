@@ -52,9 +52,7 @@ def __getattr__(name: str):
         "classify_form_by_bindings",
         "classify_form_by_name",
     }:
-        # Ленивая группа form_classifier (issue #140, часть A). Вместе с ней
-        # перестаёт загружаться транзитивный coverage_metric: его тянет
-        # form_classifier ради DATA_ELEMENT_TYPES.
+        # Ленивая группа form_classifier (issue #140, часть A).
         from v8unpack_agent.form_classifier import (
             SERVICE_FORM_NAME_PATTERNS,
             FormClass,

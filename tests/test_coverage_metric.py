@@ -30,9 +30,16 @@ class TestConstants:
         """Типы DATA и SERVICE не должны пересекаться."""
         assert DATA_ELEMENT_TYPES.isdisjoint(SERVICE_ELEMENT_TYPES)
 
-    def test_data_element_types_contains_required_types(self):
-        for t in ("Field", "InputField", "Table", "CheckBox", "Calendar", "Chart", "Picture"):
-            assert t in DATA_ELEMENT_TYPES, f"{t!r} должен быть в DATA_ELEMENT_TYPES"
+    def test_data_element_types(self):
+        assert DATA_ELEMENT_TYPES == {
+            "Field", "InputField", "Table", "CheckBox", "Calendar", "Chart", "Picture",
+        }
+
+    @pytest.mark.parametrize("kind", sorted(DATA_ELEMENT_TYPES))
+    def test_coverage_and_classification_agree_on_data_types(self, kind):
+        report = calc_data_path_coverage([{"type": kind, "data_path": "Объект.Код"}])
+        assert report.data_elements == report.bound_data_elements == 1
+        assert report.form_class == "object"
 
     def test_service_element_types_contains_required_types(self):
         for t in ("Label", "CommandPanel", "Panel", "Page", "Group", "Button", "Separator", "Unknown"):

@@ -185,19 +185,13 @@ report.to_dict()     # {"...": ..., "form_class": "object"}
 `CoverageReport` в post-run report не сериализуется: модель отчёта описана
 в [`run_report`](run_report.md) и полей покрытия не содержит.
 
-### Циклический импорт
+### Общие типы элементов
 
-`form_classifier` импортирует `DATA_ELEMENT_TYPES` из `coverage_metric`
-на уровне модуля. Обратное направление реализовано **ленивым импортом
-внутри функций**:
-
-```python
-def calc_data_path_coverage(elements, form_name=None):
-    from v8unpack_agent.form_classifier import classify_form  # noqa: PLC0415
-```
-
-Импорт `form_classifier` на верхнем уровне `coverage_metric` ломает загрузку
-всего пакета.
+Классификатор, метрика покрытия и контекст формы используют один набор
+`DATA_ELEMENT_TYPES` из [`_form_element_types`](../v8unpack_agent/_form_element_types.py).
+Метрика вызывает классификатор при расчёте покрытия. Классификатор
+не загружает метрику. Для внешнего кода сохранён прежний импорт
+`from v8unpack_agent.coverage_metric import DATA_ELEMENT_TYPES`.
 
 ## Почему пустой tree не даёт SERVICE
 
