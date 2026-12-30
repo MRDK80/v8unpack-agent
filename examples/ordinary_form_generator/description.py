@@ -41,6 +41,7 @@ from .report_builder import (
     REPORT_BUILDER_FILTER_UUID,
 )
 from .selection_choices import Choice, ChoiceList
+from .settings_composer import SETTINGS_COMPOSER_FILTER_UUID
 from .spreadsheet import read_document
 from .static_table_columns import (
     COLUMN_EDITOR_ALIGNMENTS,
@@ -60,7 +61,14 @@ from .table_providers import (
     table_provider,
     table_provider_family,
 )
-from .type_patterns import Domain, MetadataRoot, ValueType, owner_domain, parse_domain
+from .type_patterns import (
+    SETTINGS_COMPOSER_STRUCTURE_UUID,
+    Domain,
+    MetadataRoot,
+    ValueType,
+    owner_domain,
+    parse_domain,
+)
 from .view_mode import READ_ONLY_KINDS
 from .widgets import (
     DATA_WIDGETS,
@@ -119,6 +127,7 @@ class Control:
     table_provider_domain: Domain | None = None
     table_pattern_domain: Domain | None = None
     value_table_provider_flag: int | None = None
+    composer_provider_flag: int | None = None
     events: tuple[tuple[str, str], ...] = ()
     binding: Binding | None = None
     option: list | None = None
@@ -1075,7 +1084,7 @@ def _control(
             "dialogEditCommand", "editMode", "editorType", "events",
             "hierarchicalView", "initialListDisplay", "initialTreeRootExpanded", "initialColumn",
             "elementType", "ownerFilter", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
-            "valueTableProviderFlag",
+            "valueTableProviderFlag", "composerProviderFlag",
             "stretch", "showHeader", "chartListProvider",
         })
     if kind == "label" or kind in DATA_WIDGETS:
@@ -1229,6 +1238,12 @@ def _control(
             if not provider_is_value_table:
                 raise ValueError(f"{path}.elementType: requires a valueTable provider")
             table_pattern_domain = provider_domain
+        composer_flag = item.get("composerProviderFlag")
+        if "composerProviderFlag" in item:
+            if type(composer_flag) is not int or composer_flag not in (0, 1):
+                raise ValueError(f"{path}.composerProviderFlag: expected 0 or 1")
+            if table_provider_family(provider_domain) not in {SETTINGS_COMPOSER_STRUCTURE_UUID, SETTINGS_COMPOSER_FILTER_UUID}:
+                raise ValueError(f"{path}.composerProviderFlag: requires a settings composer structure or filter")
         provider_flag = item.get("valueTableProviderFlag")
         if "valueTableProviderFlag" in item:
             if type(provider_flag) is not int or provider_flag not in (0, 1):
@@ -1413,6 +1428,7 @@ def _control(
             static_columns=static_columns, initial_list_display=initial_list_display,
             initial_tree_root_expanded=initial_tree_root_expanded, initial_column=initial_column,
             table_provider_domain=provider_domain if kind == "table" else None,
+            composer_provider_flag=composer_flag,
             table_pattern_domain=table_pattern_domain, value_table_provider_flag=provider_flag,
             tab_order=tab_order, enabled=enabled, read_only=read_only,
             available_fields=available_fields,

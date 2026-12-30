@@ -276,10 +276,12 @@ class BindingResolver:
                 self._index_controls(control["controls"], location + ".controls")
 
     def standalone_provider(self, value, path: str) -> Domain:
+        if value == "settingsComposerStructure":
+            return (ValueType("platform", (SETTINGS_COMPOSER_STRUCTURE_UUID,)),)
         if value == "valueTable":
             return parse_domain(value, self.export, path)
         if not isinstance(value, str) or not value.startswith("CatalogList."):
-            raise ValueError(f"{path}: expected CatalogList.<Name> or valueTable")
+            raise ValueError(f"{path}: expected CatalogList.<Name> or valueTable or settingsComposerStructure")
         return parse_domain({"kind": "reference", "name": value}, self.export, path)
 
     def resolve(self, value, path: str) -> Binding:
