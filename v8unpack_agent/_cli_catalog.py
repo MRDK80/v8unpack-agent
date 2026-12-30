@@ -1,7 +1,7 @@
 """Машиночитаемый каталог CLI-контракта (issue #259).
 
-Каталог собирается из фактических parser ``cli.build_parser`` и
-``search_cli.build_parser`` и типизированных реестров этого модуля: exit
+Каталог собирается из parser runner, поиска и редактора, а также
+типизированных реестров этого модуля: exit
 codes, побочные эффекты и коды ошибок JSON-режима (#258). Ручного списка
 параметров нет — состав, типы, required, choices и defaults берутся из
 ``argparse``. Код ошибки разбора аргументов общий для всех команд и задан
@@ -19,10 +19,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from v8unpack_agent import cli, search_cli
+from v8unpack_agent import _ordinary_form_parser, cli, search_cli
 from v8unpack_agent.runner import MODULE_GROUPS
 
-CATALOG_SCHEMA_VERSION = "1.1"
+CATALOG_SCHEMA_VERSION = "1.2"
 CATALOG_KIND = "v8unpack-agent.cli-catalog"
 DESCRIBE_FLAG = "--describe-cli"
 
@@ -62,6 +62,27 @@ class CommandSpec:
 _ROOT_INVALID = ExitCodeEntry(
     cli.EXIT_BAD_INPUT, "bad_input", "export_root не существует или не каталог"
 )
+
+def _form_command(name: str, *inputs: SideEffect) -> CommandSpec:
+    return CommandSpec(
+        name=f"v8unpack-agent {name}",
+        invocation=("v8unpack-agent", name),
+        exit_codes=(
+            ExitCodeEntry(0, "ok", "созданы четыре файла формы"),
+            ExitCodeEntry(2, "bad_input", "ошибка чтения, проверки данных формы или правки"),
+            ExitCodeEntry(5, "write_error", "не удалось создать файлы формы"),
+        ),
+        side_effects=(
+            SideEffect("read", "data", "JSON ordinary-form/1"),
+            *inputs,
+            SideEffect(
+                "write", "destination",
+                "новый каталог с <stem>.json, <stem>.id.json, <stem>.elem.json и <stem>.obj.bsl",
+            ),
+        ),
+        json_mode=False,
+    )
+
 
 COMMANDS: tuple[CommandSpec, ...] = (
     CommandSpec(
@@ -127,6 +148,27 @@ COMMANDS: tuple[CommandSpec, ...] = (
         ),
         json_mode=False,
     ),
+    _form_command("restore-ordinary-form"),
+    _form_command(
+        "add-ordinary-form-button",
+        SideEffect("read", "--handler-body", "текст обработчика BSL в UTF-8"),
+    ),
+    _form_command("remove-ordinary-form-menu-item"),
+    CommandSpec(
+        name="v8unpack-agent replace-skd-query",
+        invocation=("v8unpack-agent", "replace-skd-query"),
+        exit_codes=(
+            ExitCodeEntry(0, "ok", "создан новый макет"),
+            ExitCodeEntry(2, "bad_input", "некорректные данные макета, набора или запроса"),
+            ExitCodeEntry(5, "io_error", "ошибка чтения входных файлов или записи макета"),
+        ),
+        side_effects=(
+            SideEffect("read", "template", "исходный Template.bin"),
+            SideEffect("read", "--query-file", "текст запроса в UTF-8"),
+            SideEffect("write", "destination", "новый файл макета СКД"),
+        ),
+        json_mode=False,
+    ),
 )
 
 
@@ -141,11 +183,14 @@ VALUE_REGISTRIES: dict[str, tuple[str, ...]] = {
 def _parsers() -> dict[str, argparse.ArgumentParser]:
     """Конечные parser каждой команды по имени из реестра."""
     result: dict[str, argparse.ArgumentParser] = {"v8unpack-agent-run": cli.build_parser()}
-    root = search_cli.build_parser()
-    for action in root._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for name, sub in sorted(action.choices.items()):
-                result[f"search_cli {name}"] = sub
+    for prefix, root in (
+        ("search_cli", search_cli.build_parser()),
+        ("v8unpack-agent", _ordinary_form_parser.build_parser()),
+    ):
+        for action in root._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for name, sub in action.choices.items():
+                    result[f"{prefix} {name}"] = sub
     return result
 
 
@@ -201,7 +246,8 @@ def describe_parameters(parser: argparse.ArgumentParser) -> list[dict[str, Any]]
                 "default": None if action.nargs == 0 else _json_value(action.default),
             }
         )
-    return sorted(params, key=lambda item: (item["kind"] != "positional", item["name"]))
+    # Stable sort keeps positional arguments in the order expected by argparse.
+    return sorted(params, key=lambda item: "" if item["kind"] == "positional" else item["name"])
 
 
 def build_catalog() -> dict[str, Any]:

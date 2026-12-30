@@ -2,6 +2,11 @@
 
 ## Не выпущено
 
+- [Каталог CLI 1.2](https://github.com/MRDK80/v8unpack-agent/issues/979).
+  В `v8unpack-agent-run --describe-cli` добавлены четыре команды редактора
+  `v8unpack-agent` с параметрами, кодами выхода и операциями над файлами.
+  Записи runner и поиска сохранены.
+
 - [Чтение индекса сканирования](https://github.com/MRDK80/v8unpack-agent/issues/965).
   `FormScanIndex.load` и `check_drift` одинаково проверяют версию, список
   `forms`, поля ключа, хеши и время изменения. Повреждённая опись и словарь
