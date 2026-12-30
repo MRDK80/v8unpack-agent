@@ -48,6 +48,8 @@ from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Literal
 
+from v8unpack_agent._form_index_io import save_index
+
 if TYPE_CHECKING:
     from v8unpack_agent.scan_forms import FormEntry
 
@@ -135,13 +137,7 @@ class DriftReport:
 
     def save_to(self, path: Path) -> Path:
         """Сохранить отчёт как UTF-8 JSON."""
-        p = Path(path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(
-            json.dumps(asdict(self), indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return p
+        return save_index(Path(path), asdict(self))
 
     @classmethod
     def load_from(cls, path: Path) -> DriftReport:

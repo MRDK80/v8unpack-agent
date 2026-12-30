@@ -264,9 +264,9 @@ def demo_sections(root: Path) -> None:
     entry = make_form(root, "Секции", "ФормаЭлемента", with_bsl=True, with_elem=True)
     context = build_form_context(entry, root)
 
-    full = to_llm_prompt_fragment(context)
-    short = to_llm_prompt_fragment(context, sections=(SECTION_SUMMARY, SECTION_FORM))
-    empty = to_llm_prompt_fragment(context, sections=())
+    full = to_llm_prompt_fragment(context, representation="framed")
+    short = to_llm_prompt_fragment(context, representation="framed", sections=(SECTION_SUMMARY, SECTION_FORM))
+    empty = to_llm_prompt_fragment(context, representation="framed", sections=())
 
     print("\nВыбор блоков (issue #146)")
     print("-" * 72)
@@ -274,10 +274,10 @@ def demo_sections(root: Path) -> None:
     print(f"  form + summary         : {len(short)} символов")
     for marker in ("## SUMMARY", "## OBJECT_ATTRIBUTES", "## BSL"):
         print(f"  {marker:<22} в сокращённом: {marker in short.splitlines()}")
-    print(f"  начинается с # FORM    : {short.startswith('# FORM ')}")
+    print(f"  начинается с # FORM    : {short.splitlines()[0] == '# FORM'}")
     print(f"  пустой набор → пусто   : {empty == ''}")
     try:
-        to_llm_prompt_fragment(context, sections=(SECTION_SUMMARY,))
+        to_llm_prompt_fragment(context, representation="framed", sections=(SECTION_SUMMARY,))
     except ValueError:
         print("  без form               : ValueError")
 

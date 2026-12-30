@@ -129,16 +129,16 @@ def test_default_parser_remains_write_compatible(tmp_path: Path, exists: bool) -
 
 def test_read_parser_does_not_attempt_failed_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, form = _export(tmp_path / "export", "common")
-    original = Path.write_text
+    original = os.replace
     attempted = []
 
-    def denied(path: Path, *args, **kwargs):
+    def denied(source, path: Path):
         if path.name == INDEX_NAME:
             attempted.append(path)
             raise PermissionError("synthetic write denied")
-        return original(path, *args, **kwargs)
+        return original(source, path)
 
-    monkeypatch.setattr(Path, "write_text", denied)
+    monkeypatch.setattr(os, "replace", denied)
     read_result = parse_elem_json(form, write_index=False)
     assert read_result.elem_index_ok
     assert attempted == []
@@ -211,3 +211,18 @@ def test_pipeline_keeps_explicit_index_write(tmp_path: Path) -> None:
     assert len(artifacts) == 1
     assert artifacts[0].elem_index_ok
     assert all(path.is_file() for path in written)
+
+def test_implicit_index_does_not_follow_symlink(tmp_path: Path) -> None:
+    _, form = _export(tmp_path / "export", "common")
+    index = form / INDEX_NAME
+    source = form / "CommonForm.obj.bsl"
+    before = source.read_bytes()
+    try:
+        index.symlink_to(source.name)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    read = parse_elem_json(form, write_index=False)
+    result = parse_elem_json(form)
+    assert result.elem_index_ok and result.elements == read.elements
+    assert len(result.warnings) == len(read.warnings) + 1
+    assert index.is_symlink() and source.read_bytes() == before

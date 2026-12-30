@@ -2,7 +2,7 @@
 
 Покрывает:
 - контракт helpers (_format_scan_warning / scan_warning_code);
-- все восемь фактических ветвей формирования scan_warnings;
+- все фактические ветви формирования scan_warnings;
 - совместимость с legacy-индексами и round-trip save/load;
 - guard соответствия документации и константы SCAN_WARNING_CODES.
 
@@ -283,9 +283,11 @@ def test_scan_root_invalid(tmp_path: Path) -> None:
 
 
 def test_every_documented_code_has_a_branch_test() -> None:
-    """Каждый код перечня закрыт хотя бы одним тестом ветви в этом модуле."""
+    """Каждый код перечня закрыт хотя бы одним тестом ветви."""
     covered = {
         SCAN_WARNING_ELEM_DISCOVERY_UNAVAILABLE,
+        # Ветви config, external и elem-only — tests/test_form_budget_issue955.py.
+        sf.SCAN_WARNING_FORM_BUDGET_EXCEEDED,
         SCAN_WARNING_FORM_MODULE_MISSING,
         SCAN_WARNING_FORM_SCAN_ERROR,
         SCAN_WARNING_REFERENCE_METADATA_INCOMPLETE,

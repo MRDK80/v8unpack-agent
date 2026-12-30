@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from v8unpack_agent._safe_paths import sanitize_diagnostic
+
 # ---------------------------------------------------------------------------
 # Константы
 # ---------------------------------------------------------------------------
@@ -111,7 +113,7 @@ def extract_all_skd_queries(
     template_paths = sorted(unpacked_root.rglob("Template.bin"))
 
     if not template_paths:
-        warnings.append(f"Template.bin не найден в {unpacked_root}")
+        warnings.append(sanitize_diagnostic(f"Template.bin не найден в {unpacked_root}"))
 
     # Каждый Template.bin разбирается сам (issue #287): объект может содержать
     # несколько макетов. skd_queries.json пишется один на корень объекта и
@@ -136,10 +138,10 @@ def extract_all_skd_queries(
             if error and not group:
                 # У ошибки удаления больше нет исходного Template.bin для отчёта.
                 results.append(SkdResult(False, warnings=[error]))
-                warnings.append(f"{report_root}: {error}")
+                warnings.append(sanitize_diagnostic(f"{report_root}: {error}"))
         for r in group:
             if not r.skd_extracted:
-                warnings.extend(f"{report_root}: {w}" for w in r.warnings)
+                warnings.extend(sanitize_diagnostic(f"{report_root}: {w}") for w in r.warnings)
 
     return SkdBatchResult(
         skd_extracted=any(r.skd_extracted for r in results),
@@ -189,7 +191,7 @@ def extract_skd_queries(
     try:
         template_path = _find_template_bin(unpacked_root)
     except _TemplateNotFoundError as exc:
-        result = SkdResult(False, warnings=[str(exc)])
+        result = SkdResult(False, warnings=[sanitize_diagnostic(exc)])
     else:
         result = _extract_template(template_path)
     if write_json:
@@ -264,7 +266,7 @@ def _extract_template(template_path: Path) -> SkdResult:
     try:
         xml_text = _read_xml_from_v8_container(template_path, result_warnings)
     except Exception as exc:  # noqa: BLE001
-        result_warnings.append(f"Не удалось прочитать {template_path.name}: {exc}")
+        result_warnings.append(f"Не удалось прочитать {template_path.name}: {sanitize_diagnostic(exc)}")
         return done(STATUS_ERROR)
 
     if xml_text is None:

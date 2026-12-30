@@ -64,7 +64,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NoReturn, cast
 
-from v8unpack_agent._safe_paths import sanitize_diagnostic
+from v8unpack_agent._cli_diagnostics import diagnostic_line
 from v8unpack_agent._search_snapshot_pair import save_index_pair
 from v8unpack_agent.cli import (
     EXIT_BAD_INPUT,
@@ -155,7 +155,7 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         self.exit(
             EXIT_BAD_INPUT,
-            f"{self.prog}: ошибка: {sanitize_diagnostic(message)}\n",
+            f"{self.prog}: ошибка: {diagnostic_line(message)}\n",
         )
 
 
@@ -642,7 +642,7 @@ def _make_embedder(args: argparse.Namespace) -> Embedder:
         return HashedBagOfWordsDemoEmbedder()
 
     def progress(line: str) -> None:
-        print(f"{_PROGRAM}: {sanitize_diagnostic(line)}", file=sys.stderr, flush=True)
+        print(f"{_PROGRAM}: {diagnostic_line(line)}", file=sys.stderr, flush=True)
 
     return SentenceTransformerEmbedder(
         args.model,

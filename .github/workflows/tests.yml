@@ -29,7 +29,10 @@ jobs:
         run: pip install -e ".[test]"
 
       - name: Run tests
-        run: pytest --tb=short
+        run: pytest --tb=short --junitxml="${{ runner.temp }}/contracts.xml"
+
+      - name: Check protective contracts
+        run: python scripts/check_contracts.py "${{ runner.temp }}/contracts.xml"
 
   lint:
     name: lint / ruff + mypy / ${{ matrix.os }}
@@ -60,3 +63,25 @@ jobs:
       # явные аргументы командной строки переопределяют files, поэтому их здесь нет.
       - name: Mypy
         run: mypy
+
+      - name: Verify package metadata and CycloneDX
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          unset PYTHONPATH
+          python -m venv "$RUNNER_TEMP/package-env"
+          source "$RUNNER_TEMP/package-env/bin/activate"
+          python -m pip install -r scripts/release-tools.txt
+          python -m build --no-isolation --outdir verification/dist
+          python -m pip install "$(echo verification/dist/*.whl)[dev,test]"
+          python scripts/release_inventory.py verification
+          python scripts/release_sbom.py verification --sha "$(git rev-parse HEAD)"
+          python scripts/release_sbom.py verification --sha "$(git rev-parse HEAD)" --check
+
+      - name: Upload verified distribution pair
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: verification
+          path: verification/
+          if-no-files-found: error

@@ -4,6 +4,9 @@
 сохранённым `forms_scan_index.json` и возвращает `DriftReport` — отчёт о
 расхождениях.
 
+`DriftReport.save_to(path)` и `check_drift(save_to=path)` заменяют отчёт
+через временный файл. [Правила записи и ограничения](derived_files.md).
+
 ## Использование
 
 ### Config-layout (конфигурация 1С)

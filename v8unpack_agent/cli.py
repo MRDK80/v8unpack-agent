@@ -48,9 +48,9 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
-from v8unpack_agent._safe_paths import sanitize_diagnostic
+from v8unpack_agent._cli_diagnostics import DiagnosticParser, diagnostic_line
 from v8unpack_agent.run_report import RunReportWriteError, write_post_run_report
 from v8unpack_agent.runner import (
     MODULE_GROUPS,
@@ -115,7 +115,7 @@ _STATUS_BY_EXIT = {
 
 def build_parser() -> argparse.ArgumentParser:
     """Собрать разборщик аргументов production-прогона."""
-    parser = argparse.ArgumentParser(
+    parser = DiagnosticParser(
         prog=_PROGRAM,
         description=(
             "Обработать распакованную выгрузку и записать post-run report."
@@ -248,8 +248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         valid_root = False
     if not valid_root:
         print(
-            f"{_PROGRAM}: корень выгрузки не найден или не является каталогом: "
-            f"{export_root.name}",
+            f"{_PROGRAM}: корень выгрузки не найден или не является каталогом",
             file=sys.stderr,
         )
         if json_mode:
@@ -350,7 +349,7 @@ def _write_report(outcome: RunOutcome, report_path: Path) -> RunReportWriteError
             else RunReportWriteError(type(exc).__name__)
         )
         print(
-            f"{_PROGRAM}: не удалось записать отчёт: {sanitize_diagnostic(error)}",
+            f"{_PROGRAM}: не удалось записать отчёт: {diagnostic_line(error)}",
             file=sys.stderr,
         )
         return error
@@ -451,7 +450,8 @@ def _json_data(
             }
         ),
         "report": {
-            "file_name": report_path.name,
+            # Только для вывода. На POSIX Path.name сохраняет разделители NT.
+            "file_name": PureWindowsPath(report_path.name).name,
             "written": write_error is None,
             "schema_version": outcome.report.schema_version,
         },
