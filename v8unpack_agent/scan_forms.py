@@ -118,6 +118,7 @@ SCAN_WARNING_CODE_MARKER = " [code="
 
 SCAN_WARNING_REFERENCE_METADATA_INCOMPLETE = "REFERENCE_METADATA_INCOMPLETE"
 SCAN_WARNING_REFERENCE_UUID_CONFLICT = "REFERENCE_UUID_CONFLICT"
+SCAN_WARNING_FORM_BUDGET_EXCEEDED = "FORM_BUDGET_EXCEEDED"
 SCAN_WARNING_FORM_MODULE_MISSING = "FORM_MODULE_MISSING"
 _ELEM_ONLY_MESSAGE = "elem-only: no .obj.bsl found"
 SCAN_WARNING_FORM_SCAN_ERROR = "FORM_SCAN_ERROR"
@@ -132,6 +133,7 @@ SCAN_WARNING_SCAN_ROOT_INVALID = "SCAN_ROOT_INVALID"
 SCAN_WARNING_CODES = frozenset(
     {
         SCAN_WARNING_ELEM_DISCOVERY_UNAVAILABLE,
+        SCAN_WARNING_FORM_BUDGET_EXCEEDED,
         SCAN_WARNING_FORM_MODULE_MISSING,
         SCAN_WARNING_FORM_SCAN_ERROR,
         SCAN_WARNING_REFERENCE_METADATA_INCOMPLETE,
@@ -572,12 +574,18 @@ def _collect_reference_type(
             )
 
 
+class _FormBudgetExceeded(Exception):
+    """Stop at the first additional eligible form, before reading its contents."""
+
+
 def _scan_form_dir(
     form_dir: Path,
     object_type: str,
     object_name: str,
     container_name: str,
     root: Path,
+    *,
+    at_capacity: bool,
 ) -> FormEntry | None:
     """Собрать FormEntry из директории формы конфигурации.
 
@@ -588,6 +596,8 @@ def _scan_form_dir(
 
     if not bsl_path.exists():
         return None
+    if at_capacity:
+        raise _FormBudgetExceeded
 
     warnings: list[str] = []
     if not json_path.exists():
@@ -627,13 +637,17 @@ def _collect_forms_from_container(
     root: Path,
     forms: list[FormEntry],
     scan_warnings: list[str],
+    max_forms: int | None,
 ) -> None:
     """Обход всех форм внутри контейнера конфигурации, best-effort."""
     for form_dir in sorted(container_dir.iterdir()):
         if not form_dir.is_dir():
             continue
         try:
-            entry = _scan_form_dir(form_dir, object_type, object_name, container_name, root)
+            entry = _scan_form_dir(
+                form_dir, object_type, object_name, container_name, root,
+                at_capacity=max_forms is not None and len(forms) >= max_forms,
+            )
             if entry is not None:
                 forms.append(entry)
             else:
@@ -642,6 +656,8 @@ def _collect_forms_from_container(
                     _format_scan_warning(SCAN_WARNING_FORM_MODULE_MISSING, msg)
                 )
                 logger.debug(msg)
+        except _FormBudgetExceeded:
+            raise
         except Exception as exc:  # noqa: BLE001
             msg = (
                 f"error scanning {_rel_for_message(form_dir, root)}: "
@@ -661,6 +677,7 @@ def _scan_external_form_dir(
     root: Path,
     forms: list[FormEntry],
     scan_warnings: list[str],
+    max_forms: int | None,
 ) -> None:
     """Собрать FormEntry из директории формы внешнего объекта (issues #25, #32)."""
     candidates = _external_bsl_candidates(container_name)
@@ -673,6 +690,9 @@ def _scan_external_form_dir(
         )
         logger.debug(msg)
         return
+
+    if max_forms is not None and len(forms) >= max_forms:
+        raise _FormBudgetExceeded
 
     json_candidates = [form_dir / f"{container_name}.json"]
     if container_name != "Form":
@@ -725,6 +745,7 @@ def _scan_external(
     root: Path,
     forms: list[FormEntry],
     scan_warnings: list[str],
+    max_forms: int | None,
 ) -> None:
     """Обход структуры External/<объект>/<контейнер>/<форма>/ (issues #25, #32)."""
     external_root = root / EXTERNAL_ROOT
@@ -755,7 +776,10 @@ def _scan_external(
                         root,
                         forms,
                         scan_warnings,
+                        max_forms,
                     )
+                except _FormBudgetExceeded:
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     msg = (
                         f"error scanning {_rel_for_message(form_dir, root)}: "
@@ -772,6 +796,8 @@ def _scan_config(
     forms: list[FormEntry],
     scan_warnings: list[str],
     reference_types: dict[str, str] | None = None,
+    *,
+    max_forms: int | None,
 ) -> None:
     """Обход структуры конфигурации (4- и 3-уровневый layout). Логика #9/#13.
 
@@ -793,6 +819,7 @@ def _scan_config(
                 root=root,
                 forms=forms,
                 scan_warnings=scan_warnings,
+                max_forms=max_forms,
             )
             continue
 
@@ -818,6 +845,7 @@ def _scan_config(
                     root=root,
                     forms=forms,
                     scan_warnings=scan_warnings,
+                    max_forms=max_forms,
                 )
 
 
@@ -865,6 +893,8 @@ def _collect_elem_only_forms(
     forms: list[FormEntry],
     scan_warnings: list[str],
     mode: str = "config",
+    *,
+    max_forms: int | None,
 ) -> None:
     """Добавить elem-формы, не попавшие в обычный/external scan (issue #57)."""
     try:
@@ -884,6 +914,8 @@ def _collect_elem_only_forms(
 
         if form_dir_abs in existing_form_paths:
             continue
+        if max_forms is not None and len(forms) >= max_forms:
+            raise _FormBudgetExceeded
 
         object_type, object_name, container_name, form_name = _infer_elem_only_metadata(
             form_dir_rel,
@@ -926,6 +958,8 @@ def scan_forms(
     save_to: Path | None = None,
     mode: Literal["config", "external"] = "config",
     include_elem_only: bool = True,
+    *,
+    max_forms: int | None = None,
 ) -> FormScanIndex:
     """Обойти ``cf_export_root`` и собрать FormScanIndex.
 
@@ -935,7 +969,14 @@ def scan_forms(
 
     ``cf_export_root`` должен существовать и быть директорией; иначе
     выбрасывается ``NotADirectoryError``.
+    ``max_forms`` ограничивает число карточек. При обнаружении следующей
+    формы индекс неполон, в ``scan_warnings`` есть ``FORM_BUDGET_EXCEEDED``.
     """
+    if max_forms is not None:
+        if isinstance(max_forms, bool) or not isinstance(max_forms, int):
+            raise TypeError("max_forms must be an integer or None")
+        if max_forms < 0:
+            raise ValueError("max_forms must be non-negative")
     root = Path(cf_export_root)
     if not root.is_dir():
         raise NotADirectoryError(
@@ -945,16 +986,21 @@ def scan_forms(
     scan_warnings: list[str] = []
     reference_types: dict[str, str] = {}
 
-    if mode == "external":
-        _scan_external(root, forms, scan_warnings)
-    else:
-        _scan_config(root, forms, scan_warnings, reference_types)
+    try:
+        if mode == "external":
+            _scan_external(root, forms, scan_warnings, max_forms)
+        else:
+            _scan_config(root, forms, scan_warnings, reference_types, max_forms=max_forms)
 
-    if include_elem_only:
-        existing_form_paths: set[Path] = {
-            e.form_path.resolve() for e in forms
-        }
-        _collect_elem_only_forms(root, existing_form_paths, forms, scan_warnings, mode)
+        if include_elem_only:
+            existing_form_paths = {e.form_path.resolve() for e in forms}
+            _collect_elem_only_forms(
+                root, existing_form_paths, forms, scan_warnings, mode, max_forms=max_forms
+            )
+    except _FormBudgetExceeded:
+        scan_warnings.append(_format_scan_warning(
+            SCAN_WARNING_FORM_BUDGET_EXCEEDED, "form budget exceeded"
+        ))
 
     index = FormScanIndex(
         forms=forms,
