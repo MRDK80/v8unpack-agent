@@ -78,3 +78,47 @@ def test_submenu_title_override_requires_boolean(tmp_path):
     with pytest.raises(ValueError, match=r"\.overrideTitle: expected true or false"):
         generate(source, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_static_submenu_can_preserve_platform_fill_without_enabling_panel(tmp_path):
+    platform = "875faa24-ba4b-4731-9f11-7a7cea99ef16"
+    go_to = {"kind": "submenu", "name": "GoTo", "title": "", "menuNamespace": platform,
+             "menuId": 6, "platformFill": {"after": 0}, "commands": []}
+    commands = [
+        {"kind": "submenu", "name": "Actions", "title": "", "menuId": 55,
+         "platformFill": {"after": 1, "placeGoTo": True},
+         "commands": [{"name": "Run", "title": "Run", "handler": "Follow"}, go_to]},
+        {**go_to, "name": "GoToAgain"},
+        {"kind": "submenu", "name": "Plain", "title": "", "menuId": 7, "commands": []},
+    ]
+    artifact = generate(_source(tmp_path, commands), tmp_path / "out")
+    data = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
+    panel = data["Main/Bar"]["raw"][2][1]
+    section = panel[7]
+    menus = {tuple(menu[1:3]): menu for menu in section[6 + int(section[4]):]}
+    default = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
+    assert panel[3] == "0"
+    assert menus[default, "4"][3:5] == ["0", "3"]
+    assert menus[default, "55"][3:5] == ["1", "2"]
+    assert menus[platform, "6"][3:5] == ["1", "0"]
+    assert menus[default, "7"][3:5] == ["0", "0"]
+    assert menus[platform, "6"][-1] == ["0", "0", ["0"]]
+    actions = menus[default, "55"]
+    anchor = actions[8]
+    assert anchor[1] == '"GoTo"'
+    assert (anchor[3], anchor[8], anchor[13]) == ("0", "99", "0")
+    namespace, number = anchor[6:8]
+    assert actions[-1] == ["1", "1", namespace, number, ["1", namespace, number, "1"]]
+
+
+@pytest.mark.parametrize(("fill", "auto_fill"), [
+    ({"after": 1}, False), ({"after": -1}, False), ({"after": True}, False),
+    ({"after": 0}, True), ({"after": 0, "placeGoTo": True}, False),
+])
+def test_platform_fill_rejects_unverified_placement(tmp_path, fill, auto_fill):
+    source = _source(tmp_path, [
+        {"kind": "submenu", "name": "Menu", "title": "", "menuId": 55,
+         "commands": [], "platformFill": fill},
+    ], auto_fill=auto_fill)
+    with pytest.raises(ValueError, match=r"\.platformFill"):
+        generate(source, tmp_path / "out")

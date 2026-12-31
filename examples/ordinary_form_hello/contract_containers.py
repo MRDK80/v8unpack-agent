@@ -39,6 +39,8 @@ class Command:
     bsl_caption_records: tuple[str | dict[str, str], str | dict[str, str]] | None = None
     bsl_auxiliary: tuple[int, int, int] | None = None
     bsl_trailer: int = 0
+    platform_fill_after: int | None = None
+    platform_go_to_placement: bool = False
 
 
 def position(left, top, right, bottom):
@@ -151,16 +153,19 @@ def _command_records(commands: tuple[Command, ...], *, auto_fill: bool = False,
     reserve_ids(commands)
 
     def add_menu(entries: tuple[Command, ...], namespace: str, menu_id: int, *, automatic_group: bool = False,
-                 go_to_group: bool = False) -> None:
+                 go_to_group: bool = False, platform_fill_after: int | None = None,
+                 platform_go_to_placement: bool = False) -> None:
         key = namespace, menu_id
         if key in written_menus:
             return
         written_menus.add(key)
-        menu = [5, namespace, menu_id, int(automatic_group or go_to_group), len(entries)]
+        menu = [5, namespace, menu_id, int(automatic_group or go_to_group or platform_fill_after is not None), len(entries)]
         menus.append(menu)
         is_root = key == root
         position = leading_commands if is_root and auto_fill else -1
-        if go_to_group:
+        if platform_fill_after is not None:
+            position = platform_fill_after
+        elif go_to_group:
             position = len(entries)
         elif automatic_group:
             position = 0
@@ -223,18 +228,23 @@ def _command_records(commands: tuple[Command, ...], *, auto_fill: bool = False,
             if link_to_actions:
                 item[3], item[5], item[8], item[13] = 0, 0, "99", 0
                 tail = [leading_commands, 1, bar_id, item_id, [1, bar_id, item_id, 0]]
-            if link_to_go_to:
-                if command.go_to_item_type == 8:
+            static_go_to_anchor = platform_go_to_placement and (
+                child_id == AUTO_GOTO_MENU_ID and command.menu_namespace == AUTO_GOTO_MENU_NAMESPACE
+            )
+            if link_to_go_to or static_go_to_anchor:
+                if static_go_to_anchor or command.go_to_item_type == 8:
                     item[3], item[8], item[13] = 0, "99", 0
                 else:
                     item = [7, quoted(command.name), 0, 0, caption, 0, bar_id, item_id, "99", 1,
                             command.display, 1, 0]
-                tail = [leading_commands, 1, bar_id, item_id, [1, bar_id, item_id, 1]]
+                tail = [position if static_go_to_anchor else leading_commands,
+                        1, bar_id, item_id, [1, bar_id, item_id, 1]]
             actions.append(definition)
             menu.extend([command_id, item])
             if child_id is not None:
                 add_menu(command.commands, child_namespace, child_id, automatic_group=link_to_actions,
-                         go_to_group=link_to_go_to)
+                         go_to_group=link_to_go_to, platform_fill_after=command.platform_fill_after,
+                         platform_go_to_placement=command.platform_go_to_placement)
         menu.append(tail)
 
     add_menu(commands, *root)

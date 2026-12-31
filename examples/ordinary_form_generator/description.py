@@ -504,6 +504,7 @@ def _handler(value, handlers: set[str] | None, path: str, *, allow_unresolved: b
 
 def _commands(
     value, handlers: set[str], path: str, source_dir: Path, metadata_root: MetadataExport | None, *, auto_fill: bool = False,
+    allow_platform_fill: bool = False,
     menu_definitions: dict[tuple[str, int], tuple[str, tuple[Command, ...]] | None] | None = None,
 ) -> tuple[Command, ...]:
     if menu_definitions is None:
@@ -519,7 +520,7 @@ def _commands(
         if kind == "submenu":
             item = _object(item, {"name", "title", "commands"}, location,
                            optional=frozenset(common | {
-                               "menuId", "menuNamespace", "overrideTitle", "autoMenu", "goToItemType",
+                               "menuId", "menuNamespace", "overrideTitle", "autoMenu", "goToItemType", "platformFill",
                            }))
         elif kind == "separator":
             item = _object(item, {"name"}, location, optional=frozenset(common | {"title"}))
@@ -574,12 +575,27 @@ def _commands(
                     namespace = str(UUID(declared))
                 except ValueError as exc:
                     raise ValueError(f"{location}.menuNamespace: expected a UUID") from exc
+            fill_after = None
+            place_go_to = False
+            if "platformFill" in item:
+                fill_path = location + ".platformFill"
+                fill = _object(item["platformFill"], {"after"}, fill_path, optional=frozenset({"placeGoTo"}))
+                if not allow_platform_fill or (namespace, menu_id) not in (
+                    (DEFAULT_MENU_NAMESPACE, AUTO_ACTIONS_MENU_ID), (AUTO_GOTO_MENU_NAMESPACE, AUTO_GOTO_MENU_ID),
+                ):
+                    raise ValueError(f"{fill_path}: requires a static Actions or GoTo menu")
+                fill_after = fill["after"]
+                if type(fill_after) is not int or fill_after < 0:
+                    raise ValueError(f"{fill_path}.after: expected a nonnegative command count")
+                place_go_to = fill.get("placeGoTo", False)
+                if type(place_go_to) is not bool:
+                    raise ValueError(f"{fill_path}.placeGoTo: expected true or false")
             child_path = location + ".commands"
             if "menuId" in item or auto_menu == "goTo":
                 if type(menu_id) is not int or not 1 <= menu_id <= 2**31 - 1:
                     raise ValueError(f"{location}.menuId: expected a positive 32-bit menu number")
                 key = namespace, menu_id
-                declaration = json.dumps(item["commands"], ensure_ascii=False, sort_keys=True)
+                declaration = json.dumps([item["commands"], fill_after, place_go_to], ensure_ascii=False, sort_keys=True)
                 if key in menu_definitions:
                     previous = menu_definitions[key]
                     if previous is None:
@@ -590,14 +606,23 @@ def _commands(
                 else:
                     menu_definitions[key] = None
                     children = _commands(item["commands"], handlers, child_path, source_dir, metadata_root,
-                                         menu_definitions=menu_definitions)
+                                         allow_platform_fill=allow_platform_fill, menu_definitions=menu_definitions)
                     menu_definitions[key] = declaration, children
             else:
                 children = _commands(item["commands"], handlers, child_path, source_dir, metadata_root,
-                                     menu_definitions=menu_definitions)
+                                     allow_platform_fill=allow_platform_fill, menu_definitions=menu_definitions)
+            if fill_after is not None and fill_after > len(children):
+                raise ValueError(f"{location}.platformFill.after: exceeds the number of explicit commands")
+            if place_go_to and (
+                (namespace, menu_id) != (DEFAULT_MENU_NAMESPACE, AUTO_ACTIONS_MENU_ID)
+                or sum((child.menu_namespace, child.menu_id) == (AUTO_GOTO_MENU_NAMESPACE, AUTO_GOTO_MENU_ID)
+                       for child in children) != 1
+            ):
+                raise ValueError(f"{location}.platformFill.placeGoTo: requires one explicit GoTo child of Actions")
             commands.append(Command(name, title, display=display, kind=kind, commands=children,
                                     override_title=override_title, menu_id=menu_id, menu_namespace=namespace,
-                                    auto_menu=auto_menu, go_to_item_type=go_to_item_type))
+                                    auto_menu=auto_menu, go_to_item_type=go_to_item_type, platform_fill_after=fill_after,
+                                    platform_go_to_placement=place_go_to))
             continue
         if ("handler" in item) == ("standardAction" in item):
             raise ValueError(f"{location}: specify exactly one of handler and standardAction")
@@ -1543,7 +1568,7 @@ def _control(
         commands = ()
     else:
         commands = _commands(item["commands"], handlers, path + ".commands", source_dir, metadata_root,
-                             auto_fill=auto_fill)
+                             auto_fill=auto_fill, allow_platform_fill=not auto_fill)
     if sum(command.auto_menu is not None for command in commands) > 1:
         raise ValueError(f"{path}.commands: the automatic actions menu can only be extended once")
     leading_commands = item.get("leadingCommands", 0)
