@@ -1,4 +1,4 @@
-"""Transfer an ordinary page's initial visibility to an isolated UT declaration."""
+"""Transfer initial visibility and optionally availability to an isolated UT declaration."""
 
 import argparse
 import json
@@ -43,7 +43,7 @@ def declaration_panels(container):
                 yield from declaration_panels(control)
 
 
-def transfer(form_bin, panel_name, page_name, description, output):
+def transfer(form_bin, panel_name, page_name, description, output, *, include_availability=False):
     document = json.loads(description.read_bytes())
     panel, = (panel for panel in declaration_panels(document) if panel["name"] == panel_name)
     pages = panel["pages"]
@@ -57,6 +57,10 @@ def transfer(form_bin, panel_name, page_name, description, output):
     if row[0] != "3" or row[4] not in {"0", "1"}:
         raise ValueError(f"Unknown visibility record for {panel_name}/{page_name}")
     page["visible"] = row[4] == "1"
+    if include_availability:
+        if row[5] not in {"0", "1"}:
+            raise ValueError(f"Unknown availability record for {panel_name}/{page_name}")
+        page["enabled"] = row[5] == "1"
 
     if output.resolve().is_relative_to(description.parent.resolve()):
         raise ValueError("The output directory must be outside the input directory")
@@ -74,8 +78,12 @@ def main():
     parser.add_argument("panel", help="unambiguous name of a nested panel")
     parser.add_argument("page", help="name of the page in that panel")
     parser.add_argument("output", type=Path, help="new directory for the declaration and its assets")
+    parser.add_argument("--include-availability", action="store_true", help="also transfer initial availability")
     args = parser.parse_args()
-    visible = transfer(args.form_bin, args.panel, args.page, args.description, args.output)
+    visible = transfer(
+        args.form_bin, args.panel, args.page, args.description, args.output,
+        include_availability=args.include_availability,
+    )
     print(f"{args.panel}/{args.page}: visible={str(visible).lower()}")
 
 

@@ -363,6 +363,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             record = deepcopy(page_record)
             record["raw"][1] = _caption_record(page.title)
             record["raw"][4] = int(page.visible)
+            record["raw"][5] = int(page.enabled)
             record["raw"][6] = quoted(page.name)
             record["info"] = [
                 [2, 0, 1, 1, 1, 0, 0, 0, 0],

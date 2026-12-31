@@ -59,11 +59,15 @@ def _panel_pages(raw: list, path: str) -> tuple[list[dict[str, Any]], list[int]]
     page_section = style[offset]
     if str(page_section[0]) != "1":
         raise ValueError(f"{path}: expected a version 1 panel page collection")
-    pages: list[dict[str, Any]] = [
-        {"name": serialized_text(page[6]), "title": _caption(page[1]),
-         "visible": _flag(page[4], path), "controls": []}
-        for page in _counted(page_section[1:], path)
-    ]
+    pages: list[dict[str, Any]] = []
+    for page in _counted(page_section[1:], path):
+        declaration: dict[str, Any] = {
+            "name": serialized_text(page[6]), "title": _caption(page[1]),
+            "visible": _flag(page[4], path), "controls": [],
+        }
+        if not _flag(page[5], path):
+            declaration["enabled"] = False
+        pages.append(declaration)
     edges = style[offset + 4:]
     count = int(edges[0])
     if not pages or count < 4 * len(pages) or len(edges) <= count:
