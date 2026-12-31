@@ -2,6 +2,11 @@
 
 ## Не выпущено
 
+- [#1056](https://github.com/MRDK80/v8unpack-agent/issues/1056).
+  Декларации обычных форм поддерживают начальную доступность корневых и
+  вложенных страниц через необязательный ключ `enabled`. По умолчанию
+  страницы доступны.
+
 - [#985](https://github.com/MRDK80/v8unpack-agent/issues/985). В `ModuleIndex` и точном поиске доступны команды
   `AccumulationRegister`, `DocumentJournal`, `ExchangePlan` и `Task`.
   Формат индекса сохранён.

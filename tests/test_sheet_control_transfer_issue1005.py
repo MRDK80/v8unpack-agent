@@ -22,7 +22,8 @@ def test_transfer_sheet_controls_round_trip(tmp_path):
         "kind": "panel", "name": "Inside", "pageSize": [85, 100], "placement": placement,
         "pages": [
             {"name": "Empty", "title": "", "controls": [], "visible": True},
-            {"name": "Items", "title": {"ru": "Элементы"}, "controls": [field, label], "visible": False},
+            {"name": "Items", "title": {"ru": "Элементы"}, "controls": [field, label],
+             "visible": False, "enabled": False},
         ],
     }
     group = {"kind": "group", "name": "Border", "title": "", "placement": placement}
