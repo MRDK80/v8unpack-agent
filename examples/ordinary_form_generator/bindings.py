@@ -278,10 +278,13 @@ class BindingResolver:
     def standalone_provider(self, value, path: str) -> Domain:
         if value == "settingsComposerStructure":
             return (ValueType("platform", (SETTINGS_COMPOSER_STRUCTURE_UUID,)),)
-        if value == "valueTable":
+        if value in ("valueTable", "valueTree"):
             return parse_domain(value, self.export, path)
         if not isinstance(value, str) or not value.startswith(("CatalogList.", "AccountingRegisterList.")):
-            raise ValueError(f"{path}: expected CatalogList.<Name> or valueTable or settingsComposerStructure or AccountingRegisterList.<Name>")
+            raise ValueError(
+                f"{path}: expected CatalogList.<Name>, valueTable, valueTree, "
+                "settingsComposerStructure or AccountingRegisterList.<Name>"
+            )
         return parse_domain({"kind": "reference", "name": value}, self.export, path)
 
     def resolve(self, value, path: str) -> Binding:

@@ -127,7 +127,7 @@ def test_standalone_catalog_table_keeps_provider_and_columns_without_binding(tmp
 
 @pytest.mark.parametrize(("provider", "bound", "error"), [
     ("CatalogList.Sample", True, "exactly one of attribute and provider"),
-    ("valueTree", False, "expected CatalogList"),
+    ("valueList", False, "expected CatalogList"),
     (None, False, "expected CatalogList"),
 ])
 def test_standalone_table_rejects_unsupported_provider_or_binding(tmp_path, provider, bound, error):
