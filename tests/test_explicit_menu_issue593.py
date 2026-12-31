@@ -363,21 +363,35 @@ def test_explicit_menu_roundtrip(tmp_path):
 
 
 
-def test_static_panel_mode_preserves_auto_fill_flag_and_section(tmp_path):
+@pytest.mark.parametrize("mode_uuid,mode_token", [
+    ("9d0a2e40-b978-11d4-84b6-008048da06df", "0"),
+    ("6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "82"),
+])
+def test_static_panel_mode_preserves_auto_fill_flag_and_section(tmp_path, mode_uuid, mode_token):
     model = _model()
-    model["staticPanelMode"] = {"modeUuid": "9d0a2e40-b978-11d4-84b6-008048da06df", "modeToken": "0"}
-    path = _write_description(tmp_path, _control(model))
-    generate(path, tmp_path / "build")
+    model["staticPanelMode"] = {"modeUuid": mode_uuid, "modeToken": mode_token}
+    control = dict(_control(model), autoFill=False, actionSource={"sourceId": 4})
+    path = _write_description(tmp_path, control)
+    generate(path, tmp_path / "build", native_controls={7: "Bar"})
     output = tmp_path / "build/repeat/Form/MainForm/Form.elem.json"
-    properties = json.loads(output.read_bytes())["data"]["Main/Bar"]["raw"][2][1]
+    panel = json.loads(output.read_bytes())["data"]["Main/Bar"]["raw"]
+    properties = panel[2][1]
+    assert panel[-2][2] == "4294967295"
     assert properties[3] == "0"
     assert properties[7] == parse_explicit_menu(model, "menu").section
-    assert properties[10:12] == ["9d0a2e40-b978-11d4-84b6-008048da06df", "0"]
+    assert properties[8:12] == [_ROOT, "4", mode_uuid, mode_token]
 
 
-def test_static_panel_mode_rejects_unverified_pair():
+@pytest.mark.parametrize("mode_uuid,mode_token", [
+    ("9d0a2e40-b978-11d4-84b6-008048da06df", "1"),
+    ("9d0a2e40-b978-11d4-84b6-008048da06df", "82"),
+    ("6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "0"),
+    ("6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "81"),
+    ("6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "83"),
+])
+def test_static_panel_mode_rejects_unverified_pair(mode_uuid, mode_token):
     model = _model()
-    model["staticPanelMode"] = {"modeUuid": "9d0a2e40-b978-11d4-84b6-008048da06df", "modeToken": "1"}
+    model["staticPanelMode"] = {"modeUuid": mode_uuid, "modeToken": mode_token}
     with pytest.raises(ValueError, match=r"staticPanelMode: unverified"):
         parse_explicit_menu(model, "menu")
 

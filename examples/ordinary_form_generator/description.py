@@ -150,6 +150,7 @@ class Control:
     tab_order: int | None = None
     tab_display: int | None = None
     catalog_tree: bool | None = None
+    catalog_list_provider_format: int = 10
     read_only: bool | None = None
     enabled: bool | None = None
     choices: ChoiceList | None = None
@@ -1080,7 +1081,8 @@ def _control(
         optional.update({"attribute", "openButton"})
     if kind == "table":
         optional.update({
-            "attribute", "provider", "availableFields", "changeRowComposition", "choiceMode", "columns",
+            "attribute", "provider", "availableFields", "catalogListProviderFormat",
+            "changeRowComposition", "choiceMode", "columns",
             "dialogEditCommand", "editMode", "editorType", "events",
             "hierarchicalView", "initialListDisplay", "initialTreeRootExpanded", "initialColumn",
             "elementType", "ownerFilter", "providerType", "reorderRows", "staticColumns", "tree", "treeLink",
@@ -1253,6 +1255,12 @@ def _control(
         show_header = _optional_boolean(item, "showHeader", path)
         if show_header is not None and table_provider_family(provider_domain) not in {"FilterCriterionList", "valueTree"}:
             raise ValueError(f"{path}.showHeader: requires a FilterCriterionList or valueTree provider")
+        catalog_list_provider_format = item.get("catalogListProviderFormat", 10)
+        if "catalogListProviderFormat" in item:
+            if type(catalog_list_provider_format) is not int or catalog_list_provider_format not in (10, 12):
+                raise ValueError(f"{path}.catalogListProviderFormat: expected 10 or 12")
+            if not catalog_list(provider_domain):
+                raise ValueError(f"{path}.catalogListProviderFormat: requires a CatalogList provider")
         hierarchical_view = _optional_boolean(item, "hierarchicalView", path)
         choice_mode = _optional_boolean(item, "choiceMode", path)
         if (hierarchical_view is not None or choice_mode is not None) and not catalog_list(provider_domain):
@@ -1442,7 +1450,7 @@ def _control(
             edit_mode=edit_mode, dialog_edit_command=dialog_edit_command,
             tree_links=tree_links,
             catalog_tree=catalog_tree,
-            chart_list_provider=chart_list_provider,
+            chart_list_provider=chart_list_provider, catalog_list_provider_format=catalog_list_provider_format,
             change_row_composition=change_row_composition,
             show_header=show_header,
             tooltip=tooltip,
