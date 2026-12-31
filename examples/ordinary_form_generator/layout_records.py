@@ -64,7 +64,7 @@ def group_record(style, placement, name, element_id, title):
 
 def table_record(
     placement, name, element_id, domain: Domain, events: tuple[tuple[str, str], ...] = (),
-    *, change_row_composition: bool = True, pattern_domain: Domain | None = None,
+    *, standalone: bool = False, change_row_composition: bool = True, pattern_domain: Domain | None = None,
     initial_list_display: int = 0, value_table_provider_flag: int | None = None,
     show_header: bool | None = None, report_filter: bool = False, composer_provider_flag: int | None = None,
 ):
@@ -84,7 +84,7 @@ def table_record(
         [3, 3, [-13]], 2, 2, 0, 0, 0, 0, 0, 1, 1, font, font, initial_list_display, 0,
         int(change_row_composition), [0], 0, 0, 0, 0,
     ]
-    provider = deepcopy(table_provider(domain))
+    provider = deepcopy(table_provider(domain, standalone=standalone))
     assert provider is not None
     if value_table_provider_flag is not None:
         provider[1][3] = value_table_provider_flag

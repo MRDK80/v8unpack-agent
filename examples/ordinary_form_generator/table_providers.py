@@ -70,8 +70,10 @@ def table_provider_family(domain: Domain) -> str:
     return item.reference.partition(".")[0] if item.kind == "reference" else item.kind
 
 
-def table_provider(domain: Domain) -> list | None:
+def table_provider(domain: Domain, *, standalone: bool = False) -> list | None:
     family = table_provider_family(domain)
+    if standalone and family == "AccountingRegisterList":
+        return [_PROVIDERS[family][0], [1, [1, 0], [3, 1, [0, 0]]]]
     if family.endswith("TabularSection") or family == "ChartOfAccountsExtDimensionTypes":
         return ["51d1e122-c0f3-496f-901e-806df8206ba9", [2, 1, [0, 1]]]
     return _PROVIDERS.get(family)
