@@ -89,6 +89,13 @@ def catalog_list(domain: Domain) -> bool:
     return table_provider_family(domain) == "CatalogList"
 
 
+def extend_catalog_list_provider(raw: list) -> None:
+    """Use the verified format 12 record of a CatalogList provider."""
+    body = raw[2][3][1]
+    body[0] = 12
+    body.extend(([3, 1], 0))
+
+
 def set_catalog_hierarchical_view(raw: list, value: bool) -> None:
     """Set the stored HierarchicalView flag on a CatalogList provider."""
     raw[2][3][1][3] = int(value)

@@ -57,6 +57,7 @@ from .static_table_columns import set_static_columns
 from .table_columns import module_with_tables
 from .table_providers import (
     column_provider,
+    extend_catalog_list_provider,
     set_catalog_hierarchical_view,
     set_catalog_tree,
     set_chart_list_with_tree,
@@ -178,6 +179,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 report_filter=(control.binding is not None and control.binding.report_filter
                                and domain == control.binding.domain),
             )
+            if control.catalog_list_provider_format == 12:
+                extend_catalog_list_provider(raw)
             if control.editor_type is not None:
                 set_value_list_editor_type(raw, control.editor_type)
             if control.hierarchical_view is not None:

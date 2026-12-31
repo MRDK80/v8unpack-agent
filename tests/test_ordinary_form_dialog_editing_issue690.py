@@ -82,10 +82,35 @@ def test_catalog_edit_mode_and_dialog_command_remain_independent(tmp_path):
         assert config == configs[4]
 
 
+def test_catalog_list_provider_formats_preserve_independent_flags(tmp_path):
+    source = _source(tmp_path, [
+        ("Catalog", {"editMode": "dialog"}),
+        ("Catalog", {"editMode": "dialog", "catalogListProviderFormat": 12}),
+        ("Catalog", {"catalogListProviderFormat": 12, "tree": True, "hierarchicalView": False,
+                     "dialogEditCommand": True, "treeLink": {"control": "Grid1", "selector": 35}}),
+        ("Catalog", {"editMode": "dialog", "catalogListProviderFormat": 10}),
+    ])
+    artifact = generate(source, tmp_path / "out", tmp_path)
+    repeat = artifact.parent / "repeat/Form/MainForm/Form.elem.json"
+    rows = json.loads(repeat.read_bytes())["data"]
+    providers = [rows[f"Main/Grid{index}"]["raw"][2][3] for index in range(4)]
+    assert {provider[0] for provider in providers} == {"99f52caa-7b96-4bd4-a649-aedbd230a555"}
+    legacy = ["10", "0", "1", "1", "1", "2", "1", "0", ["0"], ["1", "0"]]
+    assert providers[0][1] == providers[3][1] == legacy
+    assert providers[1][1] == ["12", *legacy[1:], ["3", "1"], "0"]
+    link = ["1", "1fd7d9d4-0172-40e8-a7c6-b17e872d8c75", ["1", rows["Main/Grid1"]["id"], "35"]]
+    assert providers[2][1] == [
+        "12", "1", "0", "0", "1", "2", "1", "1", ["0"], ["1", "1", link], ["3", "1"], "0",
+    ]
+
+
 @pytest.mark.parametrize(("kind", "flags", "error"), [
     ("valueList", {"editMode": "dialog"}, "requires an InformationRegisterList or CatalogList provider"),
     ("InformationRegister", {"editMode": "auto"}, "expected list or dialog"),
     ("valueList", {"dialogEditCommand": True}, "requires an InformationRegisterList or CatalogList provider"),
+    ("valueList", {"catalogListProviderFormat": 12}, "catalogListProviderFormat: requires a CatalogList provider"),
+    ("Catalog", {"catalogListProviderFormat": "12"}, "catalogListProviderFormat: expected 10 or 12"),
+    ("Catalog", {"catalogListProviderFormat": 11}, "catalogListProviderFormat: expected 10 or 12"),
 ])
 def test_wrong_provider_or_edit_mode_fails_before_writing(tmp_path, kind, flags, error):
     source = _source(tmp_path, [(kind, flags)])
