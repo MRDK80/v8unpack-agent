@@ -59,6 +59,7 @@ _AUTO_FILL_ENTRY_SLOTS = {"812", "848", "849"}
 # These Fill links use a standard root anchor instead of the earlier placement record.
 _AUTO_ANCHORED_FILL_VARIANTS = {
     ("2", "4", "2"), ("6", "166", "2"), ("6", "847", "2"), ("6", "887", "0"),
+    ("0", "796", "0"), ("6", "604", "0"), ("6", "605", "0"),
 }
 _AUTO_ANCHORED_FILL_SLOTS = {slot for _, slot, _ in _AUTO_ANCHORED_FILL_VARIANTS if slot != "4"}
 _AUTO_LONG_ITEM_SLOTS = (

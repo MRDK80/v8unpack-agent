@@ -36,8 +36,8 @@ def _menu(flags, slot3, display, *, zero_slot11=False):
                    {"payloadTag": "1", "styleUuid": _CHILD, "markerToken": "5"})
     caption = {"versionToken": "1", "languageCountToken": "1",
                "languages": [{"languageToken": '"ru"', "textToken": '"Заполнить"'}]}
-    fill.update(flagsToken=flags, captionRecords=[caption] if flags == "2" else [_caption(), _caption()],
-                trailerToken="2")
+    captions = {"0": [], "2": [caption], "6": [_caption(), _caption()]}
+    fill.update(flagsToken=flags, captionRecords=captions[flags], trailerToken="2")
     menu["actions"][0] = fill
     item = root["entries"][0]
     item.update(actionClass=SEPARATOR, overrideFlag="1", display=display)
@@ -58,6 +58,9 @@ def _menu(flags, slot3, display, *, zero_slot11=False):
     ("6", "166", "2", False),
     ("6", "847", "2", False),
     ("6", "887", "0", False),
+    ("0", "796", "0", False),
+    ("6", "604", "0", False),
+    ("6", "605", "0", False),
     ("6", "2", "0", True),
 ])
 def test_observed_auto_menu_roundtrip(tmp_path, flags, slot3, display, zero_slot11):
@@ -89,6 +92,14 @@ def test_observed_auto_menu_roundtrip(tmp_path, flags, slot3, display, zero_slot
     ("6", "887", "0", "display", "2"),
     ("6", "887", "0", "role", "2"),
     ("6", "887", "0", "anchorCountToken", "0"),
+    ("0", "796", "0", "slot3", "604"),
+    ("6", "604", "0", "slot3", "796"),
+    ("0", "796", "0", "markerToken", "6"),
+    ("6", "604", "0", "anchorCountToken", "0"),
+    ("0", "796", "0", "display", "2"),
+    ("6", "604", "0", "trailerToken", "1"),
+    ("6", "605", "0", "slot3", "606"),
+    ("0", "796", "0", "slot3", "605"),
 ])
 def test_native_fill_link_rejects_unverified_combinations(flags, slot3, display, field, bad_value):
     menu = _menu(flags, slot3, display)
