@@ -591,13 +591,13 @@ def test_help_marks_demo_embedder(capsys: pytest.CaptureFixture[str]) -> None:
     assert "механика" in out
 
 
-def test_exit_codes_come_from_cli() -> None:
+def test_exit_codes_come_from_shared_module() -> None:
     source = (REPO_ROOT / "v8unpack_agent" / "search_cli.py").read_text("utf-8")
     tree = ast.parse(source)
     imported = {
         alias.name
         for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module == "v8unpack_agent.cli"
+        if isinstance(node, ast.ImportFrom) and node.module == "v8unpack_agent._cli_exit_codes"
         for alias in node.names
     }
     assert imported == {
@@ -608,7 +608,9 @@ def test_exit_codes_come_from_cli() -> None:
         "EXIT_WRITE_ERROR",
     }
     assert (cli.EXIT_OK, cli.EXIT_BAD_INPUT, cli.EXIT_DEGRADED) == (0, 2, 3)
-    assert (cli.EXIT_FATAL, cli.EXIT_WRITE_ERROR) == (4, 5)
+    assert (cli.EXIT_FATAL, cli.EXIT_WRITE_ERROR, cli.EXIT_FATAL_AND_WRITE_ERROR) == (4, 5, 6)
+    for name in imported:
+        assert getattr(cli, name) == getattr(search_cli, name)
 
 
 def test_module_has_no_hidden_providers() -> None:

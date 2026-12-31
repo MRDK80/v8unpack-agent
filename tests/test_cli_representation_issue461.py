@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import test_output_characterization_issue456 as t456
 
-from v8unpack_agent import _cli_catalog, cli, runner, search_cli
+from v8unpack_agent import cli, runner, search_cli
 from v8unpack_agent.untrusted_transport import BLOCK_BEGIN, BLOCK_END, decode_block
 
 GOLDEN = Path(__file__).parent / "golden_issue456"
@@ -97,8 +97,9 @@ def test_invalid_representation_is_usage_error(export: Path, capsys: pytest.Capt
         runner.RunOptions(export_root=export, representation="raw")  # type: ignore[arg-type]
 
 
-def test_catalog_lists_flag_additively() -> None:
-    catalog = _cli_catalog.build_catalog()
+def test_catalog_lists_flag_additively(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--describe-cli"]) == cli.EXIT_OK
+    catalog = json.loads(capsys.readouterr().out)
     assert catalog["schema_version"] == "1.2"
     by_name = {c["name"]: c for c in catalog["commands"]}
     for name in ("v8unpack-agent-run", "search_cli query"):

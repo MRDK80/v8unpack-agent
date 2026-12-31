@@ -79,7 +79,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from v8unpack_agent.coverage_metric import DATA_ELEMENT_TYPES
+from v8unpack_agent._form_element_types import DATA_ELEMENT_TYPES
 
 # ---------------------------------------------------------------------------
 # Константы

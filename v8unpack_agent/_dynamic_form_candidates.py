@@ -4,6 +4,17 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
+from v8unpack_agent._dynamic_binding_model import (
+    BindingDiagnostic,
+    BindingReason,
+    CandidateEffect,
+    DynamicBindingIndex,
+    DynamicCandidate,
+    DynamicRelation,
+    RelationKind,
+    _least_resolution,
+    candidate_id,
+)
 from v8unpack_agent._dynamic_form_attributes import _AttributeAnalysis
 from v8unpack_agent.bsl_facts import _Failure
 from v8unpack_agent.dynamic_forms import (
@@ -22,17 +33,6 @@ from v8unpack_agent.dynamic_forms import (
 )
 from v8unpack_agent.dynamic_forms import (
     ResolutionStatus as R,
-)
-from v8unpack_agent.dynamic_forms_binding import (
-    BindingDiagnostic,
-    BindingReason,
-    CandidateEffect,
-    DynamicBindingIndex,
-    DynamicCandidate,
-    DynamicRelation,
-    RelationKind,
-    _least_resolution,
-    candidate_id,
 )
 from v8unpack_agent.dynamic_forms_detector import _PreparedDynamicModule
 

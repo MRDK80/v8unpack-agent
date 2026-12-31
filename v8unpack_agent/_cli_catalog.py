@@ -14,12 +14,12 @@ codes, побочные эффекты и коды ошибок JSON-режим�
 from __future__ import annotations
 
 import argparse
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from v8unpack_agent import _ordinary_form_parser, cli, search_cli
+from v8unpack_agent import _cli_exit_codes as exits
+from v8unpack_agent import _ordinary_form_parser
 from v8unpack_agent.runner import MODULE_GROUPS
 
 CATALOG_SCHEMA_VERSION = "1.2"
@@ -27,7 +27,7 @@ CATALOG_KIND = "v8unpack-agent.cli-catalog"
 DESCRIBE_FLAG = "--describe-cli"
 
 #: Код процесса при ошибке разбора аргументов argparse — общий для всех команд.
-USAGE_ERROR_EXIT_CODE = cli.EXIT_BAD_INPUT
+USAGE_ERROR_EXIT_CODE = exits.EXIT_BAD_INPUT
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,7 @@ class CommandSpec:
 
 
 _ROOT_INVALID = ExitCodeEntry(
-    cli.EXIT_BAD_INPUT, "bad_input", "export_root не существует или не каталог"
+    exits.EXIT_BAD_INPUT, "bad_input", "export_root не существует или не каталог"
 )
 
 def _form_command(name: str, *inputs: SideEffect) -> CommandSpec:
@@ -89,13 +89,13 @@ COMMANDS: tuple[CommandSpec, ...] = (
         name="v8unpack-agent-run",
         invocation=("v8unpack-agent-run",),
         exit_codes=(
-            ExitCodeEntry(cli.EXIT_OK, "ok", "все объекты обработаны полностью"),
+            ExitCodeEntry(exits.EXIT_OK, "ok", "все объекты обработаны полностью"),
             _ROOT_INVALID,
-            ExitCodeEntry(cli.EXIT_DEGRADED, "degraded", "есть partial или failed объекты"),
-            ExitCodeEntry(cli.EXIT_FATAL, "fatal", "фатальная ошибка пайплайна или внутренняя ошибка"),
-            ExitCodeEntry(cli.EXIT_WRITE_ERROR, "write_error", "отчёт не записан"),
+            ExitCodeEntry(exits.EXIT_DEGRADED, "degraded", "есть partial или failed объекты"),
+            ExitCodeEntry(exits.EXIT_FATAL, "fatal", "фатальная ошибка пайплайна или внутренняя ошибка"),
+            ExitCodeEntry(exits.EXIT_WRITE_ERROR, "write_error", "отчёт не записан"),
             ExitCodeEntry(
-                cli.EXIT_FATAL_AND_WRITE_ERROR,
+                exits.EXIT_FATAL_AND_WRITE_ERROR,
                 "fatal_and_write_error",
                 "фатальная ошибка и отказ записи отчёта",
             ),
@@ -116,10 +116,10 @@ COMMANDS: tuple[CommandSpec, ...] = (
         name="search_cli build",
         invocation=("python", "-m", "v8unpack_agent.search_cli", "build"),
         exit_codes=(
-            ExitCodeEntry(cli.EXIT_OK, "ok", "снимок построен и записан"),
+            ExitCodeEntry(exits.EXIT_OK, "ok", "снимок построен и записан"),
             _ROOT_INVALID,
-            ExitCodeEntry(cli.EXIT_FATAL, "error", "сбой корпуса, эмбеддера или внутренняя ошибка"),
-            ExitCodeEntry(cli.EXIT_WRITE_ERROR, "error", "snapshot_write_failed"),
+            ExitCodeEntry(exits.EXIT_FATAL, "error", "сбой корпуса, эмбеддера или внутренняя ошибка"),
+            ExitCodeEntry(exits.EXIT_WRITE_ERROR, "error", "snapshot_write_failed"),
         ),
         side_effects=(
             SideEffect("read", "export_root", "дерево выгрузки"),
@@ -134,10 +134,10 @@ COMMANDS: tuple[CommandSpec, ...] = (
         name="search_cli query",
         invocation=("python", "-m", "v8unpack_agent.search_cli", "query"),
         exit_codes=(
-            ExitCodeEntry(cli.EXIT_OK, "ok", "результат и контекст без замечаний"),
+            ExitCodeEntry(exits.EXIT_OK, "ok", "результат и контекст без замечаний"),
             _ROOT_INVALID,
-            ExitCodeEntry(cli.EXIT_DEGRADED, "degraded", "индекс не готов, снимок непригоден или бюджет недостаточен"),
-            ExitCodeEntry(cli.EXIT_FATAL, "error", "сбой корпуса, эмбеддера или внутренняя ошибка"),
+            ExitCodeEntry(exits.EXIT_DEGRADED, "degraded", "индекс не готов, снимок непригоден или бюджет недостаточен"),
+            ExitCodeEntry(exits.EXIT_FATAL, "error", "сбой корпуса, эмбеддера или внутренняя ошибка"),
         ),
         side_effects=(
             SideEffect("read", "export_root", "дерево выгрузки"),
@@ -180,11 +180,13 @@ VALUE_REGISTRIES: dict[str, tuple[str, ...]] = {
 }
 
 
-def _parsers() -> dict[str, argparse.ArgumentParser]:
+def command_parsers(
+    runner: argparse.ArgumentParser, search: argparse.ArgumentParser
+) -> dict[str, argparse.ArgumentParser]:
     """Конечные parser каждой команды по имени из реестра."""
-    result: dict[str, argparse.ArgumentParser] = {"v8unpack-agent-run": cli.build_parser()}
+    result: dict[str, argparse.ArgumentParser] = {"v8unpack-agent-run": runner}
     for prefix, root in (
-        ("search_cli", search_cli.build_parser()),
+        ("search_cli", search),
         ("v8unpack-agent", _ordinary_form_parser.build_parser()),
     ):
         for action in root._actions:
@@ -192,11 +194,6 @@ def _parsers() -> dict[str, argparse.ArgumentParser]:
                 for name, sub in action.choices.items():
                     result[f"{prefix} {name}"] = sub
     return result
-
-
-def parser_commands() -> tuple[str, ...]:
-    """Имена конечных команд, найденные обходом фактических parser."""
-    return tuple(sorted(_parsers()))
 
 
 def _type_name(action: argparse.Action) -> str:
@@ -250,9 +247,14 @@ def describe_parameters(parser: argparse.ArgumentParser) -> list[dict[str, Any]]
     return sorted(params, key=lambda item: "" if item["kind"] == "positional" else item["name"])
 
 
-def build_catalog() -> dict[str, Any]:
+def build_catalog(
+    parsers: dict[str, argparse.ArgumentParser],
+    *,
+    json_kind: str,
+    json_schema_version: str,
+    json_error_codes: tuple[str, ...],
+) -> dict[str, Any]:
     """Собрать каталог из фактических parser и реестров."""
-    parsers = _parsers()
     commands = []
     for spec in sorted(COMMANDS, key=lambda item: item.name):
         commands.append(
@@ -269,7 +271,7 @@ def build_catalog() -> dict[str, Any]:
                     for e in sorted(spec.exit_codes, key=lambda item: item.code)
                 ],
                 "json_mode": (
-                    {"flag": "--json", "error_codes": sorted(cli.JSON_ERROR_CODES)}
+                    {"flag": "--json", "error_codes": sorted(json_error_codes)}
                     if spec.json_mode
                     else None
                 ),
@@ -279,14 +281,9 @@ def build_catalog() -> dict[str, Any]:
         "schema_version": CATALOG_SCHEMA_VERSION,
         "kind": CATALOG_KIND,
         "json_contract": {
-            "kind": cli.JSON_KIND,
-            "schema_version": cli.JSON_SCHEMA_VERSION,
+            "kind": json_kind,
+            "schema_version": json_schema_version,
         },
         "usage_error": {"exit_code": USAGE_ERROR_EXIT_CODE, "source": "argparse"},
         "commands": commands,
     }
-
-
-def render_catalog() -> str:
-    """Каталог одной JSON-строкой с завершающим переводом строки."""
-    return json.dumps(build_catalog(), ensure_ascii=False, sort_keys=True) + "\n"

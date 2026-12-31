@@ -51,6 +51,14 @@ from collections.abc import Sequence
 from pathlib import Path, PureWindowsPath
 
 from v8unpack_agent._cli_diagnostics import DiagnosticParser, diagnostic_line
+from v8unpack_agent._cli_exit_codes import (
+    EXIT_BAD_INPUT,
+    EXIT_DEGRADED,
+    EXIT_FATAL,
+    EXIT_FATAL_AND_WRITE_ERROR,
+    EXIT_OK,
+    EXIT_WRITE_ERROR,
+)
 from v8unpack_agent.run_report import RunReportWriteError, write_post_run_report
 from v8unpack_agent.runner import (
     MODULE_GROUPS,
@@ -68,13 +76,6 @@ __all__ = [
     "EXIT_WRITE_ERROR",
     "main",
 ]
-
-EXIT_OK = 0
-EXIT_BAD_INPUT = 2
-EXIT_DEGRADED = 3
-EXIT_FATAL = 4
-EXIT_WRITE_ERROR = 5
-EXIT_FATAL_AND_WRITE_ERROR = 6
 
 _PROGRAM = "v8unpack-agent-run"
 _INTERNAL_ERROR_CODE = "internal_error"
@@ -104,12 +105,12 @@ JSON_ERROR_CODES = (
 )
 
 _STATUS_BY_EXIT = {
-    0: "ok",
-    2: "bad_input",
-    3: "degraded",
-    4: "fatal",
-    5: "write_error",
-    6: "fatal_and_write_error",
+    EXIT_OK: "ok",
+    EXIT_BAD_INPUT: "bad_input",
+    EXIT_DEGRADED: "degraded",
+    EXIT_FATAL: "fatal",
+    EXIT_WRITE_ERROR: "write_error",
+    EXIT_FATAL_AND_WRITE_ERROR: "fatal_and_write_error",
 }
 
 
@@ -213,6 +214,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _build_catalog(parser: argparse.ArgumentParser) -> dict[str, object]:
+    from v8unpack_agent import _cli_catalog, search_cli
+
+    return _cli_catalog.build_catalog(
+        _cli_catalog.command_parsers(parser, search_cli.build_parser()),
+        json_kind=JSON_KIND,
+        json_schema_version=JSON_SCHEMA_VERSION,
+        json_error_codes=JSON_ERROR_CODES,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Выполнить прогон и вернуть exit code без завершения процесса.
 
@@ -225,9 +237,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if raw_args == [_DESCRIBE_FLAG]:
         # Интроспекция (#259) обрабатывается до argparse: --help не меняется,
         # выгрузка не читается, файлы не пишутся.
-        from v8unpack_agent._cli_catalog import render_catalog
-
-        sys.stdout.write(render_catalog())
+        catalog = _build_catalog(parser)
+        sys.stdout.write(json.dumps(catalog, ensure_ascii=False, sort_keys=True) + "\n")
         return EXIT_OK
     json_requested = _JSON_FLAG in raw_args
 
