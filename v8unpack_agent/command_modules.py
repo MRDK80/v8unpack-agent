@@ -5,10 +5,8 @@ normalized-layout v8unpack и возвращает общий контракт `
 #203 с ``module_kind="command"``. Вид владельца хранится отдельно:
 ``owner_kind="common_command"`` для общих команд и
 ``owner_kind="metadata_object_command"`` для команд объектов. Классы команд
-взяты только из доказанных строк исследования #202
-(``docs/research/bsl_module_inventory_issue202.md``) со статусом
-``designer_content_match_A``. Сканер только читает: он не создаёт и не
-изменяет файлы и не вызывает ``scan_forms()``.
+подтверждены в #202 и #985 (``docs/command_modules.md``).
+Сканер только читает файлы и не вызывает ``scan_forms()``.
 """
 
 from __future__ import annotations
@@ -44,17 +42,21 @@ COMMON_COMMAND_MODULE_FILE = "CommonCommand.obj.bsl"
 """Файл модуля общей команды: ``CommonCommand/<Команда>/<файл>``."""
 
 _CONTAINERS: dict[str, str] = {
+    "AccumulationRegister": "AccumulationRegisterCommand",
     "Catalog": "CatalogCommand",
     "DataProcessor": "DataProcessorCommand",
     "Document": "DocumentCommand",
+    "DocumentJournal": "DocumentJournalCommand",
+    "ExchangePlan": "ExchangePlanCommand",
     "InformationRegister": "InformationRegisterCommand",
     "Report": "ReportCommand",
+    "Task": "TaskCommand",
 }
 
 OBJECT_COMMAND_CONTAINERS: Mapping[str, str] = MappingProxyType(
     dict(_CONTAINERS)
 )
-"""Доказанные в #202 пары «metadata_type → каталог команд объекта».
+"""Подтверждённые в #202 и #985 пары «metadata_type → каталог команд объекта».
 
 Модуль команды объекта лежит в
 ``<metadata_type>/<Объект>/<контейнер>/<Команда>/<контейнер>.obj.bsl``.

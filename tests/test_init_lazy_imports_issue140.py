@@ -59,6 +59,12 @@ def test_lazy_module_not_loaded_after_clean_import(module: str) -> None:
     assert f"v8unpack_agent.{module}" not in _clean_import_modules()
 
 
+@pytest.mark.parametrize("module", ["form_classifier", "form_context"])
+def test_form_consumers_do_not_load_coverage_metric(module: str) -> None:
+    loaded = _run_json(f"import v8unpack_agent.{module}\n" + DUMP_PACKAGE_MODULES)
+    assert "v8unpack_agent.coverage_metric" not in loaded
+
+
 def test_clean_import_keeps_form_paths_eager() -> None:
     """Часть C: form_paths остаётся eager, решение задокументировано."""
     assert "v8unpack_agent.form_paths" in _clean_import_modules()

@@ -27,7 +27,7 @@ report и ограничения. Остаток, который агент не
 | `manager` | `metadata_object` | `{Type}/{Name}/{Type}.mgr.bsl` для `AccumulationRegister`, `Catalog`, `DataProcessor`, `Document`, `DocumentJournal`, `ExchangePlan`, `InformationRegister`, `Report`; `Enum/{Name}/Enum.obj.bsl` | `scan_metadata_object_modules` (#205) | те же | `module_manager` | `Enum.obj.bsl` — модуль менеджера |
 | `record_set` | `metadata_object` | `AccountingRegister/{Name}/AccountingRegister.obj.bsl`, `AccumulationRegister/{Name}/AccumulationRegister.obj.bsl`, `InformationRegister/{Name}/InformationRegister.obj.bsl`, `Sequences/{Name}/Sequences.obj.bsl` | `scan_record_set_modules` (#206, #434) | `test_record_set_modules_issue206.py`, `test_confirmed_module_kinds_issue434.py`, `test_bsl_coverage_matrix_issue209.py` | `module_record_set` | разбивка по `metadata_type` в `summary.modules`; `AccountingRegister`, `Sequences` — по #433, на одной выгрузке |
 | `command` | `common_command` | `CommonCommand/{Cmd}/CommonCommand.obj.bsl` | `scan_command_modules` (#207) | `test_command_modules_issue207.py`, `test_bsl_coverage_matrix_issue209.py` | `module_command` | — |
-| `command` | `metadata_object_command` | `{Type}/{Name}/{Type}Command/{Cmd}/{Type}Command.obj.bsl` для `Catalog`, `DataProcessor`, `Document`, `InformationRegister`, `Report` | `scan_command_modules` (#207) | те же | `module_command` | команды других типов в #202 не встретились |
+| `command` | `metadata_object_command` | `{Type}/{Name}/{Type}Command/{Cmd}/{Type}Command.obj.bsl` для `Catalog`, `DataProcessor`, `Document`, `InformationRegister`, `Report`, `AccumulationRegister`, `DocumentJournal`, `ExchangePlan`, `Task` | `scan_command_modules` (#207, #985) | те же и `test_command_layouts_issue985.py` | `module_command` | последние четыре типа проверены на одной дополнительной выгрузке |
 | `value_manager` | `metadata_object` | `Constant/{Name}/Constant.obj.bsl` | `scan_value_manager_modules` (#337) | `test_value_manager_modules_issue337.py`, `test_bsl_coverage_matrix_issue209.py` | `module_value_manager` | — |
 | `service` | `metadata_object` | `HTTPService/{Name}/HTTPService.obj.bsl`, `WebService/{Name}/WebService.obj.bsl` | `scan_service_modules` (#337) | `test_service_modules_issue337.py`, `test_bsl_coverage_matrix_issue209.py` | `module_service` | HTTP-сервис наблюдался только в одной выгрузке |
 | `object` | `external_data_processor`, `external_report` | `{Artifact}/ExternalDataProcessor.obj.bsl` (или `External/{Artifact}/...`), только `mode="external"` | `scan_external_object_modules` (#351) | `test_external_object_modules_issue351.py`, `test_bsl_coverage_matrix_issue209.py` | `module_object` | имя владельца — поле `name` из `{Artifact}/ExternalDataProcessor.json`; отчёт — по контейнеру `ReportForm`, иначе по суффиксу `.erf` / `.epf`; без имени или вида записи нет |
@@ -143,8 +143,9 @@ upstream распаковывает `.erf` тем же классом, что и
 `ChartOfCalculationTypes.obj` и `AccountingRegister.obj` («6 без
 обработчика» E3 в замере выше) берутся индексом модулей по сверке #433
 ([`research/configurator_check_issue433.md`](research/configurator_check_issue433.md)).
-Модули менеджера этих типов ни в одной выгрузке не встречались и записей не
-дают. Пересчёт замера на финальном SHA эпика — #438.
+В выгрузках #438 файлы `.mgr.bsl` этих типов не встречались.
+В дополнительной выгрузке #985 найдены такие файлы для трёх типов.
+До проверки их семантики они остаются вне индекса.
 
 | Шаблон | Где встретился | Причина | Решение |
 |---|---|---|---|
@@ -229,3 +230,45 @@ E4 — расширение к E2, `.cfe`, распакованный `v8unpack`
 форм, поэтому сканер модулей объекта (#351) не создаёт записей и имя
 владельца не угадывает. Оригинал не изменился, записей в копию нет.
 Результаты `cov438x_6d798c0.json` и `cov438x_16116e2.json` — у владельца.
+
+## Команды объектов (#985)
+
+На трёх конфигурациях и расширении с распределением BSL из #438
+повторный вызов `scan_command_modules` до и после изменения дал
+105, 3, 70 и 0 записей соответственно. В дополнительной нормализованной
+конфигурации из 15 172 BSL-файлов обнаружены 1 013 модулей команд.
+На базе `40ad348` сканер учитывал 991 из них. После расширения
+[реестра команд](command_modules.md) все 1 013 получили `ok`.
+
+| Тип владельца | Контейнер | Файлов | В индексе до | В индексе после |
+|---|---|---:|---:|---:|
+| `AccumulationRegister` | `AccumulationRegisterCommand` | 2 | 0 | 2 |
+| `DocumentJournal` | `DocumentJournalCommand` | 14 | 0 | 14 |
+| `ExchangePlan` | `ExchangePlanCommand` | 2 | 0 | 2 |
+| `Task` | `TaskCommand` | 4 | 0 | 4 |
+
+Для воспроизведения сначала обойдите файлы независимо от сканера.
+Для каждого `T/O/TCommand/C/TCommand.obj.bsl` из этих четырёх классов
+сверьте `name` в `T.json` с именем каталога O и `name` в `TCommand.json`
+с именем C. Проверьте, что UUID из `TCommand.id.json` встречается
+один раз среди идентификаторов секции `TCommand` в `header` владельца.
+Тип секции определяет `MetaDataTypes` из `v8unpack` 1.2.13. Четыре
+класса команды используют `IncludeSimple` с `ext_code` для `obj`.
+Во всех 22 файлах есть объявление процедуры обработки команды.
+Отдельной сверки с Конфигуратором для этих классов не было.
+
+Эти проверки нужны при исследовании формата. В работе сканер, как и для
+#207, использует точный путь. Для контроля сравните с `ModuleIndex`
+тип, путь, SHA-256 и идентификатор `metadata_object_command:T:O.C:command`.
+На этих четырёх классах до изменения TP/FP/FN составили 0/0/22,
+после — 22/0/0. Это оценка распознавания модулей команд в одном корпусе.
+Синтетические проверки охватывают пять статусов чтения, регистр имён,
+неподходящий контейнер и точный поиск одноимённых команд
+(`tests/test_command_layouts_issue985.py`).
+
+Отдельного исследования требуют 83 файла `{Type}.mgr.bsl` вне реестра
+менеджеров (`Constant` 59, `BusinessProcess` 9, `ChartOfCharacteristicType` 6,
+`SettingsStorage` 4, `ChartOfCalculationTypes` 2, `AccountingRegister`,
+`ChartOfAccounts` и `Task` по одному) и один `IntegrationService.obj.bsl`.
+Их назначение по одному суффиксу не устанавливается. Правила #435 для
+расширений и #351 для внешних объектов без метаданных сохранены.

@@ -395,9 +395,29 @@ def _write_atomic(target: Path, data: bytes) -> None:
         raise
 
 
+def _vector_pattern(target: Path) -> re.Pattern[str]:
+    return re.compile(re.escape(target.name) + r"\.[0-9a-f]{16}\.vec")
+
+
+def _check_snapshot_paths(first: Path, second: Path) -> None:
+    """Уровни не должны делить метаданные или пространство имён векторов."""
+    left, right = first.resolve(), second.resolve()
+    try:
+        same = left == right or left.samefile(right)
+    except FileNotFoundError:
+        same = False
+    # При os.replace заменяется сама ссылка, поэтому отдельно сравниваем
+    # имена в каталоге назначения, не раскрывая последнюю ссылку.
+    if same or (first.parent.resolve() == second.parent.resolve() and (
+        _vector_pattern(Path(os.path.normcase(first.name))).fullmatch(os.path.normcase(second.name))
+        or _vector_pattern(Path(os.path.normcase(second.name))).fullmatch(os.path.normcase(first.name))
+    )):
+        raise ValueError("snapshot paths overlap")
+
+
 def _vector_files(target: Path) -> list[Path]:
     """Файлы векторов ``search_index/2`` этого пути снимка."""
-    pattern = re.compile(re.escape(target.name) + r"\.[0-9a-f]{16}\.vec")
+    pattern = _vector_pattern(target)
     try:
         names = os.listdir(target.parent)
     except OSError:
@@ -596,8 +616,7 @@ def _check_vector_info(info: object, target: Path, n: int, dim: int) -> str:
     if not isinstance(info, dict) or set(info) != _V2_VECTOR_KEYS:
         raise _corrupt("invalid vector description")
     name, dtype = info["file"], info["dtype"]
-    pattern = re.escape(target.name) + r"\.[0-9a-f]{16}\.vec"
-    if not isinstance(name, str) or not re.fullmatch(pattern, name):
+    if not isinstance(name, str) or not _vector_pattern(target).fullmatch(name):
         raise _corrupt("invalid vector file name")
     if not isinstance(info["sha256"], str) or not name.endswith(
         "." + info["sha256"][:16] + ".vec"

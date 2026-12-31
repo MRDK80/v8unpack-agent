@@ -70,6 +70,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from v8unpack_agent._form_index_io import save_index
 from v8unpack_agent._safe_paths import safe_error_text, safe_path_ref
 from v8unpack_agent.chain_data_path import (  # noqa: F401  # реэкспорт для #89
     build_form_attribute_ids,
@@ -77,7 +78,7 @@ from v8unpack_agent.chain_data_path import (  # noqa: F401  # реэкспорт
     decode_chain_data_path,
     enrich_elements_with_chain_paths,
 )
-from v8unpack_agent.object_decoder import decode_object_attributes
+from v8unpack_agent.object_decoder import _decode_with_header
 
 
 @dataclass
@@ -192,15 +193,11 @@ def _owner_type_name(owner_json_path: Path) -> str | None:
     return stem if stem else None
 
 
-def _standard_attribute_map(owner_json_path: Path) -> dict[str, str]:
+def _standard_attribute_map(owner_json_path: Path, header: list) -> dict[str, str]:
     """Стандартные реквизиты объекта из фиксированных позиций header.
 
-    Для Catalog.json: data["header"][0][1][7] = UUID «Наименование»,
-    data["header"][0][1][8] = UUID «Код».
-
-    Catalog.json имеет структуру словаря с ключом "header", а НЕ список:
-      {"name": ..., "header": [[uuid, [uuid, ...]], ...], ...}
-    Поэтому используется data["header"][0][1], а НЕ data[0][1].
+    В переданном декодером header[0][1] позиции 7 и 8 содержат UUID
+    реквизитов «Наименование» и «Код» соответственно.
 
     Возвращает пустой dict если тип не поддерживается или структура
     не соответствует ожидаемой.
@@ -209,8 +206,7 @@ def _standard_attribute_map(owner_json_path: Path) -> dict[str, str]:
     if owner_type not in _STD_ATTR_OWNER_TYPES:
         return {}
     try:
-        data = json.loads(owner_json_path.read_text(encoding="utf-8-sig"))
-        header_row = data["header"][0][1]  # dict → ключ "header", затем [0][1]
+        header_row = header[0][1]
         result: dict[str, str] = {}
         for pos, attr_name in _STD_ATTR_HEADER_POSITIONS.items():
             uuid = header_row[pos]
@@ -600,7 +596,7 @@ def load_owner_attribute_map(form_root: Path, warnings: list[str]) -> dict[str, 
             warnings.append(f"Метаданные владельца не найдены для {safe_path_ref(form_root)}")
         return {}
 
-    result = decode_object_attributes(path)
+    result, header = _decode_with_header(path)
     if not result.ok:
         warnings.append(
             f"object_decoder: не удалось декодировать {safe_path_ref(path)}: "
@@ -623,7 +619,7 @@ def load_owner_attribute_map(form_root: Path, warnings: list[str]) -> dict[str, 
 
     # issue #107/#108: дописываем стандартные реквизиты из data["header"][0][1][7/8]
     # через setdefault — не затираем данные декодера
-    for uuid, attr_name in _standard_attribute_map(path).items():
+    for uuid, attr_name in _standard_attribute_map(path, header).items():
         mapping.setdefault(uuid, attr_name)
 
     if not mapping:
@@ -1057,9 +1053,9 @@ def parse_elem_json(
     if write_index:
         index_path = form_root / "form_elements_index.json"
         try:
-            index_path.write_text(
-                json.dumps({"form": form_root.name, "elements": elements}, ensure_ascii=False, indent=2),
-                encoding="utf-8",
+            save_index(
+                index_path, {"form": form_root.name, "elements": elements},
+                reject_symlink=True,
             )
         except Exception as exc:  # noqa: BLE001 — best-effort контракт: сбой превращается в диагностику
             warnings.append(f"Не удалось записать {safe_path_ref(index_path)}: "

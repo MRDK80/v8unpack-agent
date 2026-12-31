@@ -7,7 +7,8 @@ AI-агентов: форма envelope, коды ошибок, версиони�
 
 | Команда | JSON-режим | Причина |
 |---|---|---|
-| `v8unpack-agent-run` | флаг `--json` | единственный console script пакета |
+| `v8unpack-agent-run` | флаг `--json` | машинная сводка runner |
+| `v8unpack-agent` | отсутствует | команды редактора создают файлы |
 | `python -m v8unpack_agent.search_cli build/query` | не добавляется | stdout уже один канонический JSON схемы `search_cli/1` ([search_cli](search_cli.md)); второй envelope сломал бы действующий контракт |
 
 `--help` не переводится в JSON: справка остаётся текстом с кодом 0.
@@ -55,8 +56,9 @@ AI-агентов: форма envelope, коды ошибок, версиони�
 | `fatal_error` | object \| null | `reason_code`, `error_type` (string) |
 | `report` | object | `file_name` (string), `written` (bool), `schema_version` (int) |
 
-`report.file_name` — только последний сегмент `--report-path` по `pathlib`;
-каталоги, абсолютные пути и содержимое модулей в envelope не попадают.
+`report.file_name` содержит только последний сегмент `--report-path`.
+При выводе учитываются разделители POSIX и Windows независимо от ОС.
+Каталоги, абсолютные пути и содержимое модулей в envelope не попадают.
 Временные метки не выводятся, поэтому повторный запуск на тех же данных
 даёт байтово тот же envelope.
 

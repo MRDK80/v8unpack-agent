@@ -192,7 +192,7 @@ report = PostRunReport(
 
 | Ключ | Назначение |
 |------|------------|
-| `schema_version` | Версия схемы файла отчёта. |
+| `schema_version` | Версия схемы отчёта, которую записывает runner, равна `2`. |
 | `run` | Состояние и времена управляемого запуска. |
 | `summary` | Счётчики результата прогона. |
 | `objects` | Детализированные результаты по объектам. |
@@ -282,7 +282,13 @@ completed = payload["run"]["completed"]
 Непустой остаток не меняет статусы объектов и код возврата: fallback
 `Ref#uuid` корректен. Он отражается в сводке и одним предупреждением с кодом
 `REFERENCE_TYPES_UNRESOLVED` в `RunOutcome.scan_warnings` (только счётчики).
-Отчёты `schema_version = 1` по-прежнему читаются моделью, но без этого блока.
+
+Конструктор `PostRunReport` принимает `schema_version=1` только при
+`reference_resolution=None`. При `RunOptions.include_reference_resolution=False`
+runner пропускает блок `summary.reference_resolution` и сохраняет версию 2.
+В выводе `v8unpack-agent-run --json` версия отчёта находится в
+`data.report.schema_version`. Поле `schema_version` верхнего уровня
+содержит независимую версию [оболочки CLI](cli_json.md) — строку `"1.0"`.
 
 ### Таблица статусов `summary.modules`
 

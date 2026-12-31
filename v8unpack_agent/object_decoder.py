@@ -21,7 +21,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from v8unpack_agent._safe_paths import safe_error_text, safe_path_ref
 
@@ -68,28 +68,39 @@ def decode_object_attributes(
     ``type_resolver`` (#88) — опциональная функция ``uuid -> имя типа``.
     Она получает UUID без префикса ``Ref#``. Если резолвер не передан либо
     вернул ``None``, значение остаётся ``Ref#<uuid>``.
+    У составного Pattern поле ``Type`` равно ``None``. Читайте варианты
+    и их квалификаторы в ``TypeVariants``, полноту в ``TypeComplete`` (#983).
     """
+    result, _ = _decode_with_header(object_json, type_resolver)
+    return result
+
+
+def _decode_with_header(
+    object_json: Path,
+    type_resolver: Callable[[str], str | None] | None = None,
+) -> tuple[DecodeResult, list]:
+    """Декодировать файл и вернуть тот же header для стандартных реквизитов."""
     object_json = Path(object_json)
 
     if not object_json.exists():
         return _fail(DecodeError.JSON_NOT_FOUND,
-                     f"object_decoder: файл не найден: {safe_path_ref(object_json, tail=3)}")
+                     f"object_decoder: файл не найден: {safe_path_ref(object_json, tail=3)}"), []
 
     try:
         raw = json.loads(object_json.read_text(encoding="utf-8-sig"))
     except Exception as exc:  # noqa: BLE001 — best-effort контракт: сбой превращается в диагностику
         return _fail(DecodeError.JSON_PARSE_ERROR,
                      f"object_decoder: ошибка чтения {safe_path_ref(object_json, tail=3)}: "
-                     f"{safe_error_text(exc, object_json, tail=3)}")
+                     f"{safe_error_text(exc, object_json, tail=3)}"), []
 
     if not isinstance(raw, dict) or "header" not in raw:
         return _fail(DecodeError.HEADER_MISSING,
-                     f"object_decoder: отсутствует 'header' в {object_json.name}")
+                     f"object_decoder: отсутствует 'header' в {object_json.name}"), []
 
     header = raw["header"]
     if not isinstance(header, list):
         return _fail(DecodeError.VERSION_UNSUPPORTED,
-                     f"object_decoder: 'header' не является списком в {object_json.name}")
+                     f"object_decoder: 'header' не является списком в {object_json.name}"), []
 
     warnings: list[str] = []
 
@@ -99,7 +110,7 @@ def decode_object_attributes(
     real_data = _decode_real_header(header, warnings)
     if real_data is not None:
         _apply_type_resolver(real_data, type_resolver, warnings)
-        return DecodeResult(ok=True, data=real_data, warnings=warnings)
+        return DecodeResult(ok=True, data=real_data, warnings=warnings), header
 
     properties: list[dict] = []
     tabular_sections: list[dict] = []
@@ -114,7 +125,7 @@ def decode_object_attributes(
     data = {"Properties": properties, "TabularSections": tabular_sections}
     _apply_type_resolver(data, type_resolver, warnings)
 
-    return DecodeResult(ok=True, data=data, warnings=warnings)
+    return DecodeResult(ok=True, data=data, warnings=warnings), header
 
 
 # ---------------------------------------------------------------------------
@@ -134,6 +145,14 @@ def _iter_decoded_properties(data: dict):
                 yield prop
 
 
+def _iter_type_entries(data: dict):
+    for prop in _iter_decoded_properties(data):
+        if "TypeVariants" in prop:
+            yield from prop["TypeVariants"]
+        else:
+            yield prop
+
+
 def _apply_type_resolver(
     data: dict,
     type_resolver: Callable[[str], str | None] | None,
@@ -147,7 +166,7 @@ def _apply_type_resolver(
     if type_resolver is None:
         return
 
-    for prop in _iter_decoded_properties(data):
+    for prop in _iter_type_entries(data):
         value_type = prop.get("Type")
         if not isinstance(value_type, str):
             continue
@@ -178,7 +197,7 @@ _NULL_UUID = "00000000-0000-0000-0000-000000000000"
 _MAX_DEPTH = 20
 
 
-def _is_uuid(value: object) -> bool:
+def _is_uuid(value: object) -> TypeGuard[str]:
     if not isinstance(value, str) or len(value) != 36:
         return False
     parts = value.split("-")
@@ -269,48 +288,81 @@ _PRIMITIVE_TYPE_CODES: dict[str, str] = {
 _REF_TYPE_PREFIX = "Ref#"
 
 
-def _resolve_type_from_descriptor(
-    descriptor: object,
-    warnings: list[str] | None = None,
-    prop_name: str = "",
-) -> str | None:
-    # descriptor = [tag, name_entry, type_block, ...]
-    # type_block = [Pattern, type_node]; type_node = [code, ...]
-    # primitive -> name; ref -> Ref#<uuid> (see #88); unknown -> None + warning
-    if warnings is None:
-        warnings = []
-    if not isinstance(descriptor, list) or len(descriptor) < 3:
+def _unsigned(value: object, limit: int) -> int | None:
+    """Каноническая десятичная строка в пределах исследованного диапазона."""
+    if not isinstance(value, str) or not 1 <= len(value) <= len(str(limit)):
         return None
-
-    type_block = descriptor[2]
-    if not isinstance(type_block, list) or len(type_block) < 2:
+    if not value.isascii() or not value.isdecimal() or (value.startswith("0") and len(value) > 1):
         return None
-    if _unquote(type_block[0]) != "Pattern":
-        return None
+    number = int(value)
+    return number if number <= limit else None
 
-    type_node = type_block[1]
-    if not isinstance(type_node, list) or not type_node:
-        return None
 
-    code = _unquote(type_node[0])
-    if code is None:
-        return None
-
-    if code in _PRIMITIVE_TYPE_CODES:
-        return _PRIMITIVE_TYPE_CODES[code]
-
-    if code == "#":
-        if len(type_node) >= 2 and isinstance(type_node[1], str):
-            ref_uuid = type_node[1].strip(chr(34)).strip()
-            if ref_uuid:
-                return _REF_TYPE_PREFIX + ref_uuid
-        return None
-
-    context = f" rekvizit={prop_name!r}" if prop_name else ""
-    warnings.append(
-        f"object_decoder: TYPE_UNKNOWN - neizvestnyy kod tipa {code!r}{context}"
-    )
+def _qualifiers(code: str, node: list) -> dict | None:
+    """Проверенные варианты Pattern из парных выгрузок, см. docs/object_decoder.md."""
+    if code == "S":
+        if len(node) == 1:
+            return {"Length": 0, "AllowedLength": "Variable"}
+        if len(node) == 3 and node[2] in ("0", "1"):
+            length = _unsigned(node[1], 1024)
+            if length:
+                return {"Length": length, "AllowedLength": "Fixed" if node[2] == "0" else "Variable"}
+    elif code == "N":
+        if len(node) == 4 and node[3] in ("0", "1"):
+            digits = _unsigned(node[1], 30)
+            fraction = _unsigned(node[2], 20)
+            if digits and fraction is not None and fraction < digits:
+                return {
+                    "Digits": digits, "FractionDigits": fraction,
+                    "AllowedSign": "Any" if node[3] == "0" else "Nonnegative",
+                }
+    elif code == "D":
+        if len(node) == 1:
+            return {"DateFractions": "DateTime"}
+        if len(node) == 2 and node[1] in ('"D"', '"T"'):
+            return {"DateFractions": "Date" if node[1] == '"D"' else "Time"}
     return None
+
+
+def _type_fields(
+    descriptor: object, warnings: list[str] | None, attribute_uuid: str,
+) -> dict:
+    """Один Pattern принадлежит одному descriptor, в том числе в колонке ТЧ."""
+    block = _at(descriptor, 2)
+    if not isinstance(block, list) or not block or _unquote(block[0]) != "Pattern":
+        return {"Type": None}
+
+    variants: list[dict] = []
+    complete = len(block) > 1
+    for pos, node in enumerate(block[1:], start=1):
+        code = _unquote(_at(node, 0)) or ""
+        value = _PRIMITIVE_TYPE_CODES.get(code)
+        if code == "#" and len(node) == 2:
+            uuid = _unquote(node[1])
+            if uuid and _is_uuid(uuid) and uuid != _NULL_UUID:
+                value = _REF_TYPE_PREFIX + uuid
+
+        variant: dict = {"Type": value}
+        variants.append(variant)
+        if value is None:
+            complete = False
+            if warnings is not None:
+                warnings.append(f"object_decoder: TYPE_UNKNOWN - {attribute_uuid}, variant={pos}")
+        elif code in ("N", "S", "D") or (code != "#" and len(node) != 1):
+            qualifiers = _qualifiers(code, node)
+            if qualifiers is None:
+                complete = False
+                if warnings is not None:
+                    warnings.append(f"object_decoder: TYPE_QUALIFIERS_UNKNOWN - {attribute_uuid}, variant={pos}")
+            else:
+                variant["Qualifiers"] = qualifiers
+
+    # Одиночная ссылка остаётся на прежнем уровне, без второго вхождения
+    # в агрегатах. У составного типа нет единственного скалярного значения.
+    scalar = variants[0]["Type"] if len(variants) == 1 else None
+    if complete and len(variants) == 1 and "Qualifiers" not in variants[0]:
+        return {"Type": scalar}
+    return {"Type": scalar, "TypeVariants": variants, "TypeComplete": complete}
 
 
 def _decode_real_name_entry(
@@ -339,9 +391,7 @@ def _decode_real_name_entry(
     return {
         "UUID": uuid,
         "Name": name,
-        # В реальном формате тип находится в соседнем descriptor. Пока UUID
-        # типа не разрешён в имя метаданных, нельзя подставлять "Pattern"/"ru".
-        "Type": _resolve_type_from_descriptor(descriptor, warnings, name),
+        **_type_fields(descriptor, warnings, uuid),
         "Synonym": synonym,
     }
 

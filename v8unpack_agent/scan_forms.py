@@ -39,11 +39,18 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Literal
+from sys import float_info
+from typing import TYPE_CHECKING, Literal
 
 from v8unpack_agent._form_index_io import save_index
 from v8unpack_agent._safe_paths import sanitize_diagnostic
-from v8unpack_agent.platform_reference_types import PLATFORM_REFERENCE_TYPES
+from v8unpack_agent.platform_reference_types import (
+    PLATFORM_REFERENCE_TYPES,
+    PLATFORM_TYPES_WITHOUT_XDTO_NAME,
+)
+
+if TYPE_CHECKING:
+    from v8unpack_agent.elem_parser import ElemIndexResult
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +125,7 @@ SCAN_WARNING_CODE_MARKER = " [code="
 
 SCAN_WARNING_REFERENCE_METADATA_INCOMPLETE = "REFERENCE_METADATA_INCOMPLETE"
 SCAN_WARNING_REFERENCE_UUID_CONFLICT = "REFERENCE_UUID_CONFLICT"
+SCAN_WARNING_FORM_BUDGET_EXCEEDED = "FORM_BUDGET_EXCEEDED"
 SCAN_WARNING_FORM_MODULE_MISSING = "FORM_MODULE_MISSING"
 _ELEM_ONLY_MESSAGE = "elem-only: no .obj.bsl found"
 SCAN_WARNING_FORM_SCAN_ERROR = "FORM_SCAN_ERROR"
@@ -132,6 +140,7 @@ SCAN_WARNING_SCAN_ROOT_INVALID = "SCAN_ROOT_INVALID"
 SCAN_WARNING_CODES = frozenset(
     {
         SCAN_WARNING_ELEM_DISCOVERY_UNAVAILABLE,
+        SCAN_WARNING_FORM_BUDGET_EXCEEDED,
         SCAN_WARNING_FORM_MODULE_MISSING,
         SCAN_WARNING_FORM_SCAN_ERROR,
         SCAN_WARNING_REFERENCE_METADATA_INCOMPLETE,
@@ -196,18 +205,26 @@ def _elem_snapshot(form_dir: Path) -> tuple[str | None, str | None]:
             parse_elem_json,  # local import — избегаем цикл
         )
         result = parse_elem_json(form_dir, write_index=False)
-        if not result.elem_index_ok or not result.elements:
-            return None, result.failure_reason
-        structural = [
-            {k: v for k, v in elem.items() if k in _ELEM_STRUCTURAL_KEYS}
-            for elem in result.elements
-        ]
-        payload = json.dumps(structural, sort_keys=True, ensure_ascii=False)
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest(), None
+        return _structure_digest(result)
     except OSError:
         return None, "read_error"
     except Exception:  # noqa: BLE001
         return None, "unsupported_format"
+
+
+def _structure_digest(result: ElemIndexResult) -> tuple[str | None, str | None]:
+    """Хеш только доказанных структурных полей, в порядке парсера."""
+    if not result.elem_index_ok or not result.elements:
+        return None, result.failure_reason
+    structural = [
+        {k: v for k, v in elem.items() if k in _ELEM_STRUCTURAL_KEYS}
+        for elem in result.elements
+    ]
+    try:
+        payload = json.dumps(structural, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        return None, "unsupported_format"
+    return hashlib.sha256(payload).hexdigest(), None
 
 
 def _rel_for_message(path: Path, root: Path) -> str:
@@ -216,6 +233,44 @@ def _rel_for_message(path: Path, root: Path) -> str:
         return path.relative_to(root).as_posix()
     except ValueError:
         return path.name
+
+
+def _read_scan_index(index_path: Path, *, require_paths: bool) -> dict:
+    """Проверить общие поля FormScanIndex и сохранить неполные baseline для drift."""
+    data = json.loads(index_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("expected a FormScanIndex object")  # noqa: TRY004 — неверное содержимое файла
+    version = data.get("schema_version", LEGACY_INDEX_SCHEMA_VERSION)
+    if type(version) is not int or version not in (LEGACY_INDEX_SCHEMA_VERSION, INDEX_SCHEMA_VERSION):
+        raise ValueError(f"unsupported FormScanIndex schema version: {version!r}")
+    rows = data.get("forms")
+    if not isinstance(rows, list):
+        raise ValueError("FormScanIndex.forms must be a list")  # noqa: TRY004 — неверное содержимое файла
+    identity = ("object_type", "object_name", "container_name", "form_name")
+    required = ("form_path", "bsl_path", "json_path") if require_paths else ()
+    optional = (
+        "elem_json_path", "bsl_sha256", "elem_sha256",
+        "form_elem_path" if require_paths else "bsl_path",
+    )
+    fields = required + optional
+    for pos, row in enumerate(rows):
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in identity):
+            raise ValueError(f"invalid form identity at forms[{pos}]")
+        for key in fields:
+            value = row.get(key)
+            if value is None and key in optional:
+                continue
+            if not isinstance(value, str):
+                raise ValueError(f"invalid {key} at forms[{pos}]")  # noqa: TRY004 — неверное поле JSON
+        mtime = row.get("bsl_mtime", 0.0)
+        # Проверяем до float(), чтобы и слишком большое целое дало ValueError.
+        if type(mtime) not in (int, float) or not -float_info.max <= mtime <= float_info.max:
+            raise ValueError(f"invalid bsl_mtime at forms[{pos}]")
+        row["bsl_mtime"] = float(mtime)
+        if version == LEGACY_INDEX_SCHEMA_VERSION and not row.get("elem_json_path"):
+            # Отсутствие сведений в старой схеме не доказывает отсутствие файла.
+            row.pop("elem_json_path", None)
+    return data
 
 
 def _is_serialized_absolute(value: str) -> bool:
@@ -301,6 +356,11 @@ class FormEntry:
     """Причина отсутствия хеша в текущем скане. Не сохраняется в индексе."""
 
 
+def _structure_directory(entry: FormEntry, root: Path) -> Path:
+    """Использовать расположение найденного источника так же, как при сборке контекста."""
+    return (root / entry.elem_json_path).parent if entry.elem_json_path else Path(entry.form_path)
+
+
 def _first_incomplete_warning(entry: FormEntry) -> str | None:
     """Вернуть первое существенное предупреждение, сохранив диагностику формы."""
     elem_only = entry.elem_json_path is not None and not entry.bsl_sha256 and not entry.bsl_mtime
@@ -317,6 +377,28 @@ def _first_incomplete_warning(entry: FormEntry) -> str | None:
 
 
 @dataclass
+class _OwnerReferences:
+    """Снимок слотов владельца до потери конфликтов в плоском индексе #88."""
+
+    types: dict[str, str | None] = field(default_factory=dict)
+    complete: bool = True
+
+    def add(self, uuid: str, type_name: str) -> None:
+        key = uuid.lower()
+        if key == "00000000-0000-0000-0000-000000000000":
+            return
+        if (
+            key in PLATFORM_REFERENCE_TYPES
+            or key in PLATFORM_TYPES_WITHOUT_XDTO_NAME
+            or (key in self.types and self.types[key] != type_name)
+        ):
+            # Следующее совпадение с одним из имён не снимает конфликт.
+            self.types[key] = None
+        else:
+            self.types[key] = type_name
+
+
+@dataclass
 class FormScanIndex:
     """Результат сканирования cf_export."""
 
@@ -330,6 +412,11 @@ class FormScanIndex:
     scan_root: Path | None = None
     """Корень сканирования. Runtime-only: в сериализацию не попадает (#239)."""
 
+    # Текущий снимок config или явно присоединённые сведения для external.
+    # Их нет в сериализации v2, поэтому load не может подтвердить владельца.
+    _owner_snapshot: _OwnerReferences | None = field(default=None, init=False, repr=False, compare=False)
+    _external_types: dict[str, str | None] | None = field(default=None, init=False, repr=False, compare=False)
+
     def resolve_reference_type(self, uuid: str) -> str | None:
         """UUID -> имя ссылочного типа либо ``None`` (issues #88, #165).
 
@@ -339,9 +426,12 @@ class FormScanIndex:
         :func:`~v8unpack_agent.object_decoder.decode_object_attributes`
         сохраняет ``Ref#uuid``.
 
-        Первая ступень приоритетнее статики: объекты конфигурации не
-        перекрываются платформенной таблицей.
+        В config первая ступень приоритетнее статики. Для external
+        с явным владельцем она заменяется его однозначными записями.
+        Коллизия в этом режиме даёт None даже для платформенного UUID.
         """
+        if self._external_types is not None:
+            return self._external_types.get(uuid.lower(), PLATFORM_REFERENCE_TYPES.get(uuid))
         indexed = self.reference_types.get(uuid)
         if indexed is not None:
             return indexed
@@ -401,8 +491,9 @@ class FormScanIndex:
         ``root`` задаёт корень выгрузки, относительно которого разрешаются
         относительные пути схемы 2. Без ``root`` пути остаются относительными.
         Payload без ключа ``schema_version`` считается legacy-схемой 1
-        с абсолютными путями и читается без их изменения. Неизвестная версия
-        отклоняется ``ValueError``.
+        с абсолютными путями и читается без их изменения. Неизвестная версия,
+        отсутствие списка ``forms`` и неверные общие поля записи вызывают
+        ``ValueError``. Для полной карточки нужны пути формы, модуля и JSON.
 
         Обратная совместимость полей: отсутствующие ``bsl_sha256`` /
         ``elem_sha256`` / ``elem_json_path`` → ``None``; отсутствующий
@@ -410,14 +501,10 @@ class FormScanIndex:
         """
         path = Path(index_path)
         scan_root = Path(root).resolve() if root is not None else None
-        if not path.exists():
+        try:
+            raw = _read_scan_index(path, require_paths=True)
+        except FileNotFoundError:
             return cls(scan_root=scan_root)
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        version = raw.get("schema_version", LEGACY_INDEX_SCHEMA_VERSION)
-        if version not in (LEGACY_INDEX_SCHEMA_VERSION, INDEX_SCHEMA_VERSION):
-            raise ValueError(
-                f"unsupported FormScanIndex schema version: {version!r}"
-            )
         forms: list[FormEntry] = [
             FormEntry(
                 object_type=row["object_type"],
@@ -428,7 +515,7 @@ class FormScanIndex:
                 bsl_path=_restore_path(row["bsl_path"], scan_root),
                 json_path=_restore_path(row["json_path"], scan_root),
                 warnings=list(row.get("warnings", [])),
-                bsl_mtime=float(row.get("bsl_mtime", 0.0)),
+                bsl_mtime=row["bsl_mtime"],
                 form_elem_path=_restore_optional_path(
                     row.get("form_elem_path"), scan_root
                 ),
@@ -436,7 +523,7 @@ class FormScanIndex:
                 elem_sha256=row.get("elem_sha256"),  # None for old indexes
                 elem_json_path=_keep_relative_path(row.get("elem_json_path")),
             )
-            for row in raw.get("forms", [])
+            for row in raw["forms"]
         ]
         return cls(
             forms=forms,
@@ -530,6 +617,7 @@ def _collect_reference_type(
     object_name: str,
     reference_types: dict[str, str],
     scan_warnings: list[str],
+    owner: _OwnerReferences,
 ) -> None:
     """Дополнить индекс UUID → имя типа в точке уже идущего обхода (issue #88).
 
@@ -545,10 +633,12 @@ def _collect_reference_type(
     candidates = (obj_dir / f"{object_type}.json", obj_dir / f"{object_name}.json")
     object_json = next((path for path in candidates if path.is_file()), None)
     if object_json is None:
+        owner.complete = False
         return
 
     uuids = _metadata_object_uuids(object_json)
     if not uuids:
+        owner.complete = False
         scan_warnings.append(
             _format_scan_warning(
                 SCAN_WARNING_REFERENCE_METADATA_INCOMPLETE,
@@ -559,6 +649,7 @@ def _collect_reference_type(
 
     type_name = f"{prefix}.{object_name}"
     for uuid in uuids:
+        owner.add(uuid, type_name)
         previous = reference_types.get(uuid)
         if previous is None:
             reference_types[uuid] = type_name
@@ -572,12 +663,18 @@ def _collect_reference_type(
             )
 
 
+class _FormBudgetExceeded(Exception):
+    """Stop at the first additional eligible form, before reading its contents."""
+
+
 def _scan_form_dir(
     form_dir: Path,
     object_type: str,
     object_name: str,
     container_name: str,
     root: Path,
+    *,
+    at_capacity: bool,
 ) -> FormEntry | None:
     """Собрать FormEntry из директории формы конфигурации.
 
@@ -588,6 +685,8 @@ def _scan_form_dir(
 
     if not bsl_path.exists():
         return None
+    if at_capacity:
+        raise _FormBudgetExceeded
 
     warnings: list[str] = []
     if not json_path.exists():
@@ -599,7 +698,6 @@ def _scan_form_dir(
         bsl_mtime = 0.0
 
     bsl_sha256 = _compute_sha256(bsl_path)
-    elem_sha256, elem_failure = _elem_snapshot(form_dir)
     elem_json_path = _find_elem_json_path(form_dir, root)
 
     return FormEntry(
@@ -613,8 +711,6 @@ def _scan_form_dir(
         warnings=warnings,
         bsl_mtime=bsl_mtime,
         bsl_sha256=bsl_sha256,
-        elem_sha256=elem_sha256,
-        elem_failure=elem_failure,
         elem_json_path=elem_json_path,
     )
 
@@ -627,13 +723,17 @@ def _collect_forms_from_container(
     root: Path,
     forms: list[FormEntry],
     scan_warnings: list[str],
+    max_forms: int | None,
 ) -> None:
     """Обход всех форм внутри контейнера конфигурации, best-effort."""
     for form_dir in sorted(container_dir.iterdir()):
         if not form_dir.is_dir():
             continue
         try:
-            entry = _scan_form_dir(form_dir, object_type, object_name, container_name, root)
+            entry = _scan_form_dir(
+                form_dir, object_type, object_name, container_name, root,
+                at_capacity=max_forms is not None and len(forms) >= max_forms,
+            )
             if entry is not None:
                 forms.append(entry)
             else:
@@ -642,6 +742,8 @@ def _collect_forms_from_container(
                     _format_scan_warning(SCAN_WARNING_FORM_MODULE_MISSING, msg)
                 )
                 logger.debug(msg)
+        except _FormBudgetExceeded:
+            raise
         except Exception as exc:  # noqa: BLE001
             msg = (
                 f"error scanning {_rel_for_message(form_dir, root)}: "
@@ -661,6 +763,7 @@ def _scan_external_form_dir(
     root: Path,
     forms: list[FormEntry],
     scan_warnings: list[str],
+    max_forms: int | None,
 ) -> None:
     """Собрать FormEntry из директории формы внешнего объекта (issues #25, #32)."""
     candidates = _external_bsl_candidates(container_name)
@@ -673,6 +776,9 @@ def _scan_external_form_dir(
         )
         logger.debug(msg)
         return
+
+    if max_forms is not None and len(forms) >= max_forms:
+        raise _FormBudgetExceeded
 
     json_candidates = [form_dir / f"{container_name}.json"]
     if container_name != "Form":
@@ -700,7 +806,6 @@ def _scan_external_form_dir(
         bsl_mtime = 0.0
 
     bsl_sha256 = _compute_sha256(bsl_path)
-    elem_sha256, elem_failure = _elem_snapshot(form_dir)
     elem_json_path = _find_elem_json_path(form_dir, root)
 
     forms.append(FormEntry(
@@ -715,8 +820,6 @@ def _scan_external_form_dir(
         bsl_mtime=bsl_mtime,
         form_elem_path=elem_path.resolve() if elem_path.exists() else None,
         bsl_sha256=bsl_sha256,
-        elem_sha256=elem_sha256,
-        elem_failure=elem_failure,
         elem_json_path=elem_json_path,
     ))
 
@@ -725,6 +828,7 @@ def _scan_external(
     root: Path,
     forms: list[FormEntry],
     scan_warnings: list[str],
+    max_forms: int | None,
 ) -> None:
     """Обход структуры External/<объект>/<контейнер>/<форма>/ (issues #25, #32)."""
     external_root = root / EXTERNAL_ROOT
@@ -755,7 +859,10 @@ def _scan_external(
                         root,
                         forms,
                         scan_warnings,
+                        max_forms,
                     )
+                except _FormBudgetExceeded:
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     msg = (
                         f"error scanning {_rel_for_message(form_dir, root)}: "
@@ -771,11 +878,14 @@ def _scan_config(
     root: Path,
     forms: list[FormEntry],
     scan_warnings: list[str],
-    reference_types: dict[str, str] | None = None,
+    reference_types: dict[str, str],
+    owner: _OwnerReferences,
+    *,
+    max_forms: int | None,
 ) -> None:
     """Обход структуры конфигурации (4- и 3-уровневый layout). Логика #9/#13.
 
-    Если передан ``reference_types``, тот же обход попутно наполняет индекс
+    Тот же обход попутно наполняет индекс
     ссылочных типов (issue #88) — без второго discovery.
     """
     for type_dir in sorted(root.iterdir()):
@@ -793,6 +903,7 @@ def _scan_config(
                 root=root,
                 forms=forms,
                 scan_warnings=scan_warnings,
+                max_forms=max_forms,
             )
             continue
 
@@ -802,10 +913,9 @@ def _scan_config(
                 continue
             object_name = obj_dir.name
 
-            if reference_types is not None:
-                _collect_reference_type(
-                    obj_dir, object_type, object_name, reference_types, scan_warnings
-                )
+            _collect_reference_type(
+                obj_dir, object_type, object_name, reference_types, scan_warnings, owner
+            )
 
             for container_dir in sorted(obj_dir.iterdir()):
                 if not _is_form_container(container_dir):
@@ -818,6 +928,7 @@ def _scan_config(
                     root=root,
                     forms=forms,
                     scan_warnings=scan_warnings,
+                    max_forms=max_forms,
                 )
 
 
@@ -865,6 +976,8 @@ def _collect_elem_only_forms(
     forms: list[FormEntry],
     scan_warnings: list[str],
     mode: str = "config",
+    *,
+    max_forms: int | None,
 ) -> None:
     """Добавить elem-формы, не попавшие в обычный/external scan (issue #57)."""
     try:
@@ -884,13 +997,13 @@ def _collect_elem_only_forms(
 
         if form_dir_abs in existing_form_paths:
             continue
+        if max_forms is not None and len(forms) >= max_forms:
+            raise _FormBudgetExceeded
 
         object_type, object_name, container_name, form_name = _infer_elem_only_metadata(
             form_dir_rel,
             mode,
         )
-
-        elem_sha256, elem_failure = _elem_snapshot(form_dir_abs)
 
         # bsl_path и json_path — заглушки (форма без bsl)
         bsl_stub = (
@@ -913,12 +1026,20 @@ def _collect_elem_only_forms(
             warnings=[_format_scan_warning(SCAN_WARNING_FORM_MODULE_MISSING, _ELEM_ONLY_MESSAGE)],
             bsl_mtime=0.0,
             bsl_sha256=None,
-            elem_sha256=elem_sha256,
-            elem_failure=elem_failure,
             elem_json_path=elem_entry.elem_json_path,
         ))
 
         existing_form_paths.add(form_dir_abs)
+
+
+def _owner_types(mode: str, owner_index: FormScanIndex | None) -> dict[str, str | None] | None:
+    if owner_index is None:
+        return None
+    if mode != "external":
+        raise ValueError("owner_index requires external mode")
+    if not isinstance(owner_index, FormScanIndex) or owner_index._owner_snapshot is None:
+        raise ValueError("owner_index requires a complete in-memory config scan")
+    return owner_index._owner_snapshot.types
 
 
 def scan_forms(
@@ -926,16 +1047,48 @@ def scan_forms(
     save_to: Path | None = None,
     mode: Literal["config", "external"] = "config",
     include_elem_only: bool = True,
+    *,
+    max_forms: int | None = None,
+    owner_index: FormScanIndex | None = None,
 ) -> FormScanIndex:
     """Обойти ``cf_export_root`` и собрать FormScanIndex.
 
     В режиме ``config`` тот же обход попутно строит индекс ссылочных типов
     (``FormScanIndex.reference_types``, issue #88). Ошибка отдельной формы не
-    останавливает обход (best-effort).
+    останавливает обход (best-effort). Для ``external`` можно явно передать
+    ``owner_index`` от свежего сканирования конфигурации владельца. Связь
+    выгрузок удостоверяет вызывающий код. Индекс с диска не подходит.
 
     ``cf_export_root`` должен существовать и быть директорией; иначе
     выбрасывается ``NotADirectoryError``.
+    ``max_forms`` ограничивает число карточек. При обнаружении следующей
+    формы индекс неполон, в ``scan_warnings`` есть ``FORM_BUDGET_EXCEEDED``.
     """
+    index = _discover_forms(
+        cf_export_root, mode, include_elem_only, max_forms=max_forms, owner_index=owner_index,
+    )
+    for entry in index.forms:
+        directory = _structure_directory(entry, Path(cf_export_root))
+        entry.elem_sha256, entry.elem_failure = _elem_snapshot(directory)
+    if save_to is not None:
+        index.save(Path(save_to))
+    return index
+
+
+def _discover_forms(
+    cf_export_root: Path,
+    mode: Literal["config", "external"],
+    include_elem_only: bool,
+    *,
+    max_forms: int | None = None,
+    owner_index: FormScanIndex | None = None,
+) -> FormScanIndex:
+    """Обнаружить карточки до разбора. Сохранять можно только после заполнения хешей."""
+    if max_forms is not None:
+        if isinstance(max_forms, bool) or not isinstance(max_forms, int):
+            raise TypeError("max_forms must be an integer or None")
+        if max_forms < 0:
+            raise ValueError("max_forms must be non-negative")
     root = Path(cf_export_root)
     if not root.is_dir():
         raise NotADirectoryError(
@@ -944,17 +1097,29 @@ def scan_forms(
     forms: list[FormEntry] = []
     scan_warnings: list[str] = []
     reference_types: dict[str, str] = {}
+    external_types = _owner_types(mode, owner_index)
+    owner = _OwnerReferences()
 
-    if mode == "external":
-        _scan_external(root, forms, scan_warnings)
-    else:
-        _scan_config(root, forms, scan_warnings, reference_types)
+    try:
+        if mode == "external":
+            if external_types and None in external_types.values():
+                scan_warnings.append(_format_scan_warning(
+                    SCAN_WARNING_REFERENCE_UUID_CONFLICT, "conflicting owner UUIDs left unresolved"
+                ))
+            _scan_external(root, forms, scan_warnings, max_forms)
+        else:
+            _scan_config(root, forms, scan_warnings, reference_types, owner, max_forms=max_forms)
 
-    if include_elem_only:
-        existing_form_paths: set[Path] = {
-            e.form_path.resolve() for e in forms
-        }
-        _collect_elem_only_forms(root, existing_form_paths, forms, scan_warnings, mode)
+        if include_elem_only:
+            existing_form_paths = {e.form_path.resolve() for e in forms}
+            _collect_elem_only_forms(
+                root, existing_form_paths, forms, scan_warnings, mode, max_forms=max_forms
+            )
+    except _FormBudgetExceeded:
+        owner.complete = False
+        scan_warnings.append(_format_scan_warning(
+            SCAN_WARNING_FORM_BUDGET_EXCEEDED, "form budget exceeded"
+        ))
 
     index = FormScanIndex(
         forms=forms,
@@ -964,10 +1129,9 @@ def scan_forms(
         reference_types=reference_types,
         scan_root=root.resolve(),
     )
-
-    if save_to is not None:
-        index.save(Path(save_to))
-
+    if mode == "config" and owner.complete:
+        index._owner_snapshot = owner
+    index._external_types = external_types
     return index
 
 
@@ -981,11 +1145,11 @@ def _configure_cli_output() -> None:
 
 def main() -> None:
     """CLI-entrypoint для scan_forms."""
-    import argparse
+    from v8unpack_agent._cli_diagnostics import DiagnosticParser
 
     _configure_cli_output()
 
-    parser = argparse.ArgumentParser(
+    parser = DiagnosticParser(
         description="Сканировать cf_export и собрать индекс форм."
     )
     parser.add_argument(

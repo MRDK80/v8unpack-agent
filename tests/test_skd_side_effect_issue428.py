@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from v8unpack_agent import _cli_catalog as catalog
 from v8unpack_agent import cli
 
 SKD_FILE = "skd_queries.json"
@@ -38,7 +37,7 @@ def _written(root: Path) -> list[str]:
 
 
 def _run_effects() -> list[dict[str, str]]:
-    for command in catalog.build_catalog()["commands"]:
+    for command in cli._build_catalog(cli.build_parser())["commands"]:
         if command["name"] == "v8unpack-agent-run":
             return list(command["side_effects"])
     raise AssertionError("v8unpack-agent-run")

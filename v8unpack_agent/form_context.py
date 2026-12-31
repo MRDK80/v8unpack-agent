@@ -84,10 +84,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from v8unpack_agent._form_element_types import DATA_ELEMENT_TYPES
 from v8unpack_agent._safe_paths import sanitize_diagnostic
 from v8unpack_agent.catalog_resolver import object_json_path, resolve_data_path
-from v8unpack_agent.coverage_metric import DATA_ELEMENT_TYPES
-from v8unpack_agent.elem_parser import _find_elem_json, parse_elem_json
+from v8unpack_agent.elem_parser import ElemIndexResult, _find_elem_json, parse_elem_json
 from v8unpack_agent.form_summary import (
     FormSummary,
     build_form_summary_from_elem_index,
@@ -333,6 +333,24 @@ def build_form_context(
 
     Ни одна ветка не порождает данные, которых нет на диске.
     """
+    return _build_form_context(
+        form_entry, unpacked_root, type_resolver=type_resolver,
+        include_dynamic_analysis=include_dynamic_analysis, common_form_index=common_form_index,
+        common_form_max_depth=common_form_max_depth,
+    )
+
+
+def _build_form_context(
+    form_entry: _FormEntryProtocol,
+    unpacked_root: Path,
+    *,
+    type_resolver: _TypeResolver | None = None,
+    include_dynamic_analysis: bool = False,
+    common_form_index: CommonFormIndex | None = None,
+    common_form_max_depth: int | None = None,
+    elem_result: ElemIndexResult | None = None,
+) -> FormContext:
+    """Внутри runner структура живёт ровно до окончания обработки одной формы."""
     if common_form_max_depth is not None and common_form_index is None:
         raise ValueError('common_form_max_depth requires common_form_index')
     root = Path(unpacked_root)
@@ -344,7 +362,7 @@ def build_form_context(
     # Старые индексы форм могут не содержать это поле: толерантный доступ — часть контракта, а не долг.
     elem_json_path = getattr(form_entry, "elem_json_path", None)
     form_dir = _form_dir(form_entry, elem_json_path, root)
-    summary, unresolved_data_paths = _build_summary(form_dir, root)
+    summary, unresolved_data_paths = _build_summary(form_dir, root, elem_result)
 
     object_attributes, object_warnings, object_json = _build_object_attributes(
         form_entry, root, type_resolver=type_resolver
@@ -707,7 +725,7 @@ def _form_dir(
 
 
 def _build_summary(
-    form_dir: Path | None, root: Path
+    form_dir: Path | None, root: Path, elem_result: ElemIndexResult | None = None,
 ) -> tuple[FormSummary, list[dict[str, Any]]]:
     """Выжимка структуры формы единственным парсером проекта.
 
@@ -728,7 +746,8 @@ def _build_summary(
         )
         return summary, [_form_status(DATA_PATH_REASON_FORM_DIR_MISSING)]
 
-    elem_result = parse_elem_json(form_dir, write_index=False)
+    if elem_result is None:
+        elem_result = parse_elem_json(form_dir, write_index=False)
     summary = _anonymize_summary(
         build_form_summary_from_elem_index(elem_result), root
     )
