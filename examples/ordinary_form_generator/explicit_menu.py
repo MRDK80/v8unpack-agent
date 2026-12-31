@@ -56,7 +56,14 @@ _FORM_SENTINEL_TARGETS = {
 }
 _ZERO_UUID = "00000000-0000-0000-0000-000000000000"
 _AUTO_FILL_ENTRY_SLOTS = {"812", "848", "849"}
-_AUTO_LONG_ITEM_SLOTS = {str(n) for n in range(11)} | {"12", "16"} | _AUTO_FILL_ENTRY_SLOTS
+# These Fill links use a standard root anchor instead of the earlier placement record.
+_AUTO_ANCHORED_FILL_VARIANTS = {
+    ("2", "4", "2"), ("6", "166", "2"), ("6", "847", "2"), ("6", "887", "0"),
+}
+_AUTO_ANCHORED_FILL_SLOTS = {slot for _, slot, _ in _AUTO_ANCHORED_FILL_VARIANTS if slot != "4"}
+_AUTO_LONG_ITEM_SLOTS = (
+    {str(n) for n in range(11)} | {"12", "16"} | _AUTO_FILL_ENTRY_SLOTS | _AUTO_ANCHORED_FILL_SLOTS
+)
 _AUTO_STANDARD_COMMAND_UUID = "6b7291bf-bcd2-41af-bac7-414d47cc6e6a"
 _AUTO_STANDARD_SUBMENU = "875faa24-ba4b-4731-9f11-7a7cea99ef16"
 _AUTO_SUBMENU_STANDARD_COMMANDS = {
@@ -353,8 +360,10 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     static_submenu_text = not auto and class_name == "submenu" and flags in (2, 6)
     static_separator_text = not auto and class_name == "separator" and flags in (2, 14)
     auto_submenu_text = auto and class_name == "submenu" and flags == 2
+    auto_separator_text = auto and class_name == "separator" and flags == 2
     if flags not in allowed_flags and not (
-        bsl_status_hint or bsl_print_picture or static_submenu_text or static_separator_text or auto_submenu_text
+        bsl_status_hint or bsl_print_picture or static_submenu_text or static_separator_text
+        or auto_submenu_text or auto_separator_text
     ):
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
     # Flags 4 and 5 have one text record in the verified static variants.
@@ -443,8 +452,7 @@ def _item(value, path: str, *, auto: bool = False) -> list:
                  or row["display"] not in ("0", "1", "2", "3")):
         raise ValueError(f"{path}: unverified auto-menu item token")
     slot11_path = path + ".unverifiedSlots.slot11"
-    slot11 = (_literal(slots["slot11"], "1", slot11_path) if auto
-              else _number(slots["slot11"], slot11_path, maximum=1))
+    slot11 = _number(slots["slot11"], slot11_path, maximum=1)
     slot12_path = path + ".unverifiedSlots.slot12"
     slot12 = (_literal(slots["slot12"], "0", slot12_path) if auto
               else _number(slots["slot12"], slot12_path, maximum=1))
@@ -601,6 +609,28 @@ def _supports_alternate_slot8(action: list, item: list, collection_key: tuple[st
     )
 
 
+def _supports_anchored_auto_fill(action: list, item: list, collection: list,
+                                 collection_keys: set[tuple[str, str]]) -> bool:
+    if (action[3].casefold() != _SEPARATOR_ACTION or action[-1] != "2"
+            or (action[5], item[3], item[10]) not in _AUTO_ANCHORED_FILL_VARIANTS
+            or (item[2], item[5]) != ("0", "1")
+            or item[8:10] != ["1e2", "1"] or item[11:] != ["1", "0", "0", "0", "0"]):
+        return False
+    child = action[4][1].casefold(), action[4][2]
+    tail = collection[-1]
+    if child not in collection_keys or child == (_ROOT, "4") or tail[:2] != ["0", "0"]:
+        return False
+    anchor = tail[2]
+    return (len(anchor) == 4 and anchor[0] == "1" and anchor[1].casefold() == item[6].casefold()
+            and anchor[2:] == [item[7], "0"])
+
+
+def _supports_zero_auto_slot11(action: list, item: list) -> bool:
+    return (action[3].casefold() == _SEPARATOR_ACTION and action[4] == ["1", _STATIC_PANEL_MODE[0], "0"]
+            and action[5] == "6" and action[-1] == "2" and item[2:4] == ["0", "2"] and item[5] == "0"
+            and item[8:] == ["1e2", "2", "0", "0", "0", "0", "0", "0"])
+
+
 def _supports_zero_slot11(action: list, item: list) -> bool:
     if (action[3].casefold() != _BSL_ACTION or item[2] != "0" or item[5] != "1"
             or item[8:10] != ["1e2", "0"] or item[12] != "0"):
@@ -742,8 +772,16 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             item_ids.add(item_key)
             local_items[item_key] = item
             used_actions.setdefault(action_uuid, []).append((key, item[9]))
-            if not auto:
-                slot_path = f"{path}.collections[{collection_index}].entries[{offset}].unverifiedSlots"
+            slot_path = f"{path}.collections[{collection_index}].entries[{offset}].unverifiedSlots"
+            if auto:
+                captioned_separator = action[3].casefold() == _SEPARATOR_ACTION and action[5] == "2"
+                if (captioned_separator or item[3] in _AUTO_ANCHORED_FILL_SLOTS) and (
+                    key != root_key or not _supports_anchored_auto_fill(action, item, collection, collection_keys)
+                ):
+                    raise ValueError(f"{path}: unverified auto-menu fill entry")
+                if item[11] == "0" and (key != root_key or not _supports_zero_auto_slot11(action, item)):
+                    raise ValueError(f"{slot_path}.slot11: expected '1'")
+            else:
                 if item[8] != "1e2" and not _supports_alternate_slot8(action, item, key):
                     raise ValueError(f"{slot_path}.slot8: expected '1e2'")
                 if item[11] == "0" and not _supports_zero_slot11(action, item):
