@@ -72,6 +72,8 @@ def match_command(command, native):
             else:
                 command['menuNamespace'] = namespace
             command['overrideTitle'] = item[5] == '1'
+            if fill := native.get('platform_fill'):
+                command['platformFill'] = fill
             if int(item[10]):
                 command['display'] = DISPLAY[int(item[10])]
     elif 'handler' in command:
