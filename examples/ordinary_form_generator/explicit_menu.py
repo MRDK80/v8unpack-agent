@@ -38,6 +38,10 @@ _AUTO_MODES = {
 }
 
 _STATIC_PANEL_MODE = ("9d0a2e40-b978-11d4-84b6-008048da06df", "0")
+_STATIC_PANEL_MODES = {
+    _STATIC_PANEL_MODE,
+    ("6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "82"),  # BP document selection form (#1044).
+}
 
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
 FORM_CLOSE_NUMBER = "10"
@@ -869,7 +873,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             static_panel = _record(row["staticPanelMode"], {"modeUuid", "modeToken"}, mode_path)
             static_mode = (_uuid(static_panel["modeUuid"], mode_path + ".modeUuid"),
                            _number(static_panel["modeToken"], mode_path + ".modeToken"))
-            if static_mode != _STATIC_PANEL_MODE:
+            if static_mode not in _STATIC_PANEL_MODES:
                 raise ValueError(f"{mode_path}: unverified static panel mode pair")
         for action_id, action in actions_by_id.items():
             if (action[3].casefold() == _STANDARD_ACTION and _requires_static_form_target(action[4])

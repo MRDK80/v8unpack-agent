@@ -212,6 +212,8 @@ def test_unnamed_panels_keep_reference_validation(tmp_path, panel_name, panel_ke
 
 @pytest.mark.parametrize("mutation", [
     lambda m: m["autoPanel"].update(modeToken="2"),
+    lambda m: m["autoPanel"].update(modeUuid="6cd8b989-3231-4cb6-89ac-e6747fcc70aa", modeToken="82"),
+    lambda m: m.update(staticPanelMode={"modeUuid": "6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "modeToken": "82"}),
     lambda m: m["autoPanel"]["rootPlacement"].update(collectionOrder=1),
     lambda m: m["collections"][0]["tail"].update(placements=[]),
     lambda m: m["collections"][0]["entries"][0].update(recordShape="unknown"),
