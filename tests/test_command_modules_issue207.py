@@ -100,7 +100,7 @@ def research_rows() -> list[dict[str, Any]]:
 # --- доказанная матрица #202 -----------------------------------------------
 
 
-def test_layout_matches_issue202_proven_command_rows() -> None:
+def test_layout_matches_proven_rows_202_and_985() -> None:
     proven = {
         row["path_pattern"]: (row["owner_kind"], row["metadata_type"])
         for row in research_rows()
@@ -119,7 +119,13 @@ def test_layout_matches_issue202_proven_command_rows() -> None:
             f"{container}.obj.bsl"
         )
         actual[pattern] = ("metadata_object_command", metadata_type)
-    assert actual == proven
+    added = {
+        f"{kind}/{{Name}}/{kind}Command/{{Name}}/{kind}Command.obj.bsl": (
+            "metadata_object_command", kind,
+        )
+        for kind in ("AccumulationRegister", "DocumentJournal", "ExchangePlan", "Task")
+    }
+    assert actual == proven | added
     assert len(proven) == 6
 
 
@@ -193,13 +199,13 @@ def test_each_proven_object_command_class_is_detected(
 def test_all_proven_classes_together(tmp_path: Path) -> None:
     populate(tmp_path)
     index = scan_command_modules(tmp_path)
-    assert index.total == 6
-    assert index.filter(module_kind="command").total == 6
+    assert index.total == 10
+    assert index.filter(module_kind="command").total == 10
     assert index.filter(owner_kind="common_command").total == 1
-    assert index.filter(owner_kind="metadata_object_command").total == 5
+    assert index.filter(owner_kind="metadata_object_command").total == 9
     assert index.filter(owner_kind="configuration").total == 0
     assert index.filter(owner_kind="metadata_object").total == 0
-    assert index.filter(read_status="ok").total == 6
+    assert index.filter(read_status="ok").total == 10
 
 
 def test_owner_names_with_cyrillic_identifiers(tmp_path: Path) -> None:
@@ -287,18 +293,14 @@ def test_other_bsl_kinds_are_not_commands(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "metadata_type",
     [
-        "AccumulationRegister",
         "BusinessProcess",
         "ChartOfAccounts",
         "ChartOfCharacteristicType",
         "Constant",
-        "DocumentJournal",
         "Enum",
-        "ExchangePlan",
         "ExternalDataProcessor",
         "ExternalReport",
         "FilterCriterion",
-        "Task",
     ],
 )
 def test_unproven_owner_types_give_no_entries(
@@ -547,7 +549,7 @@ def test_traversal_order_does_not_change_index(
     reordered = scan_command_modules(tmp_path)
     assert reordered == baseline
     assert reordered.to_json() == baseline.to_json()
-    assert baseline.total == 4 * 7 + 1
+    assert baseline.total == 4 * 11 + 1
 
 
 def test_repeated_scan_is_identical_and_read_only(tmp_path: Path) -> None:
@@ -621,4 +623,4 @@ def test_combines_with_other_scanners(tmp_path: Path) -> None:
     assert combined.total == (
         commands.total + config.total + objects.total + record_sets.total
     )
-    assert combined.filter(module_kind="command").total == 6
+    assert combined.filter(module_kind="command").total == 10

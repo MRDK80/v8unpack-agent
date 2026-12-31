@@ -411,18 +411,102 @@ class SearchCorpus:
         return to_canonical_json(self.to_dict())
 
 
-@dataclass
 class _Builder:
-    documents: list[SearchDocument]
-    links: list[OwnerLink]
-    items: list[CorpusItem]
-    seen: set[str]
+    def __init__(self) -> None:
+        self._documents: list[SearchDocument] = []
+        self._links: list[OwnerLink] = []
+        self._items: list[CorpusItem] = []
+        self._seen: set[str] = set()
 
-    def claim(self, artifact: ArtifactRef) -> bool:
-        if artifact.identity in self.seen:
+    def _claim(self, artifact: ArtifactRef, source: CorpusSource) -> bool:
+        """Первый источник сохраняет приоритет даже при отсутствии текста."""
+        if artifact.identity in self._seen:
+            self._record(artifact, source, reason="duplicate_artifact")
             return False
-        self.seen.add(artifact.identity)
+        self._seen.add(artifact.identity)
         return True
+
+    def _record(
+        self,
+        artifact: ArtifactRef,
+        source: CorpusSource,
+        *,
+        text: str | None = None,
+        reason: CorpusReason | None = None,
+        basis: LinkBasis | None = None,
+    ) -> None:
+        """Строка отчёта описывает ровно тот документ и ту связь, что идут в корпус."""
+        link = None
+        if basis is not None:
+            if artifact.owner is None:
+                raise RuntimeError("owner link requires an owner")
+            link = OwnerLink(owner=artifact.owner, artifact=artifact, basis=basis)
+        item = CorpusItem(
+            artifact_id=artifact.artifact_id,
+            artifact_kind=artifact.artifact_kind,
+            source=source,
+            source_path=artifact.source_path,
+            included=text is not None,
+            reason=reason,
+            owner_id=None if link is None else link.owner.owner_id,
+            owner_basis=basis,
+        )
+        if text is not None:
+            self._documents.append(SearchDocument(artifact=artifact, text=text))
+        if link is not None:
+            self._links.append(link)
+        self._items.append(item)
+
+    def add_module(self, read: ModuleText, source: CorpusSource) -> None:
+        artifact = ArtifactRef.from_module_entry(read.entry)
+        if read.entry.module_kind == "form":
+            self._record(artifact, source, reason="form_module_via_form_context")
+        elif self._claim(artifact, source):
+            self._record(artifact, source, text=read.text, reason=read.reason, basis="module_entry")
+
+    def invalid_form(self, source_path: str | None) -> None:
+        self._items.append(
+            CorpusItem(
+                artifact_id=None,
+                artifact_kind="form",
+                source="forms",
+                source_path=source_path,
+                included=False,
+                reason="invalid_identity",
+            )
+        )
+
+    def add_form(
+        self, artifact: ArtifactRef, form: _FormContextLike | FormReadFailure, basis: LinkBasis | None
+    ) -> None:
+        if not self._claim(artifact, "forms"):
+            return
+        if isinstance(form, FormReadFailure):
+            self._record(artifact, "forms", reason="read_error", basis=basis)
+            return
+        text = form.bsl_text
+        status = _text_status(text)
+        if status == "ok" and text is not None:
+            self._record(artifact, "forms", text=_normalize_text(text), basis=basis)
+        else:
+            self._record(artifact, "forms", reason=_reason(status), basis=basis)
+
+    def finish(self) -> SearchCorpus:
+        confirmed: dict[str, list[OwnerLink]] = {}
+        for link in self._links:
+            if link.confirmed:
+                confirmed.setdefault(identity_key(link.owner.owner_id), []).append(link)
+        for key in sorted(confirmed):
+            links = confirmed[key]
+            owner = links[0].owner
+            artifact = ArtifactRef.owner_card(owner)
+            if self._claim(artifact, "owner_cards"):
+                self._record(artifact, "owner_cards", text=_card_text(owner, links))
+        return SearchCorpus(
+            documents=SearchDocumentSet.from_documents(self._documents),
+            owner_links=tuple(self._links),
+            report=CorpusReport(items=tuple(self._items)),
+        )
 
 
 def _safe_source_path(value: object) -> str | None:
@@ -432,54 +516,6 @@ def _safe_source_path(value: object) -> str | None:
         return validate_relative_source_path(value)
     except (TypeError, ValueError):
         return None
-
-
-def _add_module(builder: _Builder, read: ModuleText, source: CorpusSource) -> None:
-    entry = read.entry
-    artifact = ArtifactRef.from_module_entry(entry)
-    owner = artifact.owner
-    if owner is None:
-        raise RuntimeError("module artifact invariant violated")
-    if entry.module_kind == "form":
-        builder.items.append(
-            CorpusItem(
-                artifact_id=artifact.artifact_id,
-                artifact_kind="module",
-                source=source,
-                source_path=entry.relative_path,
-                included=False,
-                reason="form_module_via_form_context",
-            )
-        )
-        return
-    if not builder.claim(artifact):
-        builder.items.append(
-            CorpusItem(
-                artifact_id=artifact.artifact_id,
-                artifact_kind="module",
-                source=source,
-                source_path=entry.relative_path,
-                included=False,
-                reason="duplicate_artifact",
-            )
-        )
-        return
-    builder.links.append(OwnerLink(owner=owner, artifact=artifact, basis="module_entry"))
-    included = read.text is not None
-    if read.text is not None:
-        builder.documents.append(SearchDocument(artifact=artifact, text=read.text))
-    builder.items.append(
-        CorpusItem(
-            artifact_id=artifact.artifact_id,
-            artifact_kind="module",
-            source=source,
-            source_path=entry.relative_path,
-            included=included,
-            reason=read.reason,
-            owner_id=owner.owner_id,
-            owner_basis="module_entry",
-        )
-    )
 
 
 def _common_module_reads(
@@ -563,7 +599,7 @@ def _layout_owner(
     return None
 
 
-def _add_form(
+def _adapt_form(
     builder: _Builder,
     form: _FormContextLike | FormReadFailure,
     external_owners: Mapping[str, OwnerRef],
@@ -593,52 +629,9 @@ def _add_form(
             *key, owner=owner, source_path=source_path, extension=extension
         )
     except (TypeError, ValueError):
-        builder.items.append(
-            CorpusItem(
-                artifact_id=None,
-                artifact_kind="form",
-                source="forms",
-                source_path=source_path,
-                included=False,
-                reason="invalid_identity",
-            )
-        )
+        builder.invalid_form(source_path)
         return
-    if not builder.claim(artifact):
-        builder.items.append(
-            CorpusItem(
-                artifact_id=artifact.artifact_id,
-                artifact_kind="form",
-                source="forms",
-                source_path=source_path,
-                included=False,
-                reason="duplicate_artifact",
-            )
-        )
-        return
-    link_owner = owner
-    if basis is not None and link_owner is not None:
-        builder.links.append(OwnerLink(owner=link_owner, artifact=artifact, basis=basis))
-    reason: CorpusReason | None = "read_error"
-    if not isinstance(form, FormReadFailure):
-        status = _text_status(form.bsl_text)
-        reason = None if status == "ok" else _reason(status)
-        if reason is None and form.bsl_text is not None:
-            builder.documents.append(
-                SearchDocument(artifact=artifact, text=_normalize_text(form.bsl_text))
-            )
-    builder.items.append(
-        CorpusItem(
-            artifact_id=artifact.artifact_id,
-            artifact_kind="form",
-            source="forms",
-            source_path=source_path,
-            included=reason is None,
-            reason=reason,
-            owner_id=None if link_owner is None else link_owner.owner_id,
-            owner_basis=basis,
-        )
-    )
+    builder.add_form(artifact, form, basis)
 
 
 def _card_text(owner: OwnerRef, links: Iterable[OwnerLink]) -> str:
@@ -653,44 +646,6 @@ def _card_text(owner: OwnerRef, links: Iterable[OwnerLink]) -> str:
         for link in sorted(links, key=_link_sort_key)
     )
     return _LF.join(lines) + _LF
-
-
-def _add_owner_cards(builder: _Builder) -> None:
-    owners: dict[str, OwnerRef] = {}
-    confirmed: dict[str, list[OwnerLink]] = {}
-    for link in builder.links:
-        if not link.confirmed:
-            continue
-        key = identity_key(link.owner.owner_id)
-        owners.setdefault(key, link.owner)
-        confirmed.setdefault(key, []).append(link)
-    for key in sorted(owners):
-        owner = owners[key]
-        artifact = ArtifactRef.owner_card(owner)
-        if not builder.claim(artifact):
-            builder.items.append(
-                CorpusItem(
-                    artifact_id=artifact.artifact_id,
-                    artifact_kind="owner",
-                    source="owner_cards",
-                    source_path=None,
-                    included=False,
-                    reason="duplicate_artifact",
-                )
-            )
-            continue
-        builder.documents.append(
-            SearchDocument(artifact=artifact, text=_card_text(owner, confirmed[key]))
-        )
-        builder.items.append(
-            CorpusItem(
-                artifact_id=artifact.artifact_id,
-                artifact_kind="owner",
-                source="owner_cards",
-                source_path=None,
-                included=True,
-            )
-        )
 
 
 def _module_sort_key(read: ModuleText) -> tuple[str, str, str]:
@@ -734,7 +689,7 @@ def build_search_corpus(
     (:func:`v8unpack_agent.extension_modules.apply_extension`).
     """
     root = Path(export_root)
-    builder = _Builder(documents=[], links=[], items=[], seen=set())
+    builder = _Builder()
 
     module_reads: list[ModuleText] = []
     if module_index is not None:
@@ -745,7 +700,7 @@ def build_search_corpus(
             key=_module_sort_key,
         )
     for read in module_reads:
-        _add_module(builder, read, "module_index")
+        builder.add_module(read, "module_index")
 
     if common_modules is not None:
         common_reads = _common_module_reads(root, common_modules)
@@ -758,7 +713,7 @@ def build_search_corpus(
                 if read.entry.read_status != "missing"
             ]
         for read in sorted(common_reads, key=_module_sort_key):
-            _add_module(builder, read, "common_modules")
+            builder.add_module(read, "common_modules")
 
     external_owners: dict[str, OwnerRef] = {}
     for read in module_reads:
@@ -770,12 +725,6 @@ def build_search_corpus(
             )
 
     for form in sorted(forms, key=_form_sort_key):
-        _add_form(builder, form, external_owners, extension)
+        _adapt_form(builder, form, external_owners, extension)
 
-    _add_owner_cards(builder)
-
-    return SearchCorpus(
-        documents=SearchDocumentSet.from_documents(builder.documents),
-        owner_links=tuple(builder.links),
-        report=CorpusReport(items=tuple(builder.items)),
-    )
+    return builder.finish()

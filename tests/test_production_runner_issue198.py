@@ -213,7 +213,7 @@ def test_scan_failure_is_managed_fatal(tmp_path: Path, monkeypatch) -> None:
     def raiser(*args: object, **kwargs: object) -> object:
         raise RuntimeError("scan stage failed")
 
-    monkeypatch.setattr(runner, "scan_forms", raiser)
+    monkeypatch.setattr(runner, "_discover_forms", raiser)
 
     outcome = runner.run_pipeline(runner.RunOptions(export_root=tmp_path))
     fatal = outcome.report.fatal_error
@@ -273,7 +273,7 @@ def test_object_error_does_not_leak_traceback(
     def raiser(*args: object, **kwargs: object) -> object:
         raise RuntimeError('File "module.py", line 1')
 
-    monkeypatch.setattr(runner, "build_form_context", raiser)
+    monkeypatch.setattr(runner, "_build_form_context", raiser)
 
     outcome = runner.run_pipeline(runner.RunOptions(export_root=tmp_path))
     item = outcome.report.objects[0]

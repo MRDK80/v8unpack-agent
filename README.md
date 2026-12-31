@@ -41,6 +41,8 @@ Unicode и изображений описаны в статье
 
 ## Кто что решает
 
+[Карта входов, результатов и проверок версии 0.5](docs/trust_boundaries.md)
+
 | Компонент | Ответственность |
 |---|---|
 | upstream `v8unpack` | распаковка контейнеров в дерево файлов |
@@ -119,9 +121,12 @@ v8unpack-agent restore-ordinary-form capture.json restored-form
 
 ## Быстрый старт: общий поиск
 
+Положите текстовую выгрузку в каталог `export`. Первая команда создаёт
+`index.json` рядом с ним, вторая читает снимок и выводит JSON с результатом.
+
 ```bash
-python -m v8unpack_agent.search_cli build <корень> --snapshot index.json --embedder hashed-bow-demo
-python -m v8unpack_agent.search_cli query <корень> --query "Форма" --snapshot index.json --embedder hashed-bow-demo
+python -m v8unpack_agent.search_cli build export --snapshot index.json --embedder hashed-bow-demo
+python -m v8unpack_agent.search_cli query export --query "Форма" --snapshot index.json --embedder hashed-bow-demo
 ```
 
 `hashed-bow-demo` — механика, не качество; см. [`docs/search_cli.md`](docs/search_cli.md).
@@ -136,8 +141,7 @@ from pathlib import Path
 
 from v8unpack_agent import unpack_all_forms, update_forms_index
 from v8unpack_agent.form_artifact import FormArtifact
-from v8unpack_agent.form_identity import FormBinSource
-from v8unpack_agent.scan_forms import scan_forms
+from v8unpack_agent.form_identity import FormBinSource, discover_form_sources
 
 dump_root = Path("unpacked_cf")
 unpacked_root = Path("text_layer")
@@ -153,8 +157,8 @@ def unpack_one(source: FormBinSource, root: Path) -> FormArtifact:
     return FormArtifact.for_source(root, source)
 
 
-scan_index = scan_forms(dump_root)
-print(f"Найдено форм: {scan_index.total}")
+sources = discover_form_sources(dump_root)
+print(f"Найдено форм: {len(sources)}")
 
 artifacts = unpack_all_forms(dump_root, unpacked_root, unpack_one)
 index = update_forms_index(dump_root, unpacked_root, artifacts)
@@ -203,13 +207,17 @@ POSIX-пути, одинаковые на POSIX и NT.
 
 ## Версии схем
 
-Три независимые версии, которые не сравниваются друг с другом.
+У каждого артефакта своя независимая версия схемы. В таблице указаны версии при записи.
 
 | Артефакт | Версия | Где описан |
 |---|---:|---|
 | `FormsIndex` | 2 | [`docs/pipeline.md`](docs/pipeline.md) |
-| `FormScanIndex` | 2 при чтении legacy 1 | [`docs/scan_forms.md`](docs/scan_forms.md) |
-| post-run report | 2 (legacy 1 без reference-resolution) | [`docs/run_report.md`](docs/run_report.md) |
+| `FormScanIndex` | 2 | [`docs/scan_forms.md`](docs/scan_forms.md) |
+| post-run report | 2 | [`docs/run_report.md`](docs/run_report.md) |
+| Оболочка `v8unpack-agent-run --json` | `"1.0"` | [`docs/cli_json.md`](docs/cli_json.md) |
+
+`FormScanIndex` также читает версию 1. Модель `PostRunReport` допускает версию 1
+только без блока `summary.reference_resolution`.
 
 ## Публичная поверхность
 
@@ -320,19 +328,24 @@ POSIX-пути, одинаковые на POSIX и NT.
   операций и 13 свойств, source-факты с отдельными статусами, без гарантии
   runtime-дерева. [Матрица и измерения](docs/dynamic_forms_coverage.md)
   показывают качество анализа и отложенный остаток. Data flow #216
-  отложен по quality gate; большие/неполные declarations — follow-up #562.
+  отложен по quality gate; для крупных деклараций есть
+  [отдельное исследование](docs/research/declarations_issue562.md) без изменения runner.
 
 - Обычные (неуправляемые) формы хранят разметку в бинарном виде и частично
   не читаются; такие формы получают `unknown` и исключаются из знаменателя
   метрики.
-- Квалификаторы реквизитов и составные типы не декодируются.
+- В `Pattern` поддержаны составные типы и подтверждённые квалификаторы.
+  Неизвестные варианты остаются неполными. См. [границы декодера](docs/object_decoder.md).
 - Индекс ссылочных типов строится только для видов метаданных с доказанной
   ссылочной формой; остальные UUID остаются `Ref#<uuid>`.
-- В режиме `mode="external"` индекс ссылочных типов не собирается.
+- Для `mode="external"` можно явно передать `owner_index` от сканирования
+  конфигурации владельца. Без него разрешаются только известные платформенные
+  типы. См. [внешние ссылки](docs/scan_forms.md#ссылки-во-внешних-формах).
 - Индекс BSL-модулей (`--include-module-index`) покрывает только доказанные
   layout normalized-выгрузки конфигурации и модули объектов внешних
   обработок и отчётов в режиме `external` (#351), а также распакованного
-  расширения (#435). Остаток перечислен в [матрице покрытия](docs/bsl_coverage_matrix.md).
+  расширения (#435). Подтверждены также команды `Task`, `DocumentJournal`,
+  `ExchangePlan` и `AccumulationRegister` (#985). Остаток перечислен в [матрице покрытия](docs/bsl_coverage_matrix.md).
 - Общий поиск: покрытие по видам артефактов, пробелы и измеренные группы
   ниже планки — в [матрице поискового покрытия](docs/search_coverage.md).
   Качество — на синтетике; локальная модель и `--min-score` (#407, #408) —

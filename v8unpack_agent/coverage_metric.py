@@ -62,6 +62,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from v8unpack_agent._form_element_types import DATA_ELEMENT_TYPES as _DATA_ELEMENT_TYPES
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -69,18 +71,8 @@ if TYPE_CHECKING:
 # Константы типов элементов
 # ---------------------------------------------------------------------------
 
-# Типы элементов формы, для которых data_path имеет смысл.
-# Только эти типы участвуют в знаменателе метрики покрытия.
-# Источник: документация платформы 1С + верификация на живых данных (issue #90).
-DATA_ELEMENT_TYPES: frozenset[str] = frozenset({
-    "Field",
-    "InputField",
-    "Table",
-    "CheckBox",
-    "Calendar",
-    "Chart",
-    "Picture",
-})
+# Сохраняем публичный импорт из coverage_metric.
+DATA_ELEMENT_TYPES: frozenset[str] = _DATA_ELEMENT_TYPES
 
 # Служебные типы элементов — не имеют привязки к данным по определению.
 # Исключаются из знаменателя метрики покрытия.
@@ -203,7 +195,6 @@ def calc_data_path_coverage(
     (``bool(data_path)`` истинно). Значения ``None``, ``""`` и ``0``
     считаются отсутствием привязки.
     """
-    # Ленивый импорт внутри функции — избегаем циклический импорт на уровне модуля.
     from v8unpack_agent.form_classifier import classify_form
 
     elements = list(elements)
@@ -278,7 +269,6 @@ def calc_coverage_from_elem_index(
       (поведение PR #111).
     - form_name не передан → ``"unknown"`` (обратная совместимость).
     """
-    # Ленивые импорты: избегаем цикла coverage_metric ↔ form_classifier / elem_parser — #140.
     import json
     from pathlib import Path
 

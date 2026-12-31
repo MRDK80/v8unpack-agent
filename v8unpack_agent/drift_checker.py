@@ -3,7 +3,7 @@
 Реализует issues #10, #38, #40, #58, #73.
 
 Сравнивает текущее состояние cf_export_root с ранее сохранённым
-FormScanIndex (forms_index.json) и определяет рассинхрон:
+FormScanIndex (forms_scan_index.json) и определяет рассинхрон:
 какие формы добавились, удалились или изменились.
 
 Алгоритм детекции ``modified`` (issue #38):
@@ -42,11 +42,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
+
+from v8unpack_agent._form_index_io import save_index
 
 if TYPE_CHECKING:
     from v8unpack_agent.scan_forms import FormEntry
@@ -69,7 +70,7 @@ def form_key(
     """Собрать составной ключ формы для индексов и drift-отчётов.
 
     Формат — ``object_type/object_name/container_name/form_name`` с разделителем
-    ``_KEY_SEP``. Ключ участвует в сравнении ``forms_index.json`` со снимком
+    ``_KEY_SEP``. Ключ участвует в сравнении ``forms_scan_index.json`` со снимком
     диска и в полях :class:`DriftReport`, поэтому формат стабилен: менять его
     нельзя без миграции существующих индексов (issue #134).
 
@@ -135,13 +136,7 @@ class DriftReport:
 
     def save_to(self, path: Path) -> Path:
         """Сохранить отчёт как UTF-8 JSON."""
-        p = Path(path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(
-            json.dumps(asdict(self), indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return p
+        return save_index(Path(path), asdict(self))
 
     @classmethod
     def load_from(cls, path: Path) -> DriftReport:
@@ -155,53 +150,6 @@ class DriftReport:
 # ---------------------------------------------------------------------------
 # Внутренние функции
 # ---------------------------------------------------------------------------
-
-def _load_index_dict(index_path: Path) -> list[dict]:
-    """Проверить структуру до сравнения. Старые индексы могут не иметь хешей."""
-    from v8unpack_agent.scan_forms import (
-        INDEX_SCHEMA_VERSION,
-        LEGACY_INDEX_SCHEMA_VERSION,
-    )
-
-    data = json.loads(index_path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("expected a FormScanIndex object")  # noqa: TRY004 — неверное содержимое файла
-    version = data.get("schema_version", LEGACY_INDEX_SCHEMA_VERSION)
-    if type(version) is not int or version not in (LEGACY_INDEX_SCHEMA_VERSION, INDEX_SCHEMA_VERSION):
-        raise ValueError(f"unsupported FormScanIndex schema version: {version!r}")
-    rows = data.get("forms")
-    if not isinstance(rows, list):
-        raise ValueError("FormScanIndex.forms must be a list")  # noqa: TRY004 — неверное содержимое файла
-    identity = ("object_type", "object_name", "container_name", "form_name")
-    for pos, row in enumerate(rows):
-        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in identity):
-            raise ValueError(f"invalid form identity at forms[{pos}]")
-        for key in ("bsl_path", "elem_json_path", "bsl_sha256", "elem_sha256"):
-            if row.get(key) is not None and not isinstance(row[key], str):
-                raise ValueError(f"invalid {key} at forms[{pos}]")
-        mtime = row.get("bsl_mtime", 0.0)
-        if type(mtime) not in (int, float) or not math.isfinite(mtime):
-            raise ValueError(f"invalid bsl_mtime at forms[{pos}]")
-        if version == LEGACY_INDEX_SCHEMA_VERSION and not row.get("elem_json_path"):
-            # Отсутствие сведений в старой схеме не доказывает отсутствие файла.
-            row.pop("elem_json_path", None)
-    return rows
-
-
-def _resolve_index_path(raw: str | None, root: Path | None) -> Path | None:
-    """Разрешить путь записи индекса относительно корня выгрузки (issue #239).
-
-    Схема 2 хранит относительные пути, поэтому существование файла и mtime
-    проверяются относительно ``root``, а не текущего каталога процесса.
-    Legacy-схема 1 хранит абсолютные пути — они возвращаются без изменений.
-    """
-    if not raw:
-        return None
-    candidate = Path(raw)
-    if root is None or candidate.is_absolute() or PureWindowsPath(raw).drive:
-        return candidate
-    return root / candidate
-
 
 @dataclass(frozen=True)
 class _Layout:
@@ -220,17 +168,20 @@ class _Baseline:
 
 def _index_snapshot(index_path: Path, root: Path) -> dict[str, _Baseline]:
     """Прочитать все признаки исходной формы из одной версии индекса."""
+    from v8unpack_agent.scan_forms import _read_scan_index, _restore_optional_path
+
     baseline = {}
-    for row in _load_index_dict(index_path):
+    raw = _read_scan_index(index_path, require_paths=False)
+    for row in raw["forms"]:
         key = _snapshot_key(row["object_type"], row["object_name"], row["container_name"], row["form_name"])
         layout = None
         if row.get("elem_sha256") or "elem_json_path" in row:
             layout = _Layout(
-                row.get("elem_sha256"), _resolve_index_path(row.get("elem_json_path"), root)
+                row.get("elem_sha256"), _restore_optional_path(row.get("elem_json_path") or None, root)
             )
-        bsl = _resolve_index_path(row.get("bsl_path"), root)
+        bsl = _restore_optional_path(row.get("bsl_path") or None, root)
         digest = row.get("bsl_sha256")
-        mtime = float(row.get("bsl_mtime", 0.0))
+        mtime = row["bsl_mtime"]
         # У формы без кода bsl_path тоже заполнен (путь-заглушка).
         elem_only = bool(row.get("elem_json_path") and not digest and not mtime)
         if not elem_only and not digest and not mtime:
@@ -287,7 +238,7 @@ def check_drift(
         Должен быть существующей директорией; иначе бросает
         ``NotADirectoryError``.
     index_path:
-        Путь к forms_index.json, созданному scan_forms().
+        Путь к forms_scan_index.json, созданному scan_forms().
         Если файл не найден, все формы с BSL считаются новыми
         (при отсутствии модулей список added пуст).
     save_to:

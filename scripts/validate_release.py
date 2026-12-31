@@ -47,7 +47,6 @@ def validate_release(tag: str | None = None) -> list[str]:
     name = _string_value(project, "name")
     version = _string_value(project, "version")
     requires_python = _string_value(project, "requires-python")
-    console_script = _string_value(scripts, "v8unpack-agent-run")
     dependencies = _dependencies(project)
 
     if name != "v8unpack-agent":
@@ -56,8 +55,12 @@ def validate_release(tag: str | None = None) -> list[str]:
         errors.append("project.version must use the supported PEP 440 subset")
     if requires_python != ">=3.10":
         errors.append("project.requires-python must match the CI baseline >=3.10")
-    if console_script != "v8unpack_agent.cli:main":
-        errors.append("console script v8unpack-agent-run is missing or invalid")
+    for script, target in (
+        ("v8unpack-agent-run", "v8unpack_agent.cli:main"),
+        ("v8unpack-agent", "v8unpack_agent.ordinary_form_cli:main"),
+    ):
+        if _string_value(scripts, script) != target:
+            errors.append(f"console script {script} is missing or invalid")
 
     if dependencies is None:
         errors.append("project.dependencies must be a list of strings")

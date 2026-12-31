@@ -23,10 +23,9 @@
   `docs/`. Часть возможностей существует только как library API и в CLI не
   встроена: например, `FormRagIndex` и `FormDispatcher`
   ([docs/form_rag.md](docs/form_rag.md)).
-- **CLI** — две точки входа, перечисленные ниже. Машиночитаемый каталог
-  команд, параметров и кодов выхода — `v8unpack-agent-run --describe-cli`
-  ([docs/cli_introspection.md](docs/cli_introspection.md)); флаги сверяйте с
-  ним или с `--help` текущей версии, а не с этим файлом.
+- **CLI** — две устанавливаемые команды и модульный поиск. Сверяйте
+  параметры с `--help` текущей версии или с [каталогом команд](docs/cli_introspection.md)
+  через `v8unpack-agent-run --describe-cli`.
 
 Отсутствующие возможности не заявляются и не используются: MCP-сервер,
 hosted service, FastAPI-сервис, адаптеры LangChain/LlamaIndex, функции
@@ -58,6 +57,20 @@ v8unpack-agent-run EXPORT_ROOT --report-path post-run.json
 
 Degraded (3) — неуспешное завершение, а не «почти успех». Подробности —
 [docs/runner.md](docs/runner.md) и [docs/run_report.md](docs/run_report.md).
+
+### `v8unpack-agent`
+
+Второй console script пакета. Из исходников запускайте
+`python -m v8unpack_agent.ordinary_form_cli`. Перед восстановлением
+или правкой обычной формы откройте [описание форм](docs/ordinary_form_data.md)
+для `restore-ordinary-form`, `add-ordinary-form-button` и
+`remove-ordinary-form-menu-item`. Перед `replace-skd-query` прочитайте
+[про замену запроса СКД](docs/skd_extractor.md#замена-запроса-в-макете-внешнего-отчёта).
+
+Команда создаёт новый каталог файлов формы или новый файл макета.
+Успех возвращает 0, ошибки аргументов и данных — 2, ошибки записи — 5.
+У `replace-skd-query` ошибки ввода-вывода при чтении также дают 5.
+Режима `--json` нет.
 
 ### `python -m v8unpack_agent.search_cli`
 

@@ -7,12 +7,9 @@
 Состав прогона
 --------------
 
-1. ``scan_forms`` — обнаружение форм и предупреждения сканера.
-2. ``build_form_context`` — единственная композитная обработка формы; внутри
-   уже выполняются разбор ``.elem.json`` и декодирование атрибутов объекта,
-   поэтому runner не вызывает их повторно.
-3. ``parse_elem_json`` — только как классификатор результата, чтобы отличить
-   ``complete`` от ``partial`` по признаку ``elem_index_ok``.
+1. Обнаружить формы и собрать предупреждения сканера.
+2. Для каждой формы один раз прочитать структуру через ``parse_elem_json``.
+3. Использовать этот результат для хеша, контекста и статуса индекса.
 4. ``scan_common_modules`` и ``build_common_module_context`` — общие модули.
 5. ``extract_all_skd_queries`` — артефакты СКД.
 6. ``scan_*_modules`` (issue #208) — опциональный индекс BSL-модулей
@@ -61,7 +58,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Literal
@@ -78,7 +75,7 @@ from v8unpack_agent.extension_modules import apply_extension
 from v8unpack_agent.external_object_modules import scan_external_object_modules
 from v8unpack_agent.form_context import (
     FormContext,
-    build_form_context,
+    _build_form_context,
     to_llm_prompt_fragment,
 )
 from v8unpack_agent.metadata_modules import scan_metadata_object_modules
@@ -108,9 +105,12 @@ from v8unpack_agent.scan_forms import (
     SCAN_WARNING_REFERENCE_TYPES_UNRESOLVED,
     FormEntry,
     FormScanIndex,
+    _discover_forms,
     _first_incomplete_warning,
     _format_scan_warning,
-    scan_forms,
+    _owner_types,
+    _structure_digest,
+    _structure_directory,
 )
 from v8unpack_agent.service_modules import scan_service_modules
 from v8unpack_agent.skd_extractor import extract_all_skd_queries
@@ -187,6 +187,9 @@ class RunOptions:
         Корень уже распакованной выгрузки. Распаковка в задачу не входит.
     mode:
         Режим сканирования форм: конфигурация или внешние обработки.
+    owner_index:
+        Для внешних форм можно передать явный снимок конфигурации владельца
+        от ``scan_forms``. Принадлежность проверяет вызывающая сторона.
     include_common_modules:
         ``False`` полностью отключает обнаружение общих модулей.
     include_skd:
@@ -225,8 +228,10 @@ class RunOptions:
     include_dynamic_analysis: bool = False
     include_common_form_creation: bool = False
     common_form_max_depth: int | None = None
+    owner_index: FormScanIndex | None = field(default=None, kw_only=True, repr=False, hash=False)
 
     def __post_init__(self) -> None:
+        _owner_types(self.mode, self.owner_index)
         if self.representation not in ("legacy", "framed"):
             raise ValueError("representation: ожидается 'legacy' или 'framed'")
         depth = self.common_form_max_depth
@@ -334,10 +339,11 @@ def _run_pipeline(options: RunOptions, started_at: str) -> RunOutcome:
         common_creation_collector = _CommonCreationCollector()
 
     try:
-        index = scan_forms(
+        index = _discover_forms(
             export_root,
             mode=options.mode,
             include_elem_only=True,
+            owner_index=options.owner_index,
         )
     except Exception as exc:  # noqa: BLE001
         fatal = _fatal_error(FATAL_SCAN_FAILED, exc)
@@ -427,22 +433,18 @@ def _process_form(
     object_id = _fallback_form_id(entry, export_root)
 
     try:
-        if common_form_index is not None:
-            context = build_form_context(
-                entry, export_root, type_resolver=index.resolve_reference_type,
-                include_dynamic_analysis=options.include_dynamic_analysis,
-                common_form_index=common_form_index,
-                common_form_max_depth=options.common_form_max_depth,
-            )
-        elif options.include_dynamic_analysis:
-            context = build_form_context(
-                entry, export_root, type_resolver=index.resolve_reference_type,
-                include_dynamic_analysis=True,
-            )
-        else:
-            context = build_form_context(
-                entry, export_root, type_resolver=index.resolve_reference_type,
-            )
+        # Не сохраняем дерево в FormScanIndex: на большой выгрузке одновременно
+        # нужны лишь карточки и одна текущая структура.
+        form_dir = _structure_directory(entry, export_root)
+        parsed = parse_elem_json(form_dir, write_index=False) if form_dir.is_dir() else None
+        if parsed is not None:
+            entry.elem_sha256, entry.elem_failure = _structure_digest(parsed)
+        context = _build_form_context(
+            entry, export_root, type_resolver=index.resolve_reference_type,
+            elem_result=parsed, include_dynamic_analysis=options.include_dynamic_analysis,
+            common_form_index=common_form_index,
+            common_form_max_depth=options.common_form_max_depth,
+        )
     except Exception as exc:  # noqa: BLE001
         if dynamic_collector is not None:
             dynamic_collector.add(object_id, None)
@@ -489,7 +491,15 @@ def _process_form(
         )
 
     fragment_chars = len(fragment)
-    elem_index_ok, elem_reason_code = _probe_elem_index(context, export_root)
+    relative = context.metadata.get("form_path") if parsed is not None else None
+    same_source = (
+        isinstance(relative, str) and bool(relative)
+        and (form_dir == export_root / relative or _resolved(form_dir) == _resolved(export_root / relative))
+    )
+    if parsed is not None and same_source:
+        elem_index_ok, elem_reason_code = _index_status(parsed)
+    else:
+        elem_index_ok, elem_reason_code = _probe_elem_index(context, export_root)
 
     if not elem_index_ok:
         return (
@@ -705,9 +715,8 @@ def _module_result(entry: ModuleEntry) -> ObjectRunResult:
 def _probe_elem_index(context: FormContext, export_root: Path) -> tuple[bool, str]:
     """Определить состояние elem-индекса формы.
 
-    ``FormSummary`` не публикует признак индексации, поэтому классификация
-    выполняется отдельным обращением к ``parse_elem_json``. Вызов защищён:
-    любая ошибка означает недоступный индекс, а не отказ прогона.
+    Резервный путь, когда структура не получена или путь из контекста
+    отличается от источника разбора. Любая ошибка означает недоступный индекс.
     """
     relative = context.metadata.get("form_path")
     if not isinstance(relative, str) or not relative:
@@ -722,6 +731,10 @@ def _probe_elem_index(context: FormContext, export_root: Path) -> tuple[bool, st
     except Exception:  # noqa: BLE001
         return False, REASON_ELEM_INDEX_UNAVAILABLE
 
+    return _index_status(result)
+
+
+def _index_status(result: object) -> tuple[bool, str]:
     if bool(getattr(result, "elem_index_ok", False)):
         return True, ""
 

@@ -110,7 +110,7 @@ Procedure Forward(F)
 EndProcedure''')
     entry = FormEntry('CommonForm', '', '', 'Synthetic', meta.parent, source, meta,
                       elem_json_path=elem.relative_to(tmp_path))
-    monkeypatch.setattr(runner, 'scan_forms', lambda *args, **kwargs: FormScanIndex(forms=[entry]))
+    monkeypatch.setattr(runner, '_discover_forms', lambda *args, **kwargs: FormScanIndex(forms=[entry]))
     context = build_form_context(entry, tmp_path, common_form_index=CommonFormIndex(tmp_path))
     assert context.common_form_creation is not None
     assert len(context.common_form_creation.witnesses) == 1

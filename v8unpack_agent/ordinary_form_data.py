@@ -59,6 +59,65 @@ def _validate_uuid(value: Any, label: str) -> None:
         raise OrdinaryFormDataError(f"invalid {label} UUID") from exc
 
 
+def _element_path(parent: str, name: Any) -> str:
+    if not isinstance(name, str) or not name or "/" in name or name == "-pages-":
+        raise OrdinaryFormDataError("invalid element or page name")
+    return f"{parent}/{name}" if parent else name
+
+
+def _element_record(records: dict[str, Any], key: str) -> dict[str, Any]:
+    record = records.get(key)
+    if not isinstance(record, dict) or not isinstance(record.get("raw"), list) or not record["raw"]:
+        raise OrdinaryFormDataError("missing or ambiguous raw element record")
+    return record
+
+
+def _page_numbers(records: dict[str, Any], parent: str, services: set[str]) -> dict[str, int]:
+    table = f"{parent}/-pages-" if parent else "-pages-"
+    if table not in records:
+        return {}
+    pages = records[table]
+    if not isinstance(pages, list):
+        raise OrdinaryFormDataError("invalid page table")
+    services.add(table)
+    result: dict[str, int] = {}
+    for index, name in enumerate(pages):
+        key = _element_path(parent, name)
+        record = _element_record(records, key)
+        raw = record["raw"]
+        if key in result or "id" in record or (len(raw) > 6 and raw[6] != f'"{name}"'):
+            raise OrdinaryFormDataError("duplicate or inconsistent page record")
+        services.add(key)
+        result[key] = index
+    return result
+
+
+def _check_element(
+    record: dict[str, Any], name: str, page: str, page_number: int | None, ids: set[str],
+) -> None:
+    identifier = record.get("id")
+    if type(identifier) not in (str, int) or not str(identifier).isascii() or not str(identifier).isdigit():
+        raise OrdinaryFormDataError("invalid element id")
+    number = str(identifier).lstrip("0") or "0"
+    if number in ids:
+        raise OrdinaryFormDataError("duplicate element id")
+    ids.add(number)
+    if record.get("page", page) != page:
+        raise OrdinaryFormDataError("inconsistent element page")
+    raw = record["raw"]
+    # FormElements27 stores these fields in the six-part element layout.
+    if len(raw) == 6:
+        if str(raw[1]) != str(identifier):
+            raise OrdinaryFormDataError("inconsistent raw element id")
+        properties = raw[4]
+        if isinstance(properties, list) and len(properties) >= 2 and properties[1] != f'"{name}"':
+            raise OrdinaryFormDataError("inconsistent raw element name")
+        layout = raw[3]
+        if (page_number is not None and isinstance(layout, list) and len(layout) in (24, 25)
+                and str(layout[0]) == "8" and str(layout[-5]) != str(page_number)):
+            raise OrdinaryFormDataError("inconsistent raw element page")
+
+
 def validate_ordinary_form_data(data: Any) -> None:
     """Validate the supported 0-27 subset before writing any build inputs."""
     if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION:
@@ -99,29 +158,43 @@ def validate_ordinary_form_data(data: Any) -> None:
             raise OrdinaryFormDataError(f"missing element section: {key}")
     if not elements["tree"] or not elements["data"]:
         raise OrdinaryFormDataError("empty or unsupported element tree")
+    records = elements["data"]
+    services: set[str] = set()
+    pages = _page_numbers(records, "", services)
     pending = [(node, "") for node in elements["tree"]]
     seen: set[str] = set()
+    ids: set[str] = set()
     while pending:
         node, parent = pending.pop()
         if not isinstance(node, dict) or not isinstance(node.get("name"), str):
             raise OrdinaryFormDataError("invalid element tree node")
-        if node["name"].startswith(("include_", "includr_")):
+        name = node["name"]
+        if name.startswith(("include_", "includr_")):
             raise OrdinaryFormDataError("split form areas are unsupported")
         page = node.get("page")
-        if page is not None and not isinstance(page, str):
-            raise OrdinaryFormDataError("invalid element page")
-        key = "/".join(part for part in (parent, page, node["name"]) if part)
-        raw_record = elements["data"].get(key)
-        if (
-            key in seen or not isinstance(raw_record, dict)
-            or not isinstance(raw_record.get("raw"), list) or not raw_record["raw"]
-        ):
+        path = parent if page is None else _element_path(parent, page)
+        key = _element_path(path, name)
+        if key in seen:
             raise OrdinaryFormDataError("missing or ambiguous raw element record")
         seen.add(key)
+        record = _element_record(records, key)
+        # With auto_include a page is a tree node, otherwise it is a path component.
+        if node.get("type") == "Page":
+            if key not in pages:
+                raise OrdinaryFormDataError("unknown page node")
+        else:
+            table = f"{parent}/-pages-" if parent else "-pages-"
+            if key in services or (page is not None and table in records and path not in pages):
+                raise OrdinaryFormDataError("unknown or ambiguous element page")
+            _check_element(record, name, path, pages.get(path), ids)
         children = node.get("child", [])
         if not isinstance(children, list):
             raise OrdinaryFormDataError("split or invalid element children")
+        if "child" in node:
+            pages.update(_page_numbers(records, key, services))
         pending.extend((child, key) for child in children)
+    if records.keys() != seen | services:
+        raise OrdinaryFormDataError("unreferenced raw element record")
 
 
 def capture_ordinary_form(extraction_root: Path, form_dir: str) -> dict[str, Any]:

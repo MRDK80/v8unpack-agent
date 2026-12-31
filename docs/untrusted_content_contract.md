@@ -23,10 +23,47 @@
 | `v8unpack-agent-run`, `RunOptions` | `--representation framed`, `representation="framed"` | `legacy` |
 | `search_cli query` | `--representation framed` | `legacy` |
 
-В режиме `legacy` вывод совпадает с эталонами #456 «бит в бит». Единственное
-изменение без включения режима — запись параметра `--representation` в
-каталоге `--describe-cli` и его `schema_version` 1.1 (MINOR,
-[cli_introspection.md](cli_introspection.md)). Коды завершения не меняются.
+В режиме `legacy` вывод совпадает с эталонами #456 «бит в бит». Параметр
+`--representation` появился в версии 1.1 [каталога команд](cli_introspection.md).
+При добавлении редактора в версии 1.2 параметры представления и коды
+завершения сохранились.
+
+## Один выбор для API и CLI (#954)
+
+Передавайте представление явно в момент подготовки ответа для модели.
+Индекс строится по каноническому тексту. Вызовы ниже используют уже
+выбранные host форму, модуль, байты UTF-8 и фрагменты корпуса.
+
+```python
+mode = "framed"
+prompt = to_llm_prompt_fragment(context, representation=mode)
+module = to_llm_module_fragment(entry, raw.decode("utf-8"), bsl_bytes=raw, representation=mode)
+result = search_with_context(fragments, "SharedHelpers", max_chars=4000, representation=mode)
+```
+
+```bash
+v8unpack-agent-run export --report-path report.json --representation framed
+python -m v8unpack_agent.search_cli query export --query SharedHelpers --include-text --max-chars 4000 --representation framed
+```
+
+Runner сообщает размер промпта. Текст поиска доступен по `--include-text`.
+Для сравнения выберите `legacy` в тех же местах или опустите параметр.
+[Один синтетический источник](../tests/test_source_delivery_issue954.py)
+содержит кириллицу и U+200D. Для обоих режимов учитывайте границу чтения.
+
+- В форме `FormContext.bsl_text` уже содержит LF и может сохранять U+FEFF.
+- Модуль в `framed` сохраняет переданную строку, включая CRLF и BOM.
+  В `legacy` убирается начальный BOM и нормализуются переводы строк до LF.
+- Поиск возвращает текст корпуса с LF без начального BOM. Сравнивайте
+  декодированный блок с этим текстом, а не с байтами файла.
+
+Задавайте бюджет до рендеринга. Не срезайте готовую строку. Передавайте
+диагностику, диапазоны, хеш и признаки усечения вместе с включённым блоком.
+Если блок целиком не помещается, у модуля проверяйте `truncated` и
+`diagnostics`, у поиска — `status` и `omitted` даже при пустом `text`.
+Фрагмент формы возвращает только строку. Пустая строка или отсутствие
+секции не подтверждают отсутствие кода. Сохраните исходный контекст
+и запросите секцию с достаточным бюджетом.
 
 ## Блок недоверенного текста
 

@@ -96,7 +96,7 @@ def test_summary_validates_invariants(values):
 
 def test_runner_optin_report_has_only_aggregates(tmp_path,monkeypatch):
     item=entry(tmp_path)
-    monkeypatch.setattr(runner,'scan_forms',lambda *a,**kw:FormScanIndex(forms=[item]))
+    monkeypatch.setattr(runner,'_discover_forms',lambda *a,**kw:FormScanIndex(forms=[item]))
     off=runner.run_pipeline(runner.RunOptions(tmp_path,include_common_modules=False,include_skd=False,include_reference_resolution=False))
     on=runner.run_pipeline(runner.RunOptions(tmp_path,include_common_modules=False,include_skd=False,include_reference_resolution=False,include_dynamic_analysis=True,representation='framed'))
     assert 'dynamic_analysis' not in off.report.to_dict()['summary']
@@ -117,7 +117,7 @@ def test_cli_explicit_on_off_and_conflict():
 
 def test_runner_unsupported_analysis_is_partial(tmp_path,monkeypatch):
     item=entry(tmp_path,'Execute(Text);')
-    monkeypatch.setattr(runner,'scan_forms',lambda *a,**kw:FormScanIndex(forms=[item]))
+    monkeypatch.setattr(runner,'_discover_forms',lambda *a,**kw:FormScanIndex(forms=[item]))
     result=runner.run_pipeline(runner.RunOptions(tmp_path,include_common_modules=False,include_skd=False,include_reference_resolution=False,include_dynamic_analysis=True))
     assert result.report.dynamic_analysis.unsupported==1
     assert result.report.summary.partial==1
@@ -126,10 +126,10 @@ def test_runner_unsupported_analysis_is_partial(tmp_path,monkeypatch):
 
 def test_runner_build_failure_counted_once(tmp_path,monkeypatch):
     item=entry(tmp_path)
-    monkeypatch.setattr(runner,'scan_forms',lambda *a,**kw:FormScanIndex(forms=[item]))
+    monkeypatch.setattr(runner,'_discover_forms',lambda *a,**kw:FormScanIndex(forms=[item]))
     def fail(*args,**kwargs):
         raise ValueError('synthetic failure')
-    monkeypatch.setattr(runner,'build_form_context',fail)
+    monkeypatch.setattr(runner,'_build_form_context',fail)
     result=runner.run_pipeline(runner.RunOptions(tmp_path,include_common_modules=False,include_skd=False,include_reference_resolution=False,include_dynamic_analysis=True))
     assert result.report.dynamic_analysis.forms==result.report.dynamic_analysis.failed==1
     assert result.report.summary.failed==1
@@ -144,9 +144,9 @@ def test_default_off_context_and_report_compatibility(tmp_path,monkeypatch):
         assert to_llm_prompt_fragment(a,representation=representation)==to_llm_prompt_fragment(b,representation=representation)
 
 
-def test_catalog_exposes_both_flags():
-    from v8unpack_agent._cli_catalog import build_catalog
-    catalog=build_catalog()
+def test_catalog_exposes_both_flags(capsys):
+    assert cli.main(["--describe-cli"]) == cli.EXIT_OK
+    catalog = json.loads(capsys.readouterr().out)
     command=next(c for c in catalog['commands'] if c['name']=='v8unpack-agent-run')
     options={p['name']:p for p in command['parameters']}
     assert options['--dynamic-analysis']['type']==options['--no-dynamic-analysis']['type']=='boolean'
