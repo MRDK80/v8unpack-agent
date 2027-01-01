@@ -5,7 +5,7 @@ import re
 import warnings
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from math import isfinite
 from pathlib import Path
@@ -246,6 +246,7 @@ class Description:
     initial_list_order: tuple[str, str] | None = None
     initial_list_order_explicit: bool = False
     main_object_creation_on_context_error: bool = False
+    native_control_ids: dict[str, str] = field(default_factory=dict)
 
 
 def _object(
@@ -721,7 +722,7 @@ def _pages(
     path: str,
     metadata_root: MetadataExport | None,
     source_dir: Path,
-    *, in_sheet: bool = False, container_size: tuple[int, int] | None = None,
+    *, in_sheet: bool = False, container_size: tuple[int, int] | None = None, native_transfer: bool = False,
 ) -> tuple[Page, ...]:
     seen: set[str] = set()
     pages = []
@@ -735,7 +736,7 @@ def _pages(
         controls = tuple(
             _control(
                 item, resolver, handlers, control_names, f"{location}.controls[{i}]", metadata_root, source_dir,
-                in_sheet=in_sheet, container_size=container_size,
+                in_sheet=in_sheet, container_size=container_size, native_transfer=native_transfer,
             )
             for i, item in enumerate(_array(page["controls"], location + ".controls"))
         )
@@ -748,14 +749,38 @@ def _pages(
     sibling_keys = {control.identifier.casefold() for page in pages for control in page.controls}
     for page_index, page in enumerate(pages):
         runtime_names: set[str] = set()
+        unkeyed_names = {control.name.casefold() for control in page.controls if control.key is None}
         for index, control in enumerate(page.controls):
             location = f"{path}[{page_index}].controls[{index}]"
-            if control.name:
+            if control.name and (not native_transfer or control.name.casefold() in unkeyed_names):
                 _name(control.name, location + ".name", runtime_names)
             for anchor in control.anchors:
                 if anchor.control and anchor.control.casefold() not in sibling_keys:
                     raise ValueError(f"{location}.anchors.{anchor.edge}: unknown control {anchor.control!r} in this panel")
     return tuple(pages)
+
+
+def _native_control_ids(value, controls: Mapping[str, Control]) -> dict[str, str]:
+    path = "description.nativeControlIds"
+    keys: set[str] = set()
+    ids: set[int] = set()
+    result = {}
+    for index, row in enumerate(_array(value, path)):
+        location = f"{path}[{index}]"
+        row = _object(row, {"key", "id"}, location)
+        key = _name(row["key"], location + ".key", keys).casefold()
+        if key not in controls:
+            raise ValueError(f"{location}.key: unknown control key {row['key']!r}")
+        element_id = row["id"]
+        if type(element_id) is not int or not 0 < element_id < 2**32 - 1:
+            raise ValueError(f"{location}.id: expected a positive element ID below 4294967295")
+        if element_id in ids:
+            raise ValueError(f"{location}.id: duplicate native control ID {element_id}")
+        ids.add(element_id)
+        result[key] = str(element_id)
+    if result.keys() != controls.keys():
+        raise ValueError(f"{path}: expected an ID for every declared control")
+    return result
 
 
 def _anchors(
@@ -1082,7 +1107,7 @@ def _control(
     metadata_root: MetadataExport | None,
     source_dir: Path,
     *, in_sheet: bool = False, cell_placement: bool = False,
-    container_size: tuple[int, int] | None = None,
+    container_size: tuple[int, int] | None = None, native_transfer: bool = False,
 ) -> Control:
     kind = value.get("kind") if isinstance(value, dict) else None
     if not isinstance(kind, str) or kind not in _CONTROL_KEYS:
@@ -1542,7 +1567,7 @@ def _control(
     if kind == "panel":
         panel_size = (right - left, bottom - top) if rect is not None else None
         pages = _pages(item["pages"], resolver, handlers, names, path + ".pages", metadata_root, source_dir,
-                       in_sheet=in_sheet, container_size=panel_size)
+                       in_sheet=in_sheet, container_size=panel_size, native_transfer=native_transfer)
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
         background_picture = (
             read_picture(item["backgroundPicture"], source_dir, metadata_root, path + ".backgroundPicture")
@@ -1615,7 +1640,7 @@ def load_description(
                             "events", "tabDisplay",
                             "choiceMode", "autoNumbering", "initialFocus", "allowDocking", "resizable",
                             "windowLocation", "formName", "layoutDiagnostics", "autoTabOrder",
-                            "initialListOrder"}),
+                            "initialListOrder", "nativeControlIds"}),
     )
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("description.version: expected schema version 1")
@@ -1713,7 +1738,7 @@ def load_description(
     handlers = {match.group(1).casefold() for match in _PROCEDURE.finditer(module)}
     resolver = BindingResolver(attributes, export, document["pages"])
     pages = _pages(document["pages"], resolver, handlers, set(), "description.pages", export, source.parent,
-                   container_size=(width, height))
+                   container_size=(width, height), native_transfer="nativeControlIds" in document)
     if diagnostics == "warn" and resizable:
         for page_index, page in enumerate(pages):
             for control_index, control in enumerate(page.controls):
@@ -1726,6 +1751,9 @@ def load_description(
     controls = {control.identifier.casefold(): control for control in walk_controls(
         control for page in pages for control in page.controls
     )}
+    native_control_ids = (
+        _native_control_ids(document["nativeControlIds"], controls) if "nativeControlIds" in document else {}
+    )
     initial_focus = None
     if "initialFocus" in document:
         name = _name(document["initialFocus"], "description.initialFocus")
@@ -1799,4 +1827,5 @@ def load_description(
                        auto_tab_order=_optional_boolean(document, "autoTabOrder", "description"),
                        initial_list_order=initial_list_order,
                        initial_list_order_explicit="initialListOrder" in document,
-                       main_object_creation_on_context_error=create_on_context_error is True)
+                       main_object_creation_on_context_error=create_on_context_error is True,
+                       native_control_ids=native_control_ids)
