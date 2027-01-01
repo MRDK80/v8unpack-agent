@@ -41,6 +41,7 @@ _STATIC_PANEL_MODE = ("9d0a2e40-b978-11d4-84b6-008048da06df", "0")
 _STATIC_PANEL_MODES = {
     _STATIC_PANEL_MODE,
     ("6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "82"),  # BP document selection form (#1044).
+    ("6dfaadbf-0a98-4cf4-ae45-b00d0323ef66", "1"),  # BP exchange node form (#1061).
 }
 
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
@@ -78,6 +79,11 @@ _AUTO_SUBMENU_STANDARD_COMMANDS = {
     "53": ("4294967295", _AUTO_STANDARD_COMMAND_UUID, _ROOT, "55"),
     **dict.fromkeys(("80", "82", "83", "84", "85", "86", "90", "91", "93", "94", "97", "99"),
                     ("4294967295", _ZERO_UUID, _ROOT, "55")),
+}
+_SHORT_STATIC_STANDARD_UUIDS = {
+    "20": "55c7732c-0c33-4394-adca-9d15082552b6",
+    "53": _AUTO_STANDARD_COMMAND_UUID,
+    **dict.fromkeys(("80", "82", "83", "84", "90", "91", "93", "94", "97", "99", "300"), _ZERO_UUID),
 }
 # The nonzero token was observed on BSL entries with these action and item fields.
 _SLOT2_VARIANTS = {(_BSL_ACTION, "0", "1", "0", "0"), (_BSL_ACTION, "6", "1", "0", "0")}
@@ -117,7 +123,11 @@ def static_control_target_kinds(payload: list) -> set[str]:
     """Return control kinds for the observed static kind-0 target references."""
     if (_has_form_command_context(payload)
             and 2 <= int(payload[1]) < 4294967295 and not is_form_close_payload(payload)):
-        return _STATIC_TARGET_KINDS.get(payload[3], set())
+        kinds = _STATIC_TARGET_KINDS.get(payload[3], set())
+        # The BP payroll form has all three commands pointing to the label at 9 (#1060).
+        if kinds and payload[1] == "9":
+            return kinds | {"label"}
+        return kinds
     return set()
 
 
@@ -349,7 +359,9 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     keys = {"order", "recordTag", "uuid", "availabilityToken", "classUuid",
             "className", "payload", "flagsToken", "captionRecords", "pictureOverride",
             "bslActionExtension", "auxiliaryOtherClass", "trailerToken"}
-    row = _record(value, keys | ({"trailerPresent"} if auto else set()), path)
+    if auto or (isinstance(value, dict) and "trailerPresent" in value):
+        keys.add("trailerPresent")
+    row = _record(value, keys, path)
     if type(row["order"]) is not int or row["order"] != order:
         raise ValueError(f"{path}.order: expected {order}")
     class_uuid = _uuid(row["classUuid"], path + ".classUuid")
@@ -360,19 +372,19 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
         raise ValueError(f"{path}.className: action class differs")
     flags_token = _number(row["flagsToken"], path + ".flagsToken", maximum=15)
     flags = int(flags_token)
-    bsl_status_hint = not auto and class_name == "bsl" and flags == 4
+    bsl_single_caption = class_name == "bsl" and flags == 4
     bsl_print_picture = not auto and class_name == "bsl" and flags == 5
     static_submenu_text = not auto and class_name == "submenu" and flags in (2, 6)
     static_separator_text = not auto and class_name == "separator" and flags in (2, 14)
     auto_submenu_text = auto and class_name == "submenu" and flags == 2
     auto_separator_text = auto and class_name == "separator" and flags == 2
     if flags not in allowed_flags and not (
-        bsl_status_hint or bsl_print_picture or static_submenu_text or static_separator_text
+        bsl_single_caption or bsl_print_picture or static_submenu_text or static_separator_text
         or auto_submenu_text or auto_separator_text
     ):
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
-    # Flags 4 and 5 have one text record in the verified static variants.
-    caption_count = 1 if flags == 5 or bsl_status_hint else 2 if flags & 4 else 1 if flags & 2 else 0
+    # The verified BSL flag 4 and flag 5 variants carry one text record.
+    caption_count = 1 if flags == 5 or bsl_single_caption else 2 if flags & 4 else 1 if flags & 2 else 0
     captions = _list(row["captionRecords"], path + ".captionRecords", maximum=2)
     if len(captions) != caption_count:
         raise ValueError(f"{path}.captionRecords: count differs from flags")
@@ -385,7 +397,7 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     extension = row["bslActionExtension"]
     if bool(extension is not None) != (class_name == "bsl" and bool(flags & 8)):
         raise ValueError(f"{path}.bslActionExtension: differs from verified BSL flags")
-    present = row["trailerPresent"] if auto else True
+    present = row.get("trailerPresent", True)
     if type(present) is not bool:
         raise ValueError(f"{path}.trailerPresent: expected a boolean")
     result = [_literal(row["recordTag"], "7" if present else "6", path + ".recordTag"),
@@ -395,7 +407,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     if auto_submenu_text and (result[4] != ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
                               or row["trailerToken"] != "2"):
         raise ValueError(f"{path}.flagsToken: unverified captioned auto submenu")
-    result.extend(_caption(c, path + ".captionRecords") for c in captions)
+    caption_records = [_caption(c, path + ".captionRecords") for c in captions]
+    if auto and bsl_single_caption:
+        caption = caption_records[0]
+        if caption[1] != "1" or caption[2][0] != '"ru"' or caption[2][1] == '""':
+            raise ValueError(f"{path}.captionRecords: expected one nonempty Russian text")
+    result.extend(caption_records)
     if flags & 1:
         picture = _picture(
             row["pictureOverride"], path + ".pictureOverride",
@@ -423,12 +440,17 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
             raise ValueError(f"{path}.auxiliaryOtherClass: unverified separator auxiliary and trailer")
         result.append(auxiliary_record)
     if not present:
-        if class_name not in ("standard", "separator") or flags != 0 or row["trailerToken"] is not None:
+        short_classes = ("standard", "separator") if auto else ("standard", "separator", "submenu")
+        if class_name not in short_classes or flags != 0 or row["trailerToken"] is not None:
             raise ValueError(f"{path}.trailerPresent: unverified trailer omission")
     else:
         trailer = _text(row["trailerToken"], path + ".trailerToken")
-        allowed_trailers = ("0", "1", "2") if auto and class_name in ("submenu", "separator") else ("1", "2")
-        if trailer not in allowed_trailers or (bsl_status_hint and trailer != "1"):
+        allowed_trailers: tuple[str, ...] = ("1", "2")
+        if bsl_single_caption:
+            allowed_trailers = ("2",) if auto else ("1",)
+        elif auto and class_name in ("submenu", "separator"):
+            allowed_trailers = ("0", "1", "2")
+        if trailer not in allowed_trailers:
             raise ValueError(f"{path}.trailerToken: unsupported trailer")
         result.append(trailer)
     return result
@@ -437,9 +459,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
 def _item(value, path: str, *, auto: bool = False) -> list:
     keys = {"actionUuid", "actionClass", "itemTag", "nameToken", "displayName",
             "caption", "overrideFlag", "identity", "role", "display", "unverifiedSlots"}
-    row = _record(value, keys | ({"recordShape"} if auto else set()), path)
-    short = auto and row["recordShape"] == "short-7"
-    if auto and (row["recordShape"], row["itemTag"]) not in (("short-7", "7"), ("long-8", "8")):
+    if auto or (isinstance(value, dict) and "recordShape" in value):
+        keys.add("recordShape")
+    row = _record(value, keys, path)
+    shape = row.get("recordShape", "long-8")
+    short = shape == "short-7"
+    if (shape, row["itemTag"]) not in (("short-7", "7"), ("long-8", "8")):
         raise ValueError(f"{path}.recordShape: unsupported item shape")
     name = _quoted(row["nameToken"], path + ".nameToken")
     if row["displayName"] != serialized_text(name):
@@ -502,6 +527,71 @@ def _auto_placement_tail(value, path: str) -> list:
     return [tail["leadingToken"], count, *flat, nested]
 
 
+def _linked_tail(value, path: str) -> list:
+    tail = _record(value, {"kind", "leadingToken", "linkCountToken", "links",
+                           "anchorCountToken", "anchors"}, path)
+    leading = _number(tail["leadingToken"], path + ".leadingToken")
+    if leading not in ("0", "2"):
+        raise ValueError(f"{path}.leadingToken: unverified linked-placement token")
+    link_count = _number(tail["linkCountToken"], path + ".linkCountToken", maximum=10000)
+    anchor_count = _number(tail["anchorCountToken"], path + ".anchorCountToken", maximum=10000)
+    links = _list(tail["links"], path + ".links")
+    anchors = _list(tail["anchors"], path + ".anchors")
+    if int(link_count) != len(links):
+        raise ValueError(f"{path}: link count differs")
+    if int(anchor_count) != len(anchors):
+        raise ValueError(f"{path}: anchor count differs")
+    if not 0 < len(links) < len(anchors):
+        raise ValueError(f"{path}: expected fewer flat links than nested anchors")
+
+    flat: list[str] = []
+    for index, link_value in enumerate(links):
+        link_path = f"{path}.links[{index}]"
+        link = _record(link_value, {"namespace", "itemNumber"}, link_path)
+        flat.extend((_uuid(link["namespace"], link_path + ".namespace"),
+                     _number(link["itemNumber"], link_path + ".itemNumber")))
+    nested = [anchor_count]
+    anchor_ids = set()
+    for index, anchor_value in enumerate(anchors):
+        anchor_path = f"{path}.anchors[{index}]"
+        anchor = _record(anchor_value, {"namespace", "itemNumber", "marker"}, anchor_path)
+        namespace = _uuid(anchor["namespace"], anchor_path + ".namespace")
+        number = _number(anchor["itemNumber"], anchor_path + ".itemNumber")
+        marker = _number(anchor["marker"], anchor_path + ".marker", maximum=1)
+        anchor_id = namespace.casefold(), number
+        if anchor_id in anchor_ids:
+            raise ValueError(f"{anchor_path}: duplicate tail anchor")
+        anchor_ids.add(anchor_id)
+        if index < len(links) and flat[2 * index:2 * index + 2] != [namespace, number]:
+            raise ValueError(f"{path}: flat links must match the prefix of nested anchors")
+        nested.extend((namespace, number, marker))
+    return [leading, link_count, *flat, nested]
+
+
+def linked_tail_to_model(raw: list) -> dict:
+    """Read the observed unequal-count Form.bin tail into explicitMenu.tail."""
+    path = "linked-placement tail"
+    if not isinstance(raw, list) or len(raw) < 3 or not isinstance(raw[-1], list) or not raw[-1]:
+        raise ValueError(f"{path}: expected a leading token, flat links and a nested anchor record")
+    leading, link_count = raw[:2]
+    nested = raw[-1]
+    count = _number(link_count, path + ".linkCountToken", maximum=10000)
+    anchor_count = _number(nested[0], path + ".anchorCountToken", maximum=10000)
+    if len(raw) != 3 + 2 * int(count):
+        raise ValueError(f"{path}: link count differs")
+    if len(nested) != 1 + 3 * int(anchor_count):
+        raise ValueError(f"{path}: anchor count differs")
+    tail = {
+        "kind": "linked-placement", "leadingToken": leading, "linkCountToken": count,
+        "links": [{"namespace": raw[i], "itemNumber": raw[i + 1]} for i in range(2, len(raw) - 1, 2)],
+        "anchorCountToken": anchor_count,
+        "anchors": [{"namespace": nested[i], "itemNumber": nested[i + 1], "marker": nested[i + 2]}
+                    for i in range(1, len(nested), 3)],
+    }
+    _linked_tail(tail, path)
+    return tail
+
+
 def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
     row = _record(value, {"order", "key", "collectionTag", "headerMarker", "entries", "tail"}, path)
     if type(row["order"]) is not int or row["order"] != order:
@@ -518,8 +608,12 @@ def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
         entry_path = f"{path}.entries[{index}]"
         item = _item(entry, entry_path, auto=auto)
         result.extend((_uuid(entry["actionUuid"], entry_path + ".actionUuid"), item))
-    if auto and isinstance(row["tail"], dict) and row["tail"].get("kind") == "auto-placement":
-        result.append(_auto_placement_tail(row["tail"], path + ".tail"))
+    tail_value = row["tail"]
+    if isinstance(tail_value, dict) and tail_value.get("kind") == "linked-placement":
+        result.append(_linked_tail(tail_value, path + ".tail"))
+        return result
+    if auto and isinstance(tail_value, dict) and tail_value.get("kind") == "auto-placement":
+        result.append(_auto_placement_tail(tail_value, path + ".tail"))
         return result
     tail = _record(row["tail"], {"leadingToken", "modeToken", "anchorCountToken", "anchors"}
                    | ({"kind"} if auto else set()), path + ".tail")
@@ -604,14 +698,19 @@ def _supports_standard_slot2(action: list, item: list) -> bool:
     )
 
 
-def _supports_alternate_slot8(action: list, item: list, collection_key: tuple[str, str]) -> bool:
-    return (
-        action[3].casefold() == _SUBMENU_ACTION and action[5:] == ["0", "1"]
-        and collection_key == (_ROOT, "4")
-        and action[4] == ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
-        and item[2:4] == ["0", "73"] and item[5] == "0"
-        and item[8:] == ["99", "1", "0", "1", "0", "0", "0", "0"]
-    )
+def _supports_alternate_slot8(action: list, item: list, collection: list) -> bool:
+    if action[3].casefold() != _SUBMENU_ACTION or action[5:] != ["0", "1"] or item[5] != "0":
+        return False
+    key = collection[1].casefold(), collection[2]
+    if key == (_ROOT, "4"):
+        return (action[4] == ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
+                and item[2:4] == ["0", "73"]
+                and item[8:] == ["99", "1", "0", "1", "0", "0", "0", "0"])
+    tail = collection[-1]
+    return (key == _ACTIONS_MENU_KEY
+            and action[4] == ["4", _PLATFORM_SUBMENU_NAMESPACE, "16", ["1", "99", _ROOT, "55", "1"], "0", "0"]
+            and item[2:4] == ["0", "0"] and item[8:] == ["99", "1", "0", "1", "0", "0", "0", "0"]
+            and any(tail[index:index + 2] == item[6:8] for index in range(2, len(tail) - 1, 2)))
 
 
 def _supports_anchored_auto_fill(action: list, item: list, collection: list,
@@ -697,6 +796,50 @@ def _static_platform_submenu_link(
         )
     return (parent == root and child in collection_keys and child != container
             and (container == _ACTIONS_MENU_KEY or container[0] == action_namespace))
+
+
+def _validate_short_static_entry(action: list, item: list, key: tuple[str, str], path: str) -> None:
+    """Verify the paired short records observed in static BP panels."""
+    root = (_ROOT, "4")
+    if (action[0], item[0]) != ("6", "7"):
+        raise ValueError(f"{path}: short static definitions and items must be paired")
+    if item[2] != "0" or item[8] != "1e2" or item[11:] != ["1", "0"]:
+        raise ValueError(f"{path}: unverified short static item tokens")
+    payload = action[4]
+    action_class = action[3].casefold()
+    slots = item[3], item[5], item[9], item[10]
+    if action_class == _STANDARD_ACTION:
+        if _has_form_command_context(payload):
+            valid = (key == root and payload[1] == "7" and payload[3] in ("140", "141", "142")
+                     and slots == ("1", "1", "0", "1"))
+        else:
+            if payload[4] != ["1", "99", *key, "1"]:
+                raise ValueError(f"{path}: standard-action parent reference differs from its collection")
+            code = payload[3]
+            display = "3" if key == root and code == "80" else "0"
+            valid = (key in (root, _ACTIONS_MENU_KEY)
+                     and (code not in ("97", "99") or key == _ACTIONS_MENU_KEY)
+                     and (code != "300" or key == root)
+                     and payload[1] == "4294967295"
+                     and payload[2] == _SHORT_STATIC_STANDARD_UUIDS.get(code)
+                     and payload[5:] == ["0", "1"] and slots == ("1", "0", "0", display))
+    elif action_class == _SEPARATOR_ACTION:
+        valid = (payload == ["1", _STATIC_PANEL_MODE[0], "0"]
+                 and (key, slots) in {
+                     (root, ("1", "0", "2", "0")), (root, ("1", "0", "2", "1")),
+                     (root, ("2", "0", "2", "0")), (_ACTIONS_MENU_KEY, ("1", "0", "2", "0")),
+                 })
+    else:
+        child = tuple(payload[1:3])
+        valid = (payload[3] == ["1", "99", *key, "1"] and payload[4:] == ["0", "0"]
+                 and slots == ("1", "0", "1", "0")
+                 and (key, child) in {
+                     (root, _ACTIONS_MENU_KEY), (root, (_PLATFORM_SUBMENU_NAMESPACE, "16")),
+                     (_ACTIONS_MENU_KEY, (_PLATFORM_SUBMENU_NAMESPACE, "15")),
+                     (_ACTIONS_MENU_KEY, (_PLATFORM_SUBMENU_NAMESPACE, "16")),
+                 })
+    if not valid:
+        raise ValueError(f"{path}: unverified short static action or item variant")
 
 
 def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> ExplicitMenu:
@@ -786,8 +929,10 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                     raise ValueError(f"{path}: unverified auto-menu fill entry")
                 if item[11] == "0" and (key != root_key or not _supports_zero_auto_slot11(action, item)):
                     raise ValueError(f"{slot_path}.slot11: expected '1'")
+            elif action[0] == "6" or item[0] == "7":
+                _validate_short_static_entry(action, item, key, slot_path)
             else:
-                if item[8] != "1e2" and not _supports_alternate_slot8(action, item, key):
+                if item[8] != "1e2" and not _supports_alternate_slot8(action, item, collection):
                     raise ValueError(f"{slot_path}.slot8: expected '1e2'")
                 if item[11] == "0" and not _supports_zero_slot11(action, item):
                     raise ValueError(f"{slot_path}.slot11: expected '1'")
@@ -804,8 +949,12 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 if parent == key and child in collection_keys:
                     if key == root_key:
                         root_submenus.setdefault(child, []).append(payload)
-                elif not auto and _static_platform_submenu_link(
-                    payload, key, parent, child, collection_keys, action_namespace.casefold(),
+                elif not auto and (
+                    _static_platform_submenu_link(
+                        payload, key, parent, child, collection_keys, action_namespace.casefold(),
+                    )
+                    or (action[0] == "6" and key == parent == _ACTIONS_MENU_KEY
+                        and child == (_PLATFORM_SUBMENU_NAMESPACE, "16"))
                 ):
                     pass
                 elif parent == root_key and child != key and child in collection_keys:
@@ -818,15 +967,12 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 else:
                     raise ValueError(f"{path}: submenu link differs from panel keys")
         tail = collections[collection_index]["tail"]
-        if auto and tail["kind"] == "auto-placement":
-            anchors = [(link["namespace"].casefold(), link["itemNumber"])
-                       for link in tail["placements"]]
-        else:
-            anchors = [(collection[-1][2][1 + 3 * index].casefold(),
-                        collection[-1][2][2 + 3 * index])
-                       for index in range(int(collection[-1][2][0]))]
-            if auto and len(anchors) == 2 and anchors[0] == anchors[1]:
-                raise ValueError(f"{path}: duplicate tail anchor")
+        kind = tail.get("kind")
+        anchor_record = collection[-1][-1]
+        anchors = [(anchor_record[index].casefold(), anchor_record[index + 1])
+                   for index in range(1, len(anchor_record), 3)]
+        if auto and kind == "standard" and len(anchors) == 2 and anchors[0] == anchors[1]:
+            raise ValueError(f"{path}: duplicate tail anchor")
         for anchor in anchors:
             if anchor not in local_items or local_items[anchor][9] != "1":
                 raise ValueError(f"{path}: tail anchor does not refer to a role-1 item in its collection")
@@ -876,7 +1022,9 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             if static_mode not in _STATIC_PANEL_MODES:
                 raise ValueError(f"{mode_path}: unverified static panel mode pair")
         for action_id, action in actions_by_id.items():
-            if (action[3].casefold() == _STANDARD_ACTION and _requires_static_form_target(action[4])
+            if (action[3].casefold() == _STANDARD_ACTION
+                    and (_requires_static_form_target(action[4])
+                         or (action[0] == "6" and _has_form_command_context(action[4])))
                     and action_id not in target_actions):
                 raise ValueError(f"{targets_path}: missing form-level standard action {action_id}")
         return ExplicitMenu(section, root_key, has_form_close=has_form_close, static_mode=static_mode,

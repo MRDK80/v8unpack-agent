@@ -3,6 +3,7 @@
 import json
 import re
 from argparse import ArgumentParser
+from collections import Counter
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
@@ -113,14 +114,19 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         )
 
     controls = list(walk_controls(control for page in description.pages for control in page.controls))
-    reserved: set[str] = set()
+    identifiers = description.native_control_ids.copy()
+    native_order = {element_id: index for index, element_id in enumerate(identifiers.values())}
+    reserved = set(identifiers.values())
     for control in controls:
         if control.explicit_menu is not None:
             reserved.update(control.explicit_menu.form_target_numbers)
             if control.explicit_menu.has_form_close:
                 reserved.add(FORM_CLOSE_NUMBER)
     ids = (str(index) for index in range(2, 2 + len(controls) + len(reserved)) if str(index) not in reserved)
-    identifiers = {control.identifier.casefold(): element_id for control, element_id in zip(controls, ids)}
+    for control in controls:
+        key = control.identifier.casefold()
+        if key not in identifiers:
+            identifiers[key] = next(ids)
     control_kinds = {identifiers[control.identifier.casefold()]: control.kind for control in controls}
     bindings: list[tuple[str, Binding]] = []
     tables: dict[str, str] = {}
@@ -355,7 +361,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         *, tab_display: int | None, auto_tab_order: bool | None,
     ) -> list[dict]:
         records[parent + "-pages-"] = [page_key(page.name, i) for i, page in enumerate(pages)]
-        nodes = []
+        nodes: list[tuple[str, dict]] = []
         children: list[tuple[Control, str, list]] = []
         for index, page in enumerate(pages):
             key_name = page_key(page.name, index)
@@ -372,9 +378,10 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 [2, panel_height, 0, 1, 4, 0, 0, 0, 0],
             ]
             records[path] = record
+            names = Counter(control.name.casefold() for control in page.controls)
             for control in page.controls:
                 element_id = identifiers[control.identifier.casefold()]
-                storage_name = control_key(control.name, element_id)
+                storage_name = control_key(control.name, element_id, repeated=names[control.name.casefold()] > 1)
                 key = f"{path}/{storage_name}"
                 assert control.rect is not None
                 placement = position(*control.rect)
@@ -386,7 +393,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                 children.append((control, element_id, placement))
                 node = make_control(control, element_id, placement, key_name, path, key, records)
                 node["name"] = storage_name
-                nodes.append(node)
+                nodes.append((element_id, node))
         if len(pages) > 1:
             panel_style[9] = 1
             panel_style[8][1] = 0
@@ -399,7 +406,9 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
         if auto_tab_order is not None:
             pages_offset = FormElements27.Panel.pages_offset(panel_style)
             panel_style[pages_offset + 2] = int(auto_tab_order)
-        return nodes
+        if native_order:
+            nodes.sort(key=lambda item: native_order.get(item[0], len(native_order)))
+        return [node for _, node in nodes]
 
     elements["tree"] = make_pages(
         "", description.pages, width, height, root_panel[1][1], root_panel[2], data,
