@@ -896,6 +896,82 @@ def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, n
     assert payload[3:5] == [code, ["1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0"]]
 
 
+def _zero_trailer_model(kind: str) -> dict:
+    if kind == "separator":
+        model = _observed_mask_model("separator", 0)
+        model["actions"][0]["payload"].update(
+            styleUuid="9d0a2e40-b978-11d4-84b6-008048da06df", markerToken="0",
+        )
+        model["collections"][0]["entries"][0].update(role="2", overrideFlag="0")
+    else:
+        model = _form_close_model()
+        action = model["actions"][0]
+        action.update(flagsToken="0", captionRecords=[])
+        action["payload"].update(platformNumberToken="3", standardActionToken=kind)
+    model["actions"][0]["trailerToken"] = "0"
+    return model
+
+
+@pytest.mark.parametrize(("kind", "target_kind"), [
+    ("141", "checkBox"), ("140", "checkBox"), ("separator", "checkBox"), ("142", "checkBox"), ("141", "field"),
+])
+def test_bp_static_zero_trailer_roundtrip(tmp_path, kind, target_kind):
+    model = _zero_trailer_model(kind)
+    path = _write_description(tmp_path, _control(model))
+    description = json.loads(path.read_text(encoding="utf-8"))
+    target = {"kind": target_kind, "name": "Target", "rect": [4, 36, 175, 55]}
+    if target_kind == "checkBox":
+        target["title"] = "Target"
+    else:
+        target["editorType"] = "string"
+    description["pages"][0]["controls"].append(target)
+    path.write_text(json.dumps(description, ensure_ascii=False), encoding="utf-8")
+    if target_kind != "checkBox":
+        with pytest.raises(ValueError, match="invalid standard-action target 3"):
+            generate(path, tmp_path / "build")
+        return
+    artifact = generate(path, tmp_path / "build")
+    elements = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
+    panel = elements["Main/Bar"]["raw"]
+    action = panel[2][1][7][5]
+    assert action[5:] == ["0", "0"]
+    assert panel[2][1][8:10] == [_ROOT, "4"]
+    assert panel[-2][2] == "0"
+    if kind == "separator":
+        assert action[4] == ["1", "9d0a2e40-b978-11d4-84b6-008048da06df", "0"]
+    else:
+        assert action[4][1] == elements["Main/Target"]["id"] == "3"
+        assert action[4][3] == kind
+
+
+@pytest.mark.parametrize("variant", ["other-code", "captioned", "other-separator", "auto-standard", "bsl"])
+def test_zero_trailer_rejects_unverified_actions(variant):
+    model = _zero_trailer_model("separator" if variant == "other-separator" else "141")
+    if variant == "bsl":
+        model = _model()
+    action = model["actions"][0]
+    action["trailerToken"] = "0"
+    if variant == "other-code":
+        action["payload"]["standardActionToken"] = "94"
+        action["payload"]["parentReference"]["kindToken"] = "99"
+    elif variant == "captioned":
+        action.update(flagsToken="6", captionRecords=[_caption("First"), _caption("Second")])
+    elif variant == "other-separator":
+        action["payload"]["markerToken"] = "1"
+    elif variant == "auto-standard":
+        model.update(schemaVersion=1, standardTargetLinks=[], autoPanel={})
+        action.update(trailerPresent=True)
+    with pytest.raises(ValueError, match=r"trailerToken: unsupported trailer"):
+        parse_explicit_menu(model, "Bar.explicitMenu", auto_fill=variant == "auto-standard")
+
+
+def test_zero_trailer_requires_a_control():
+    model = _zero_trailer_model("141")
+    model["formTargetActions"] = [_ACTION]
+    with pytest.raises(ValueError, match=r"formTargetActions\[0\]: unverified form-level standard action"):
+        parse_explicit_menu(model, "Bar.explicitMenu")
+
+
 @pytest.mark.parametrize(("code", "number"), [
     ("140", "4"), ("141", "8"),
     ("140", "15"), ("141", "15"), ("142", "15"),

@@ -43,6 +43,7 @@ _STATIC_PANEL_MODES = {
     ("6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "82"),  # BP document selection form (#1044).
     ("6dfaadbf-0a98-4cf4-ae45-b00d0323ef66", "1"),  # BP exchange node form (#1061).
 }
+_PLAIN_SEPARATOR_PAYLOAD = ["1", "9d0a2e40-b978-11d4-84b6-008048da06df", "0"]
 
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
 FORM_CLOSE_NUMBER = "10"
@@ -119,11 +120,18 @@ _STATIC_TARGET_KINDS = {
 }
 
 
-def static_control_target_kinds(payload: list) -> set[str]:
+def has_zero_trailer(action: list) -> bool:
+    """A short action ends with its flags, not a trailer."""
+    return action[0] == "7" and action[-1] == "0"
+
+
+def static_control_target_kinds(payload: list, *, zero_trailer: bool = False) -> set[str]:
     """Return control kinds for the observed static kind-0 target references."""
     if (_has_form_command_context(payload)
             and 2 <= int(payload[1]) < 4294967295 and not is_form_close_payload(payload)):
         kinds = _STATIC_TARGET_KINDS.get(payload[3], set())
+        if kinds and zero_trailer:
+            return {"checkBox"}
         # The BP payroll form has all three commands pointing to the label at 9 (#1060).
         if kinds and payload[1] == "9":
             return kinds | {"label"}
@@ -400,11 +408,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     present = row.get("trailerPresent", True)
     if type(present) is not bool:
         raise ValueError(f"{path}.trailerPresent: expected a boolean")
-    result = [_literal(row["recordTag"], "7" if present else "6", path + ".recordTag"),
-              _uuid(row["uuid"], path + ".uuid"),
-              _literal(row["availabilityToken"], "1", path + ".availabilityToken"),
-              class_uuid, _payload(row["payload"], class_name, path + ".payload", auto=auto), flags_token]
-    if auto_submenu_text and (result[4] != ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
+    record_tag = _literal(row["recordTag"], "7" if present else "6", path + ".recordTag")
+    action_uuid = _uuid(row["uuid"], path + ".uuid")
+    availability = _literal(row["availabilityToken"], "1", path + ".availabilityToken")
+    payload = _payload(row["payload"], class_name, path + ".payload", auto=auto)
+    result = [record_tag, action_uuid, availability, class_uuid, payload, flags_token]
+    if auto_submenu_text and (payload != ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
                               or row["trailerToken"] != "2"):
         raise ValueError(f"{path}.flagsToken: unverified captioned auto submenu")
     caption_records = [_caption(c, path + ".captionRecords") for c in captions]
@@ -445,11 +454,15 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
             raise ValueError(f"{path}.trailerPresent: unverified trailer omission")
     else:
         trailer = _text(row["trailerToken"], path + ".trailerToken")
-        allowed_trailers: tuple[str, ...] = ("1", "2")
+        allow_zero = auto and class_name in ("submenu", "separator")
+        if not auto and flags == 0:
+            allow_zero = (
+                (class_name == "standard" and bool(static_control_target_kinds(payload)))
+                or (class_name == "separator" and payload == _PLAIN_SEPARATOR_PAYLOAD)
+            )
+        allowed_trailers: tuple[str, ...] = ("0", "1", "2") if allow_zero else ("1", "2")
         if bsl_single_caption:
             allowed_trailers = ("2",) if auto else ("1",)
-        elif auto and class_name in ("submenu", "separator"):
-            allowed_trailers = ("0", "1", "2")
         if trailer not in allowed_trailers:
             raise ValueError(f"{path}.trailerToken: unsupported trailer")
         result.append(trailer)
@@ -1005,7 +1018,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
         if action is None or action_id in target_actions or action[3].casefold() != _STANDARD_ACTION:
             raise ValueError(f"{target_path}: expected a unique declared standard action UUID")
         payload = action[4]
-        reserved_number = (not auto and static_control_target_kinds(payload)
+        reserved_number = (not auto and not has_zero_trailer(action) and static_control_target_kinds(payload)
                            and payload[1] in _FORM_TARGET_NUMBERS.get(payload[3], ()))
         if reserved_number:
             target_numbers.add(payload[1])

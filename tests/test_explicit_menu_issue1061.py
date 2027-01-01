@@ -13,6 +13,7 @@ from test_explicit_menu_issue593 import (
     _control,
     _model,
     _write_description,
+    _zero_trailer_model,
 )
 
 from examples.ordinary_form_generator.explicit_menu import parse_explicit_menu
@@ -52,6 +53,22 @@ def _short_menu(form_target):
     for slot in ("slot13", "slot14", "slot15"):
         del entry["unverifiedSlots"][slot]
     return model, ["6", _ACTION, "1", _STANDARD, ["6", target, _ZERO, code, reference, "0", "1"], "0"]
+
+
+@pytest.mark.parametrize("code", ["140", "141", "142"])
+def test_short_static_zero_flags_are_not_a_zero_trailer(code):
+    model, _ = _short_menu(True)
+    action = model["actions"][0]
+    action["payload"]["standardActionToken"] = code
+    menu = parse_explicit_menu(model, "Bar.explicitMenu")
+    assert menu.section[5][5:] == ["0"]
+    assert menu.section[5][4][1] == "7"
+
+    model = _zero_trailer_model(code)
+    model["actions"][0]["payload"]["platformNumberToken"] = "7"
+    model["formTargetActions"] = [_ACTION]
+    with pytest.raises(ValueError, match="unverified form-level standard action"):
+        parse_explicit_menu(model, "Bar.explicitMenu")
 
 
 @pytest.mark.parametrize("form_target", [True, False])
