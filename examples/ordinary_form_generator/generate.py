@@ -38,7 +38,14 @@ from .availability import set_enabled
 from .bindings import Binding
 from .business_process_context import with_business_process_context
 from .characteristic_plan_context import with_characteristic_plan_context
-from .description import Control, Description, Page, load_description, walk_controls
+from .description import (
+    Control,
+    Description,
+    Page,
+    PreservedPanelSource,
+    load_description,
+    walk_controls,
+)
 from .events import set_events, set_form_events
 from .explicit_menu import (
     FORM_CLOSE_NUMBER,
@@ -126,6 +133,13 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             reserved.update(control.explicit_menu.form_target_numbers)
             if control.explicit_menu.has_form_close:
                 reserved.add(FORM_CLOSE_NUMBER)
+    for control in controls:
+        source = control.action_source
+        if isinstance(source, PreservedPanelSource) and source.missing_id is not None:
+            missing_id = str(source.missing_id)
+            if missing_id in native_order:
+                raise ValueError(f"{control.identifier}.actionSource: missing source ID {missing_id} is assigned")
+            reserved.add(missing_id)
     ids = (str(index) for index in range(2, 2 + len(controls) + len(reserved)) if str(index) not in reserved)
     for control in controls:
         key = control.identifier.casefold()
@@ -276,6 +290,8 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
             source = control.action_source
             if isinstance(source, str):
                 source = int(identifiers[source.casefold()])
+            elif isinstance(source, PreservedPanelSource):
+                source = int(element_id) if source.missing_id is None else source.missing_id
             raw = command_bar_record(
                 root_panel[1][1][0], placement, control.name, element_id, control.commands,
                 auto_fill=control.auto_fill, leading_commands=control.leading_commands,
