@@ -32,6 +32,30 @@ def test_html_mode_round_trip(tmp_path):
     assert browser[:5] + browser[6:] == default[:5] + default[6:]
 
 
+def test_html_tail_token_roundtrips_independently_of_html_mode(tmp_path):
+    source = _description(tmp_path, [
+        {"kind": "fieldHtml", "name": "Default", "rect": [10, 10, 140, 38], "htmlMode": "view"},
+        {"kind": "fieldHtml", "name": "Explicit", "rect": [10, 46, 140, 74],
+         "htmlMode": "view", "htmlTailToken": "1"},
+    ])
+    artifact = generate(source, tmp_path / "out")
+    rows = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
+    default = rows["Main/Default"]["raw"][2]
+    explicit = rows["Main/Explicit"]["raw"][2]
+    assert default[:6] == explicit[:6]
+    assert default[5:] == ["1", "0"]
+    assert explicit[5:] == ["1", "1"]
+
+
+@pytest.mark.parametrize("token", [1, True, None, "2", "01"])
+def test_html_tail_token_rejects_unverified_values(tmp_path, token):
+    source = _description(tmp_path, [
+        {"kind": "fieldHtml", "name": "Part", "rect": [10, 10, 140, 38], "htmlTailToken": token},
+    ])
+    with pytest.raises(ValueError, match="htmlTailToken: expected"):
+        generate(source, tmp_path / "out")
+
+
 @pytest.mark.parametrize(("kind", "mode", "error"), [
     ("fieldHtml", True, "expected view or edit"),
     ("fieldHtml", None, "expected view or edit"),

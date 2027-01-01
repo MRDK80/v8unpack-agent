@@ -40,7 +40,11 @@ from .business_process_context import with_business_process_context
 from .characteristic_plan_context import with_characteristic_plan_context
 from .description import Control, Description, Page, load_description, walk_controls
 from .events import set_events, set_form_events
-from .explicit_menu import FORM_CLOSE_NUMBER, static_control_target_kinds
+from .explicit_menu import (
+    FORM_CLOSE_NUMBER,
+    has_zero_trailer,
+    static_control_target_kinds,
+)
 from .generated_types import MetadataExport
 from .layout_records import (
     attach_edges,
@@ -293,7 +297,7 @@ def _populate(form: dict, elements: dict, description: Description) -> list:
                                 or action[1].casefold() in menu.form_target_actions):
                             continue
                         payload = action[4]
-                        allowed_kinds = static_control_target_kinds(payload)
+                        allowed_kinds = static_control_target_kinds(payload, zero_trailer=has_zero_trailer(action))
                         if allowed_kinds and control_kinds.get(payload[1]) not in allowed_kinds:
                             raise ValueError(f"{control.name}.explicitMenu: invalid standard-action target {payload[1]}")
                 if menu.target_links:
