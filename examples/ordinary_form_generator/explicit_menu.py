@@ -41,6 +41,7 @@ _STATIC_PANEL_MODE = ("9d0a2e40-b978-11d4-84b6-008048da06df", "0")
 _STATIC_PANEL_MODES = {
     _STATIC_PANEL_MODE,
     ("6cd8b989-3231-4cb6-89ac-e6747fcc70aa", "82"),  # BP document selection form (#1044).
+    ("6dfaadbf-0a98-4cf4-ae45-b00d0323ef66", "1"),  # BP exchange node form (#1061).
 }
 
 _FORM_COMMAND_CONTEXT = ("1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0")
@@ -78,6 +79,11 @@ _AUTO_SUBMENU_STANDARD_COMMANDS = {
     "53": ("4294967295", _AUTO_STANDARD_COMMAND_UUID, _ROOT, "55"),
     **dict.fromkeys(("80", "82", "83", "84", "85", "86", "90", "91", "93", "94", "97", "99"),
                     ("4294967295", _ZERO_UUID, _ROOT, "55")),
+}
+_SHORT_STATIC_STANDARD_UUIDS = {
+    "20": "55c7732c-0c33-4394-adca-9d15082552b6",
+    "53": _AUTO_STANDARD_COMMAND_UUID,
+    **dict.fromkeys(("80", "82", "83", "84", "90", "91", "93", "94", "97", "99", "300"), _ZERO_UUID),
 }
 # The nonzero token was observed on BSL entries with these action and item fields.
 _SLOT2_VARIANTS = {(_BSL_ACTION, "0", "1", "0", "0"), (_BSL_ACTION, "6", "1", "0", "0")}
@@ -353,7 +359,9 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     keys = {"order", "recordTag", "uuid", "availabilityToken", "classUuid",
             "className", "payload", "flagsToken", "captionRecords", "pictureOverride",
             "bslActionExtension", "auxiliaryOtherClass", "trailerToken"}
-    row = _record(value, keys | ({"trailerPresent"} if auto else set()), path)
+    if auto or (isinstance(value, dict) and "trailerPresent" in value):
+        keys.add("trailerPresent")
+    row = _record(value, keys, path)
     if type(row["order"]) is not int or row["order"] != order:
         raise ValueError(f"{path}.order: expected {order}")
     class_uuid = _uuid(row["classUuid"], path + ".classUuid")
@@ -389,7 +397,7 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     extension = row["bslActionExtension"]
     if bool(extension is not None) != (class_name == "bsl" and bool(flags & 8)):
         raise ValueError(f"{path}.bslActionExtension: differs from verified BSL flags")
-    present = row["trailerPresent"] if auto else True
+    present = row.get("trailerPresent", True)
     if type(present) is not bool:
         raise ValueError(f"{path}.trailerPresent: expected a boolean")
     result = [_literal(row["recordTag"], "7" if present else "6", path + ".recordTag"),
@@ -432,7 +440,8 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
             raise ValueError(f"{path}.auxiliaryOtherClass: unverified separator auxiliary and trailer")
         result.append(auxiliary_record)
     if not present:
-        if class_name not in ("standard", "separator") or flags != 0 or row["trailerToken"] is not None:
+        short_classes = ("standard", "separator") if auto else ("standard", "separator", "submenu")
+        if class_name not in short_classes or flags != 0 or row["trailerToken"] is not None:
             raise ValueError(f"{path}.trailerPresent: unverified trailer omission")
     else:
         trailer = _text(row["trailerToken"], path + ".trailerToken")
@@ -450,9 +459,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
 def _item(value, path: str, *, auto: bool = False) -> list:
     keys = {"actionUuid", "actionClass", "itemTag", "nameToken", "displayName",
             "caption", "overrideFlag", "identity", "role", "display", "unverifiedSlots"}
-    row = _record(value, keys | ({"recordShape"} if auto else set()), path)
-    short = auto and row["recordShape"] == "short-7"
-    if auto and (row["recordShape"], row["itemTag"]) not in (("short-7", "7"), ("long-8", "8")):
+    if auto or (isinstance(value, dict) and "recordShape" in value):
+        keys.add("recordShape")
+    row = _record(value, keys, path)
+    shape = row.get("recordShape", "long-8")
+    short = shape == "short-7"
+    if (shape, row["itemTag"]) not in (("short-7", "7"), ("long-8", "8")):
         raise ValueError(f"{path}.recordShape: unsupported item shape")
     name = _quoted(row["nameToken"], path + ".nameToken")
     if row["displayName"] != serialized_text(name):
@@ -786,6 +798,50 @@ def _static_platform_submenu_link(
             and (container == _ACTIONS_MENU_KEY or container[0] == action_namespace))
 
 
+def _validate_short_static_entry(action: list, item: list, key: tuple[str, str], path: str) -> None:
+    """Verify the paired short records observed in static BP panels."""
+    root = (_ROOT, "4")
+    if (action[0], item[0]) != ("6", "7"):
+        raise ValueError(f"{path}: short static definitions and items must be paired")
+    if item[2] != "0" or item[8] != "1e2" or item[11:] != ["1", "0"]:
+        raise ValueError(f"{path}: unverified short static item tokens")
+    payload = action[4]
+    action_class = action[3].casefold()
+    slots = item[3], item[5], item[9], item[10]
+    if action_class == _STANDARD_ACTION:
+        if _has_form_command_context(payload):
+            valid = (key == root and payload[1] == "7" and payload[3] in ("140", "141", "142")
+                     and slots == ("1", "1", "0", "1"))
+        else:
+            if payload[4] != ["1", "99", *key, "1"]:
+                raise ValueError(f"{path}: standard-action parent reference differs from its collection")
+            code = payload[3]
+            display = "3" if key == root and code == "80" else "0"
+            valid = (key in (root, _ACTIONS_MENU_KEY)
+                     and (code not in ("97", "99") or key == _ACTIONS_MENU_KEY)
+                     and (code != "300" or key == root)
+                     and payload[1] == "4294967295"
+                     and payload[2] == _SHORT_STATIC_STANDARD_UUIDS.get(code)
+                     and payload[5:] == ["0", "1"] and slots == ("1", "0", "0", display))
+    elif action_class == _SEPARATOR_ACTION:
+        valid = (payload == ["1", _STATIC_PANEL_MODE[0], "0"]
+                 and (key, slots) in {
+                     (root, ("1", "0", "2", "0")), (root, ("1", "0", "2", "1")),
+                     (root, ("2", "0", "2", "0")), (_ACTIONS_MENU_KEY, ("1", "0", "2", "0")),
+                 })
+    else:
+        child = tuple(payload[1:3])
+        valid = (payload[3] == ["1", "99", *key, "1"] and payload[4:] == ["0", "0"]
+                 and slots == ("1", "0", "1", "0")
+                 and (key, child) in {
+                     (root, _ACTIONS_MENU_KEY), (root, (_PLATFORM_SUBMENU_NAMESPACE, "16")),
+                     (_ACTIONS_MENU_KEY, (_PLATFORM_SUBMENU_NAMESPACE, "15")),
+                     (_ACTIONS_MENU_KEY, (_PLATFORM_SUBMENU_NAMESPACE, "16")),
+                 })
+    if not valid:
+        raise ValueError(f"{path}: unverified short static action or item variant")
+
+
 def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> ExplicitMenu:
     """Render a bounded, structured declaration and verify its local links."""
     if not isinstance(value, dict):
@@ -873,6 +929,8 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                     raise ValueError(f"{path}: unverified auto-menu fill entry")
                 if item[11] == "0" and (key != root_key or not _supports_zero_auto_slot11(action, item)):
                     raise ValueError(f"{slot_path}.slot11: expected '1'")
+            elif action[0] == "6" or item[0] == "7":
+                _validate_short_static_entry(action, item, key, slot_path)
             else:
                 if item[8] != "1e2" and not _supports_alternate_slot8(action, item, collection):
                     raise ValueError(f"{slot_path}.slot8: expected '1e2'")
@@ -891,8 +949,12 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 if parent == key and child in collection_keys:
                     if key == root_key:
                         root_submenus.setdefault(child, []).append(payload)
-                elif not auto and _static_platform_submenu_link(
-                    payload, key, parent, child, collection_keys, action_namespace.casefold(),
+                elif not auto and (
+                    _static_platform_submenu_link(
+                        payload, key, parent, child, collection_keys, action_namespace.casefold(),
+                    )
+                    or (action[0] == "6" and key == parent == _ACTIONS_MENU_KEY
+                        and child == (_PLATFORM_SUBMENU_NAMESPACE, "16"))
                 ):
                     pass
                 elif parent == root_key and child != key and child in collection_keys:
@@ -960,7 +1022,9 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
             if static_mode not in _STATIC_PANEL_MODES:
                 raise ValueError(f"{mode_path}: unverified static panel mode pair")
         for action_id, action in actions_by_id.items():
-            if (action[3].casefold() == _STANDARD_ACTION and _requires_static_form_target(action[4])
+            if (action[3].casefold() == _STANDARD_ACTION
+                    and (_requires_static_form_target(action[4])
+                         or (action[0] == "6" and _has_form_command_context(action[4])))
                     and action_id not in target_actions):
                 raise ValueError(f"{targets_path}: missing form-level standard action {action_id}")
         return ExplicitMenu(section, root_key, has_form_close=has_form_close, static_mode=static_mode,
