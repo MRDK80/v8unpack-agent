@@ -117,7 +117,11 @@ def static_control_target_kinds(payload: list) -> set[str]:
     """Return control kinds for the observed static kind-0 target references."""
     if (_has_form_command_context(payload)
             and 2 <= int(payload[1]) < 4294967295 and not is_form_close_payload(payload)):
-        return _STATIC_TARGET_KINDS.get(payload[3], set())
+        kinds = _STATIC_TARGET_KINDS.get(payload[3], set())
+        # The BP payroll form has all three commands pointing to the label at 9 (#1060).
+        if kinds and payload[1] == "9":
+            return kinds | {"label"}
+        return kinds
     return set()
 
 
@@ -360,19 +364,19 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
         raise ValueError(f"{path}.className: action class differs")
     flags_token = _number(row["flagsToken"], path + ".flagsToken", maximum=15)
     flags = int(flags_token)
-    bsl_status_hint = not auto and class_name == "bsl" and flags == 4
+    bsl_single_caption = class_name == "bsl" and flags == 4
     bsl_print_picture = not auto and class_name == "bsl" and flags == 5
     static_submenu_text = not auto and class_name == "submenu" and flags in (2, 6)
     static_separator_text = not auto and class_name == "separator" and flags in (2, 14)
     auto_submenu_text = auto and class_name == "submenu" and flags == 2
     auto_separator_text = auto and class_name == "separator" and flags == 2
     if flags not in allowed_flags and not (
-        bsl_status_hint or bsl_print_picture or static_submenu_text or static_separator_text
+        bsl_single_caption or bsl_print_picture or static_submenu_text or static_separator_text
         or auto_submenu_text or auto_separator_text
     ):
         raise ValueError(f"{path}.flagsToken: unverified flags for {class_name}")
-    # Flags 4 and 5 have one text record in the verified static variants.
-    caption_count = 1 if flags == 5 or bsl_status_hint else 2 if flags & 4 else 1 if flags & 2 else 0
+    # The verified BSL flag 4 and flag 5 variants carry one text record.
+    caption_count = 1 if flags == 5 or bsl_single_caption else 2 if flags & 4 else 1 if flags & 2 else 0
     captions = _list(row["captionRecords"], path + ".captionRecords", maximum=2)
     if len(captions) != caption_count:
         raise ValueError(f"{path}.captionRecords: count differs from flags")
@@ -395,7 +399,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
     if auto_submenu_text and (result[4] != ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
                               or row["trailerToken"] != "2"):
         raise ValueError(f"{path}.flagsToken: unverified captioned auto submenu")
-    result.extend(_caption(c, path + ".captionRecords") for c in captions)
+    caption_records = [_caption(c, path + ".captionRecords") for c in captions]
+    if auto and bsl_single_caption:
+        caption = caption_records[0]
+        if caption[1] != "1" or caption[2][0] != '"ru"' or caption[2][1] == '""':
+            raise ValueError(f"{path}.captionRecords: expected one nonempty Russian text")
+    result.extend(caption_records)
     if flags & 1:
         picture = _picture(
             row["pictureOverride"], path + ".pictureOverride",
@@ -427,8 +436,12 @@ def _action(value, order: int, path: str, *, auto: bool = False) -> list:
             raise ValueError(f"{path}.trailerPresent: unverified trailer omission")
     else:
         trailer = _text(row["trailerToken"], path + ".trailerToken")
-        allowed_trailers = ("0", "1", "2") if auto and class_name in ("submenu", "separator") else ("1", "2")
-        if trailer not in allowed_trailers or (bsl_status_hint and trailer != "1"):
+        allowed_trailers: tuple[str, ...] = ("1", "2")
+        if bsl_single_caption:
+            allowed_trailers = ("2",) if auto else ("1",)
+        elif auto and class_name in ("submenu", "separator"):
+            allowed_trailers = ("0", "1", "2")
+        if trailer not in allowed_trailers:
             raise ValueError(f"{path}.trailerToken: unsupported trailer")
         result.append(trailer)
     return result

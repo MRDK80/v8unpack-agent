@@ -14,10 +14,12 @@ from examples.ordinary_form_generator.generate import generate
 ROOT = "b78f2e80-ec68-11d4-9dcf-0050bae2bc79"
 PANEL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 SUBMENU = "c93a51ed-b2d1-47f1-948d-38373f8710af"
+BSL = "e1692cc2-605b-4535-84dd-28440238746c"
 STANDARD = "fbe38877-b914-4fd5-8540-07dde06ba2e1"
 SEPARATOR = "abde0c9a-18a6-4e0c-bbaa-af26b911b3e6"
 SUB_ACTION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 STD_ACTION = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+BSL_ACTION = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 MODE = "9d0a2e40-b978-11d4-84b6-008048da06df"
 
 
@@ -347,3 +349,81 @@ def test_auto_menu_preserves_two_ordered_standard_anchors():
     anchors[1]["itemNumber"] = "2"
     with pytest.raises(ValueError, match="tail anchor does not refer to a role-1 item"):
         parse_explicit_menu(menu, "menu", auto_fill=True)
+
+
+def _captioned_bsl_menu():
+    def caption(text):
+        return {"versionToken": "1", "languageCountToken": "1",
+                "languages": [{"languageToken": '"ru"', "textToken": f'"{text}"'}]}
+
+    menu = _auto_menu()
+    bsl_action = _action(BSL_ACTION, BSL, "bsl", {
+        "payloadTag": "3", "handlerToken": '"RunAction"',
+        "presentation": {
+            "tagToken": "1", "handlerToken": '"RunAction"',
+            "captionRecords": [caption("Заполнить"), caption("Команда"), caption("Запуск")],
+            "picture": {"kind": "reference", "tagToken": "4", "modeToken": "0",
+                        "references": {"firstToken": "0", "additionalTokens": []},
+                        "pathToken": '""', "widthToken": "-1", "heightToken": "-1",
+                        "stateToken": "1", "unverifiedSlot7": "0", "unverifiedSlot8": '""'},
+            "unverifiedTail": {"slot0": "0", "slot1": "0", "slot2": "0"},
+        },
+    })
+    bsl_action.update(order=1, flagsToken="4", captionRecords=[caption("Заполнить по условию")], trailerToken="2")
+    menu["actions"][1] = bsl_action
+    menu["standardTargetLinks"] = []
+    menu["collections"][0]["entries"].pop()
+    item = _item(BSL_ACTION, BSL, 2654, 0)
+    item.update(caption=caption("Заполнить список"), overrideFlag="1")
+    item["unverifiedSlots"]["slot3"] = "2"
+    menu["collections"][1]["entries"].append(item)
+    return menu
+
+
+def test_captioned_bsl_auto_action_roundtrips(tmp_path):
+    module = "Процедура RunAction(Кнопка)\nКонецПроцедуры\n"
+    description = _write(tmp_path, _panel(_captioned_bsl_menu()))
+    (tmp_path / "module.bsl").write_text(module, encoding="utf-8")
+    generate(description, tmp_path / "build")
+    repeat = tmp_path / "build/repeat/Form/MainForm"
+    elements = json.loads((repeat / "Form.elem.json").read_text(encoding="utf-8"))["data"]
+    raw_panel = elements["Main/Bar"]["raw"]
+    assert raw_panel[-2][2] == elements["Main/Rows"]["id"]
+    section = raw_panel[2][1][7]
+    assert section[6] == [
+        "7", BSL_ACTION, "1", BSL,
+        ["3", '"RunAction"', [
+            "1", '"RunAction"',
+            ["1", "1", ['"ru"', '"Заполнить"']],
+            ["1", "1", ['"ru"', '"Команда"']],
+            ["1", "1", ['"ru"', '"Запуск"']],
+            ["4", "0", ["0"], '""', "-1", "-1", "1", "0", '""'],
+            ["0", "0", "0"],
+        ]],
+        "4", ["1", "1", ['"ru"', '"Заполнить по условию"']], "2",
+    ]
+    assert section[9][5:7] == [BSL_ACTION, [
+        "8", '"Item2654"', "0", "2", ["1", "1", ['"ru"', '"Заполнить список"']],
+        "1", PANEL, "2654", "1e2", "0", "0", "1", "0", "0", "0", "0",
+    ]]
+    assert (repeat / "Form.obj.bsl").read_text(encoding="utf-8-sig") == module
+
+
+@pytest.mark.parametrize(("mutation", "error"), [
+    (lambda action: action["captionRecords"].clear(), r"captionRecords: count differs"),
+    (lambda action: action["captionRecords"][0].update(languageCountToken="0", languages=[]),
+     r"captionRecords: expected one nonempty Russian text"),
+    (lambda action: action["captionRecords"][0]["languages"][0].update(textToken='""'),
+     r"captionRecords: expected one nonempty Russian text"),
+    (lambda action: action["captionRecords"][0]["languages"][0].update(languageToken='"en"'),
+     r"captionRecords: expected one nonempty Russian text"),
+    (lambda action: action.update(trailerToken="1"), r"trailerToken: unsupported trailer"),
+    (lambda action: action.update(trailerToken="9"), r"trailerToken: unsupported trailer"),
+    (lambda action: action.update(recordTag="6", trailerPresent=False, trailerToken=None),
+     r"trailerPresent: unverified trailer omission"),
+])
+def test_captioned_bsl_auto_action_rejects_unverified_fields(tmp_path, mutation, error):
+    menu = _captioned_bsl_menu()
+    mutation(menu["actions"][1])
+    with pytest.raises(ValueError, match=error):
+        load_description(_write(tmp_path, _panel(menu)))

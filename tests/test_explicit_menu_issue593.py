@@ -860,13 +860,16 @@ def test_bp_static_separator_slot12_checks_style(tmp_path, marker):
     assert section[5][3] == _SEPARATOR and section[7][6][12] == "1"
 
 
-@pytest.mark.parametrize(("code", "kind", "valid"), [
-    ("140", "field", True), ("141", "field", True), ("142", "field", True),
-    ("142", "commandPanel", True), ("140", "commandPanel", False), ("142", "label", False),
+@pytest.mark.parametrize(("code", "kind", "number", "valid"), [
+    ("140", "field", "3", True), ("141", "field", "3", True), ("142", "field", "3", True),
+    ("142", "commandPanel", "3", True), ("140", "commandPanel", "3", False),
+    ("142", "label", "3", False),
+    ("140", "label", "9", True), ("141", "label", "9", True), ("142", "label", "9", True),
+    ("140", "commandPanel", "9", False),
 ])
-def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, valid):
+def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, number, valid):
     model = _form_close_model()
-    model["actions"][0]["payload"].update(platformNumberToken="3", standardActionToken=code)
+    model["actions"][0]["payload"].update(platformNumberToken=number, standardActionToken=code)
     path = _write_description(tmp_path, _control(model))
     description = json.loads(path.read_text(encoding="utf-8"))
     target = {"kind": kind, "name": "Target", "rect": [4, 36, 175, 55]}
@@ -875,18 +878,21 @@ def test_kind_zero_static_menu_uses_a_compatible_control(tmp_path, code, kind, v
     elif kind == "commandPanel":
         target["commands"] = []
     elif kind == "label":
-        target["title"] = "Invalid target"
-    description["pages"][0]["controls"].append(target)
+        target["title"] = "Comment"
+    controls = description["pages"][0]["controls"]
+    controls.extend({"kind": "label", "name": f"Label{index}", "title": "", "rect": [4, 60, 175, 75]}
+                    for index in range(int(number) - 3))
+    controls.append(target)
     path.write_text(json.dumps(description, ensure_ascii=False), encoding="utf-8")
     if not valid:
-        with pytest.raises(ValueError, match="invalid standard-action target 3"):
+        with pytest.raises(ValueError, match=f"invalid standard-action target {number}"):
             generate(path, tmp_path / "build")
         return
     generate(path, tmp_path / "build")
     parsed = json.loads((tmp_path / "build/repeat/Form/MainForm/Form.elem.json").read_text(encoding="utf-8"))
     data = parsed["data"]
     payload = data["Main/Bar"]["raw"][2][1][7][5][4]
-    assert payload[1] == data["Main/Target"]["id"] == "3"
+    assert payload[1] == data["Main/Target"]["id"] == number
     assert payload[3:5] == [code, ["1", "0", "357c6a54-357d-425d-a2bd-22f4f6e86c87", "2147483647", "0"]]
 
 
