@@ -1,11 +1,16 @@
 """Resolve nested ordinary-form data paths without depending on control or property IDs."""
 
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 from xml.etree import ElementTree
 
 from .generated_types import MetadataExport, UnknownGeneratedType
-from .report_builder import REPORT_BUILDER_PROPERTIES, REPORT_BUILDER_UUID
+from .report_builder import (
+    REPORT_BUILDER_FILTER_UUID,
+    REPORT_BUILDER_PROPERTIES,
+    REPORT_BUILDER_UUID,
+)
 from .settings_composer import (
     REPORT_COMPOSER_MEMBER,
     REPORT_FILTER_PATH,
@@ -23,6 +28,8 @@ from .type_patterns import (
     parse_domain,
     xml_type,
 )
+
+_SELECTION_ITEM_UUID = "3bffcd36-90c6-4cac-958f-ee9b65288c98"
 
 
 @dataclass(frozen=True)
@@ -289,6 +296,41 @@ class BindingResolver:
 
     def resolve(self, value, path: str) -> Binding:
         return self._resolve(value, path, set())
+
+    def transfer_native_widget(
+        self, kind: str, root: str, root_id: str, wire: list, path: str,
+    ) -> dict[str, Any] | None:
+        """Recover confirmed nested bindings from ordinary-form wire records.
+
+        The caller supplies the name and ID from the native root property.
+        For an unrecognized path return None so the transfer can report its loss.
+        """
+        if self.export is None or kind not in {"checkBox", "listField"}:
+            return None
+        if len(wire) < 3 or wire[:2] != [str(len(wire) - 1), [root_id]]:
+            return None
+        domain = self.attributes.get(root, ())
+        if len(domain) != 1:
+            return None
+        reference = domain[0].reference
+        if kind == "checkBox":
+            # CatalogList.Отбор.Владелец.Использование.
+            if not reference.startswith("CatalogList.") or wire[2:] != [["-60001"], ["-5"], ["-3"]]:
+                return None
+            owner = self.export.type_owner(reference, str(domain[0].qualifiers[0]))
+            if owner is None or not self.export.owner_object(owner, path).findall("./{*}Properties/{*}Owners/*"):
+                return None
+            return {
+                "root": root, "path": [-60001, -5, -3], "type": "boolean",
+                "parentTypeIds": [None, REPORT_BUILDER_FILTER_UUID, _SELECTION_ITEM_UUID],
+            }
+        if not reference.startswith("ReportObject.") or len(wire) != 3:
+            return None
+        member = wire[2]
+        if not isinstance(member, list) or len(member) != 2 or member[0] != "0":
+            return None
+        declaration = {"root": root, "path": [{"uuid": member[1]}]}
+        return declaration if self.resolve(declaration, path).domain is not None else None
 
     def _resolve(self, value, path: str, active: set[str]) -> Binding:
         if isinstance(value, str):
