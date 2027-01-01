@@ -8,7 +8,32 @@ target could look like a dangling reference.
 
 from collections.abc import Iterable, Iterator, Mapping
 from copy import deepcopy
-from typing import Any
+from typing import Any, Literal
+
+
+def resolve_panel_action_source(
+    source_id: object, *, panel: str, auto_fill: bool, native_controls: Mapping[int, str | None],
+) -> Literal["form"] | dict[str, str] | None:
+    """Resolve one wire ID during transfer, using the full original control inventory.
+
+    Map each ID to the declared key of its transferred table or HTML field,
+    or to None if the element cannot serve as a source in the new form.
+    """
+    path = f"{panel}.actionSource"
+    if type(source_id) is not int or not 0 <= source_id <= 4294967295:
+        raise ValueError(f"{path}.sourceId: expected a 32-bit integer")
+    if source_id == 0:
+        return "form"
+    if source_id == 4294967295:
+        return None
+    if source_id not in native_controls:
+        if auto_fill is not False:
+            raise ValueError(f"{path}: missing source with autoFill enabled (source ID {source_id})")
+        return None
+    target = native_controls[source_id]
+    if target is None:
+        raise ValueError(f"{path}: source ID {source_id} does not name a transferred table or HTML field")
+    return {"control": target}
 
 
 def resolve_action_sources(
@@ -16,9 +41,9 @@ def resolve_action_sources(
 ) -> dict[str, Any]:
     """Replace native source IDs with declarative control references.
 
-    A source ID missing from the original form behaves as ``None`` in the
-    client. An existing source must resolve to a transferred table or HTML
-    field; silently dropping that reference would change its actions.
+    A source ID missing from the original form is normalized with auto-fill
+    disabled. An existing source must resolve to a transferred table or HTML
+    field.
     """
     result = deepcopy(description)
     controls: dict[str, str] = {}
@@ -35,27 +60,18 @@ def resolve_action_sources(
         identifier = node.get("key", node.get("name"))
         if isinstance(identifier, str):
             controls[identifier.casefold()] = node["kind"]
+    source_targets = {
+        native_id: name if controls.get(name.casefold()) in {"table", "fieldHtml"} else None
+        for native_id, name in native_controls.items()
+    }
     for node in nodes:
         if node["kind"] != "commandPanel":
             continue
         source = node.get("actionSource")
         if not isinstance(source, dict) or set(source) != {"sourceId"}:
             continue
-        source_id = source["sourceId"]
-        if type(source_id) is not int or not 0 <= source_id <= 4294967295:
-            raise ValueError(f"{node['name']}.actionSource.sourceId: expected a 32-bit integer")
-        if source_id == 0:
-            node["actionSource"] = "form"
-        elif source_id == 4294967295:
-            node["actionSource"] = None
-        elif source_id not in native_controls:
-            if node.get("autoFill", False) is not False:
-                raise ValueError(f"{node['name']}.actionSource: missing source with autoFill enabled")
-            node["actionSource"] = None
-        else:
-            name = native_controls[source_id]
-            if controls.get(name.casefold()) not in {"table", "fieldHtml"}:
-                raise ValueError(f"{node['name']}.actionSource: source ID {source_id}"
-                                 " does not name a transferred table or HTML field")
-            node["actionSource"] = {"control": name}
+        node["actionSource"] = resolve_panel_action_source(
+            source["sourceId"], panel=node["name"], auto_fill=node.get("autoFill", False),
+            native_controls=source_targets,
+        )
     return result
