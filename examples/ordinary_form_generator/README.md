@@ -237,7 +237,20 @@ UUID пространства и строкового номера штатно�
   с нулевыми флагами. Пункт коллекции содержит `recordShape`:
   `long-8` либо подтверждённый `short-7`. Хвост коллекции содержит
   `kind: "standard"` с `anchors` или `kind: "auto-placement"` с
-  упорядоченными `placements`.
+  упорядоченными `placements`. При разных счётчиках используйте
+  `kind: "linked-placement"`.
+
+Хвост `linked-placement` подходит для статического и автозаполняемого
+меню. Задайте `leadingToken` (`"0"` или `"2"`), `linkCountToken` и массив
+`links` объектов с полями `namespace` и `itemNumber`. В `anchorCountToken`
+укажите длину `anchors`. Каждый якорь содержит те же поля и `marker`
+(`"0"` или `"1"`). Пары из `links` должны точно совпадать с началом
+`anchors`. Во вложенном массиве должен быть хотя бы один дополнительный
+якорь, и все якоря должны ссылаться на разные пункты роли `"1"` в той же
+коллекции. Для автозаполняемого корня укажите в `autoPanel.rootPlacement`
+его `collectionOrder`, исходный `offsetToken` и
+`tailKind: "linked-placement"`. Для чтения такого хвоста из Form.bin
+используйте `explicit_menu.linked_tail_to_model(raw)`.
 
 Полный обезличенный пример и отрицательные проверки находятся в
 `tests/test_explicit_auto_menu_issue823.py`. Проверка повторной распаковкой

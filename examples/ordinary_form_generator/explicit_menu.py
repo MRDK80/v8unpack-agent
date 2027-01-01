@@ -502,6 +502,71 @@ def _auto_placement_tail(value, path: str) -> list:
     return [tail["leadingToken"], count, *flat, nested]
 
 
+def _linked_tail(value, path: str) -> list:
+    tail = _record(value, {"kind", "leadingToken", "linkCountToken", "links",
+                           "anchorCountToken", "anchors"}, path)
+    leading = _number(tail["leadingToken"], path + ".leadingToken")
+    if leading not in ("0", "2"):
+        raise ValueError(f"{path}.leadingToken: unverified linked-placement token")
+    link_count = _number(tail["linkCountToken"], path + ".linkCountToken", maximum=10000)
+    anchor_count = _number(tail["anchorCountToken"], path + ".anchorCountToken", maximum=10000)
+    links = _list(tail["links"], path + ".links")
+    anchors = _list(tail["anchors"], path + ".anchors")
+    if int(link_count) != len(links):
+        raise ValueError(f"{path}: link count differs")
+    if int(anchor_count) != len(anchors):
+        raise ValueError(f"{path}: anchor count differs")
+    if not 0 < len(links) < len(anchors):
+        raise ValueError(f"{path}: expected fewer flat links than nested anchors")
+
+    flat: list[str] = []
+    for index, link_value in enumerate(links):
+        link_path = f"{path}.links[{index}]"
+        link = _record(link_value, {"namespace", "itemNumber"}, link_path)
+        flat.extend((_uuid(link["namespace"], link_path + ".namespace"),
+                     _number(link["itemNumber"], link_path + ".itemNumber")))
+    nested = [anchor_count]
+    anchor_ids = set()
+    for index, anchor_value in enumerate(anchors):
+        anchor_path = f"{path}.anchors[{index}]"
+        anchor = _record(anchor_value, {"namespace", "itemNumber", "marker"}, anchor_path)
+        namespace = _uuid(anchor["namespace"], anchor_path + ".namespace")
+        number = _number(anchor["itemNumber"], anchor_path + ".itemNumber")
+        marker = _number(anchor["marker"], anchor_path + ".marker", maximum=1)
+        anchor_id = namespace.casefold(), number
+        if anchor_id in anchor_ids:
+            raise ValueError(f"{anchor_path}: duplicate tail anchor")
+        anchor_ids.add(anchor_id)
+        if index < len(links) and flat[2 * index:2 * index + 2] != [namespace, number]:
+            raise ValueError(f"{path}: flat links must match the prefix of nested anchors")
+        nested.extend((namespace, number, marker))
+    return [leading, link_count, *flat, nested]
+
+
+def linked_tail_to_model(raw: list) -> dict:
+    """Read the observed unequal-count Form.bin tail into explicitMenu.tail."""
+    path = "linked-placement tail"
+    if not isinstance(raw, list) or len(raw) < 3 or not isinstance(raw[-1], list) or not raw[-1]:
+        raise ValueError(f"{path}: expected a leading token, flat links and a nested anchor record")
+    leading, link_count = raw[:2]
+    nested = raw[-1]
+    count = _number(link_count, path + ".linkCountToken", maximum=10000)
+    anchor_count = _number(nested[0], path + ".anchorCountToken", maximum=10000)
+    if len(raw) != 3 + 2 * int(count):
+        raise ValueError(f"{path}: link count differs")
+    if len(nested) != 1 + 3 * int(anchor_count):
+        raise ValueError(f"{path}: anchor count differs")
+    tail = {
+        "kind": "linked-placement", "leadingToken": leading, "linkCountToken": count,
+        "links": [{"namespace": raw[i], "itemNumber": raw[i + 1]} for i in range(2, len(raw) - 1, 2)],
+        "anchorCountToken": anchor_count,
+        "anchors": [{"namespace": nested[i], "itemNumber": nested[i + 1], "marker": nested[i + 2]}
+                    for i in range(1, len(nested), 3)],
+    }
+    _linked_tail(tail, path)
+    return tail
+
+
 def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
     row = _record(value, {"order", "key", "collectionTag", "headerMarker", "entries", "tail"}, path)
     if type(row["order"]) is not int or row["order"] != order:
@@ -518,8 +583,12 @@ def _collection(value, order: int, path: str, *, auto: bool = False) -> list:
         entry_path = f"{path}.entries[{index}]"
         item = _item(entry, entry_path, auto=auto)
         result.extend((_uuid(entry["actionUuid"], entry_path + ".actionUuid"), item))
-    if auto and isinstance(row["tail"], dict) and row["tail"].get("kind") == "auto-placement":
-        result.append(_auto_placement_tail(row["tail"], path + ".tail"))
+    tail_value = row["tail"]
+    if isinstance(tail_value, dict) and tail_value.get("kind") == "linked-placement":
+        result.append(_linked_tail(tail_value, path + ".tail"))
+        return result
+    if auto and isinstance(tail_value, dict) and tail_value.get("kind") == "auto-placement":
+        result.append(_auto_placement_tail(tail_value, path + ".tail"))
         return result
     tail = _record(row["tail"], {"leadingToken", "modeToken", "anchorCountToken", "anchors"}
                    | ({"kind"} if auto else set()), path + ".tail")
@@ -604,14 +673,19 @@ def _supports_standard_slot2(action: list, item: list) -> bool:
     )
 
 
-def _supports_alternate_slot8(action: list, item: list, collection_key: tuple[str, str]) -> bool:
-    return (
-        action[3].casefold() == _SUBMENU_ACTION and action[5:] == ["0", "1"]
-        and collection_key == (_ROOT, "4")
-        and action[4] == ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
-        and item[2:4] == ["0", "73"] and item[5] == "0"
-        and item[8:] == ["99", "1", "0", "1", "0", "0", "0", "0"]
-    )
+def _supports_alternate_slot8(action: list, item: list, collection: list) -> bool:
+    if action[3].casefold() != _SUBMENU_ACTION or action[5:] != ["0", "1"] or item[5] != "0":
+        return False
+    key = collection[1].casefold(), collection[2]
+    if key == (_ROOT, "4"):
+        return (action[4] == ["4", _ROOT, "55", ["1", "99", _ROOT, "4", "1"], "0", "0"]
+                and item[2:4] == ["0", "73"]
+                and item[8:] == ["99", "1", "0", "1", "0", "0", "0", "0"])
+    tail = collection[-1]
+    return (key == _ACTIONS_MENU_KEY
+            and action[4] == ["4", _PLATFORM_SUBMENU_NAMESPACE, "16", ["1", "99", _ROOT, "55", "1"], "0", "0"]
+            and item[2:4] == ["0", "0"] and item[8:] == ["99", "1", "0", "1", "0", "0", "0", "0"]
+            and any(tail[index:index + 2] == item[6:8] for index in range(2, len(tail) - 1, 2)))
 
 
 def _supports_anchored_auto_fill(action: list, item: list, collection: list,
@@ -787,7 +861,7 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 if item[11] == "0" and (key != root_key or not _supports_zero_auto_slot11(action, item)):
                     raise ValueError(f"{slot_path}.slot11: expected '1'")
             else:
-                if item[8] != "1e2" and not _supports_alternate_slot8(action, item, key):
+                if item[8] != "1e2" and not _supports_alternate_slot8(action, item, collection):
                     raise ValueError(f"{slot_path}.slot8: expected '1e2'")
                 if item[11] == "0" and not _supports_zero_slot11(action, item):
                     raise ValueError(f"{slot_path}.slot11: expected '1'")
@@ -818,15 +892,12 @@ def parse_explicit_menu(value, path: str, *, auto_fill: bool = False) -> Explici
                 else:
                     raise ValueError(f"{path}: submenu link differs from panel keys")
         tail = collections[collection_index]["tail"]
-        if auto and tail["kind"] == "auto-placement":
-            anchors = [(link["namespace"].casefold(), link["itemNumber"])
-                       for link in tail["placements"]]
-        else:
-            anchors = [(collection[-1][2][1 + 3 * index].casefold(),
-                        collection[-1][2][2 + 3 * index])
-                       for index in range(int(collection[-1][2][0]))]
-            if auto and len(anchors) == 2 and anchors[0] == anchors[1]:
-                raise ValueError(f"{path}: duplicate tail anchor")
+        kind = tail.get("kind")
+        anchor_record = collection[-1][-1]
+        anchors = [(anchor_record[index].casefold(), anchor_record[index + 1])
+                   for index in range(1, len(anchor_record), 3)]
+        if auto and kind == "standard" and len(anchors) == 2 and anchors[0] == anchors[1]:
+            raise ValueError(f"{path}: duplicate tail anchor")
         for anchor in anchors:
             if anchor not in local_items or local_items[anchor][9] != "1":
                 raise ValueError(f"{path}: tail anchor does not refer to a role-1 item in its collection")
