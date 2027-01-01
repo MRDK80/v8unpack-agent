@@ -100,6 +100,13 @@ class Column:
 
 
 @dataclass(frozen=True)
+class PreservedPanelSource:
+    """An explicit source reference retained from a native record."""
+
+    missing_id: int | None = None
+
+
+@dataclass(frozen=True)
 class Control:
     name: str
     kind: str
@@ -146,7 +153,7 @@ class Control:
     button_alignment: int = 2
     button_frame_flags: int = 7
     secondary: bool = False
-    action_source: int | str = 0
+    action_source: int | str | PreservedPanelSource = 0
     tab_order: int | None = None
     tab_display: int | None = None
     catalog_tree: bool | None = None
@@ -706,11 +713,21 @@ def _tab_display(item: dict, path: str) -> int | None:
     return _TAB_DISPLAY[setting]
 
 
-def _action_source(value, path: str) -> int | str:
+def _action_source(value, path: str) -> int | str | PreservedPanelSource:
     if value == "form":
         return 0
     if value is None:
         return 4294967295
+    if isinstance(value, dict):
+        if set(value) == {"missingId"}:
+            missing_id = value["missingId"]
+            if type(missing_id) is not int or not 2 <= missing_id < 4294967295:
+                raise ValueError(f"{path}.missingId: expected an element ID from 2 to 4294967294")
+            return PreservedPanelSource(missing_id)
+        if set(value) == {"self"}:
+            if value["self"] is not True:
+                raise ValueError(f"{path}.self: expected true")
+            return PreservedPanelSource()
     source = _object(value, {"control"}, path)
     return _name(source["control"], path + ".control")
 
