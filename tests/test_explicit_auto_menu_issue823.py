@@ -143,6 +143,52 @@ def test_mixed_form_preserves_auto_menu_targets_and_static_close(tmp_path):
     assert raw[-2][2] == table_id
 
 
+def test_empty_explicit_auto_menu_roundtrips_with_native_html_source(tmp_path):
+    menu = _auto_menu()
+    menu["actions"].clear()
+    menu["standardTargetLinks"].clear()
+    root = menu["collections"][0]
+    root["entries"].clear()
+    root["tail"] = {"kind": "standard", "leadingToken": "0", "modeToken": "0",
+                    "anchorCountToken": "0", "anchors": []}
+    menu["collections"] = [root]
+    menu["autoPanel"]["rootPlacement"].update(offsetToken="0", tailKind="standard")
+    menu["sectionHeader"]["nextActionNumberToken"] = "19"
+    panel = _panel(menu)
+    panel["actionSource"] = {"sourceId": 83}
+    html = {"kind": "fieldHtml", "name": "Browser", "rect": [2, 35, 100, 65]}
+    source = _write(tmp_path, panel, before_table=[html])
+
+    artifact = generate(source, tmp_path / "build", native_controls={83: "Browser"})
+    data = json.loads((artifact.parent / "repeat/Form/MainForm/Form.elem.json").read_bytes())["data"]
+    browser = data["Main/Browser"]
+    bar = data["Main/Bar"]["raw"]
+    assert browser["raw"][0] == "d92a805c-98ae-4750-9158-d9ce7cec2f20"
+    assert browser["id"] != "83"
+    assert bar[-2][2] == browser["id"]
+    assert bar[2][1][3] == "1"
+    assert bar[2][1][7:12] == [
+        ["5", PANEL, "19", "1", "0", "1", ["5", ROOT, "4", "0", "0", ["0", "0", ["0"]]]],
+        ROOT, "4", MODE, "0",
+    ]
+
+
+def test_nonempty_explicit_auto_menu_rejects_html_source(tmp_path):
+    panel = _panel(_auto_menu())
+    panel["actionSource"] = {"control": "Browser"}
+    html = {"kind": "fieldHtml", "name": "Browser", "rect": [2, 35, 100, 65]}
+    with pytest.raises(ValueError, match="HTML source requires an empty explicit auto menu"):
+        load_description(_write(tmp_path, panel, before_table=[html]))
+
+
+def test_standard_action_target_still_requires_a_table(tmp_path):
+    menu = _auto_menu()
+    menu["standardTargetLinks"][0]["control"] = "Browser"
+    html = {"kind": "fieldHtml", "name": "Browser", "rect": [2, 35, 100, 65]}
+    with pytest.raises(ValueError, match="standard-action target must name a table"):
+        load_description(_write(tmp_path, _panel(menu), before_table=[html]))
+
+
 def test_unnamed_panels_preserve_names_and_bindings_after_extraction(tmp_path):
     menu = _auto_menu()
     _, choose = menu["actions"]

@@ -175,6 +175,7 @@ class Control:
     key: str | None = None
     html_frame: list | None = None
     html_view: bool = False
+    html_tail_token: str = "0"
     auto_tab_order: bool | None = None
     background_color: list | None = None
     background_picture_size_mode: int | None = None
@@ -1165,7 +1166,7 @@ def _control(
     if kind == "button":
         optional.update({"standardAction", "commands"})
     if kind == "fieldHtml":
-        optional.update({"frame", "htmlMode"})
+        optional.update({"frame", "htmlMode", "htmlTailToken"})
     if kind == "commandPanel":
         optional.update({"autoFill", "actionSource", "buttonAlignment", "buttonFrameFlags", "secondary",
                          "leadingCommands", "explicitMenu"})
@@ -1536,6 +1537,9 @@ def _control(
         html_mode = item.get("htmlMode", "edit")
         if html_mode not in ("view", "edit"):
             raise ValueError(f"{path}.htmlMode: expected view or edit")
+        html_tail_token = item.get("htmlTailToken", "0")
+        if html_tail_token not in ("0", "1"):
+            raise ValueError(f"{path}.htmlTailToken: expected the string 0 or 1")
         action = None
         if "standardAction" in item:
             if any(event == "onClick" for event, _ in events):
@@ -1556,7 +1560,8 @@ def _control(
                        border_color=border_color, visible=visible, image_size_mode=_image_size_mode(item, "imageSizeMode", path),
                        transparent_background=_optional_boolean(item, "transparentBackground", path) is True,
                        image_tab_stop=_optional_boolean(item, "tabStop", path) is not False,
-                       html_frame=html_frame, html_view=html_mode == "view", hyperlink=hyperlink)
+                       html_frame=html_frame, html_view=html_mode == "view",
+                       html_tail_token=html_tail_token, hyperlink=hyperlink)
     if kind in {"label", "group"}:
         title = _blank_control_caption(item["title"], path + ".title")
         events = _events(item["events"], SUPPORTED_EVENTS[kind], path + ".events", handlers) if "events" in item else ()
@@ -1794,8 +1799,9 @@ def load_description(
             target = controls.get(action_source.casefold())
             if target is None or target.kind not in {"table", "fieldHtml"}:
                 raise ValueError(f"{control.name}.actionSource: expected a named table or HTML field")
-            if control.explicit_menu is not None and control.explicit_menu.auto_mode is not None and target.kind != "table":
-                raise ValueError(f"{control.name}.actionSource: explicit auto menu requires a named table")
+            menu = control.explicit_menu
+            if target.kind == "fieldHtml" and menu is not None and menu.auto_mode is not None and menu.section[4] != "0":
+                raise ValueError(f"{control.name}.actionSource: HTML source requires an empty explicit auto menu")
         if control.explicit_menu is not None:
             for _, target_name in control.explicit_menu.target_links:
                 target = controls.get(target_name.casefold())
