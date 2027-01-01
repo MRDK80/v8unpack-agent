@@ -1,5 +1,11 @@
 # Данные для восстановления обычной формы
 
+Для построения формы по новой JSON-декларации и BSL в исходном клоне
+используйте [генератор примеров](../examples/ordinary_form_generator/README.md).
+Захват и восстановление существующей формы используют формат
+`ordinary-form/1`, а генератор принимает собственную схему декларации.
+[Объём структурной и клиентской приёмки](ordinary_form_acceptance.md).
+
 `capture_ordinary_form(extraction_root: Path, form_dir: str)` из
 `v8unpack_agent.ordinary_form_data` читает одну форму из нормализованного
 дерева `v8unpack.extract`. Формат проверен с saby v8unpack 1.2.13 и 1.2.15 на CF и
