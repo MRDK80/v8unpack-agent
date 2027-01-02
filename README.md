@@ -7,6 +7,8 @@
 Пакет даёт агенту сведения о формах и модулях. С `0.2.0` — индекс BSL и
 общий поиск. Нечитаемые данные помечаются как неполные.
 
+[Релиз v8unpack-agent 0.6.0](https://github.com/MRDK80/v8unpack-agent/releases/tag/v0.6.0) · [Что изменилось](docs/releases/0.6.0.md)
+
 ## Подключение LLM-агента
 
 [Вводное руководство](docs/agent_security_quickstart.md) проводит от выбранного
@@ -51,14 +53,9 @@ Unicode и изображений описаны в статье
 
 ## Установка
 
-Кандидат `0.6.0rc1` включает расширенный генератор обычных форм в
-[примерах проекта](https://github.com/MRDK80/v8unpack-agent/tree/main/examples/ordinary_form_generator),
+Версия `0.6.0` включает расширенный [генератор обычных форм](examples/ordinary_form_generator/README.md),
 обновлённый каталог CLI, сканирование внешних форм с явно заданным владельцем
 и расширенный структурный разбор СКД.
-[Примечания к кандидату](https://github.com/MRDK80/v8unpack-agent/blob/main/docs/releases/0.6.0rc1.md).
-
-Последний стабильный выпуск на PyPI — `0.5.0`.
-[Примечания к 0.5.0](https://github.com/MRDK80/v8unpack-agent/blob/main/docs/releases/0.5.0.md).
 
 Установка опубликованного релиза из PyPI:
 
