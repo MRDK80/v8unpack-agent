@@ -1,0 +1,415 @@
+{
+  "version": 1,
+  "title": "Contract price behavior",
+  "size": [
+    570,
+    440
+  ],
+  "owner": "Catalog.ДоговорыКонтрагентов",
+  "attributes": [
+    {
+      "name": "ContractKind",
+      "type": {
+        "kind": "reference",
+        "name": "EnumRef.ВидыДоговоровКонтрагентов"
+      },
+      "source": "ВидДоговора"
+    },
+    {
+      "name": "Price",
+      "type": [
+        {
+          "kind": "reference",
+          "name": "CatalogRef.ТипыЦенНоменклатуры"
+        },
+        {
+          "kind": "reference",
+          "name": "CatalogRef.ТипыЦенНоменклатурыКонтрагентов"
+        }
+      ],
+      "source": "ТипЦен"
+    },
+    {
+      "name": "Advance",
+      "type": {
+        "kind": "number",
+        "digits": 5,
+        "fraction": 2,
+        "sign": "nonnegative"
+      },
+      "source": "ПроцентПредоплаты"
+    },
+    {
+      "name": "ForExport",
+      "type": "boolean",
+      "source": "РеализацияНаЭкспорт"
+    },
+    {
+      "name": "TermsDescription",
+      "type": "string"
+    },
+    {
+      "name": "Settlement",
+      "type": "string"
+    },
+    {
+      "name": "CommissionDescription",
+      "type": "string"
+    },
+    {
+      "name": "CommissionPercent",
+      "type": "number"
+    },
+    {
+      "name": "CheckCommission",
+      "type": "boolean"
+    },
+    {
+      "name": "TaxAgent",
+      "type": "boolean"
+    }
+  ],
+  "pages": [
+    {
+      "name": "Card",
+      "title": "Contract",
+      "controls": [
+        {
+          "name": "Actions",
+          "kind": "commandPanel",
+          "rect": [
+            10,
+            6,
+            560,
+            35
+          ],
+          "commands": [
+            {
+              "name": "Summary",
+              "title": "Summary",
+              "handler": "Summary"
+            }
+          ]
+        },
+        {
+          "name": "KindLabel",
+          "title": "Contract kind",
+          "rect": [
+            12,
+            45,
+            165,
+            67
+          ],
+          "kind": "label"
+        },
+        {
+          "name": "KindField",
+          "kind": "selectField",
+          "attribute": "ContractKind",
+          "rect": [
+            175,
+            45,
+            545,
+            67
+          ],
+          "events": {
+            "onChange": "KindChanged"
+          }
+        },
+        {
+          "name": "CardTabs",
+          "kind": "panel",
+          "rect": [
+            10,
+            80,
+            560,
+            407
+          ],
+          "pages": [
+            {
+              "name": "General",
+              "title": "General",
+              "controls": [
+                {
+                  "name": "SettlementLabel",
+                  "title": "Settlement",
+                  "rect": [
+                    10,
+                    10,
+                    165,
+                    32
+                  ],
+                  "kind": "label"
+                },
+                {
+                  "name": "SettlementField",
+                  "kind": "field",
+                  "attribute": "Settlement",
+                  "rect": [
+                    170,
+                    10,
+                    520,
+                    32
+                  ]
+                },
+                {
+                  "name": "TermsLabel",
+                  "title": "Terms",
+                  "rect": [
+                    10,
+                    40,
+                    165,
+                    62
+                  ],
+                  "kind": "label"
+                },
+                {
+                  "name": "TermsField",
+                  "kind": "field",
+                  "attribute": "TermsDescription",
+                  "rect": [
+                    170,
+                    40,
+                    520,
+                    62
+                  ]
+                },
+                {
+                  "name": "AdvanceLabel",
+                  "title": "Advance percentage",
+                  "rect": [
+                    10,
+                    70,
+                    165,
+                    92
+                  ],
+                  "kind": "label"
+                },
+                {
+                  "name": "AdvanceField",
+                  "kind": "field",
+                  "attribute": "Advance",
+                  "rect": [
+                    170,
+                    70,
+                    520,
+                    92
+                  ]
+                },
+                {
+                  "name": "ExportCheck",
+                  "kind": "checkBox",
+                  "attribute": "ForExport",
+                  "title": "Export",
+                  "rect": [
+                    10,
+                    100,
+                    520,
+                    122
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Stock",
+              "title": "Stock",
+              "controls": [
+                {
+                  "name": "StockLabel",
+                  "title": "Stock accounting",
+                  "rect": [
+                    10,
+                    10,
+                    520,
+                    32
+                  ],
+                  "kind": "label"
+                }
+              ]
+            },
+            {
+              "name": "Additional",
+              "title": "Additional",
+              "controls": [
+                {
+                  "name": "PriceLabel",
+                  "title": "Price type",
+                  "rect": [
+                    10,
+                    10,
+                    165,
+                    32
+                  ],
+                  "kind": "label"
+                },
+                {
+                  "name": "PriceField",
+                  "kind": "field",
+                  "attribute": "Price",
+                  "rect": [
+                    170,
+                    10,
+                    520,
+                    32
+                  ],
+                  "events": {
+                    "onBeginChoice": "BeginPriceChoice",
+                    "onClear": "ClearPrice"
+                  }
+                },
+                {
+                  "name": "CommissionLabel",
+                  "title": "Commission method",
+                  "rect": [
+                    10,
+                    40,
+                    165,
+                    62
+                  ],
+                  "kind": "label"
+                },
+                {
+                  "name": "CommissionField",
+                  "kind": "field",
+                  "attribute": "CommissionDescription",
+                  "rect": [
+                    170,
+                    40,
+                    520,
+                    62
+                  ]
+                },
+                {
+                  "name": "CommissionPercentLabel",
+                  "title": "Commission percentage",
+                  "rect": [
+                    10,
+                    70,
+                    165,
+                    92
+                  ],
+                  "kind": "label"
+                },
+                {
+                  "name": "CommissionPercentField",
+                  "kind": "field",
+                  "attribute": "CommissionPercent",
+                  "rect": [
+                    170,
+                    70,
+                    520,
+                    92
+                  ]
+                },
+                {
+                  "name": "CheckCommissionField",
+                  "kind": "checkBox",
+                  "attribute": "CheckCommission",
+                  "title": "Check principal funds",
+                  "rect": [
+                    10,
+                    100,
+                    520,
+                    122
+                  ]
+                },
+                {
+                  "name": "Tax",
+                  "kind": "panel",
+                  "rect": [
+                    10,
+                    130,
+                    520,
+                    251
+                  ],
+                  "pages": [
+                    {
+                      "name": "AdvanceTax",
+                      "title": "Advance VAT",
+                      "controls": [
+                        {
+                          "name": "AdvanceTaxLabel",
+                          "title": "Advance invoice settings",
+                          "rect": [
+                            10,
+                            10,
+                            445,
+                            32
+                          ],
+                          "kind": "label"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "AgentTax",
+                      "title": "Tax agent",
+                      "controls": [
+                        {
+                          "name": "AgentFlag",
+                          "kind": "checkBox",
+                          "attribute": "TaxAgent",
+                          "title": "Organization is tax agent",
+                          "rect": [
+                            10,
+                            10,
+                            445,
+                            32
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Terms",
+              "title": "Terms",
+              "controls": [
+                {
+                  "name": "TermsPageLabel",
+                  "title": "Additional terms",
+                  "rect": [
+                    10,
+                    10,
+                    520,
+                    32
+                  ],
+                  "kind": "label"
+                }
+              ]
+            },
+            {
+              "name": "Discounts",
+              "title": "Discounts",
+              "controls": [
+                {
+                  "name": "DiscountsLabel",
+                  "title": "Buyer discounts",
+                  "rect": [
+                    10,
+                    10,
+                    520,
+                    32
+                  ],
+                  "kind": "label"
+                }
+              ]
+            },
+            {
+              "name": "Properties",
+              "title": "Properties",
+              "controls": []
+            },
+            {
+              "name": "Categories",
+              "title": "Categories",
+              "controls": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "module": "price_behavior.bsl"
+}

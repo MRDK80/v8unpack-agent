@@ -26,6 +26,7 @@ EXAMPLES = {
     "erf": ("docs/skd_extractor.md", "Распаковка внешнего отчёта", "python"),
     "search": ("README.md", "Быстрый старт: общий поиск", "bash"),
     "restore": ("README.md", "Восстановление обычной формы", "bash"),
+    "generate": ("examples/ordinary_form_generator/README.md", "Сборка и проверка", "bash"),
 }
 
 
@@ -107,3 +108,24 @@ def test_restore_command(extraction, monkeypatch):
     }
     assert json.loads((restored / "Form.elem.json").read_bytes()) == capture["elements"]
     assert (restored / "Form.obj.bsl").read_bytes() == capture["module"].encode()
+
+
+
+def test_generate_command_from_checkout(tmp_path):
+    setup, command = _block("generate").split("\n", 1)
+    assert setup == "WORK=$(mktemp -d)"
+    argv = shlex.split(command.replace(chr(92) + chr(10), " "))
+    assert argv[:3] == ["python", "-m", "examples.ordinary_form_generator.generate"]
+    assert argv[-1] == "$WORK/build"
+    output = tmp_path / "build"
+    run = subprocess.run(
+        [sys.executable, "-X", "utf8", *argv[1:-1], str(output)], cwd=ROOT,
+        capture_output=True, encoding="utf-8", check=True,
+    )
+    assert f"Verified EPF: {output / 'form.epf'}" in run.stdout
+    assert (output / "form.epf").stat().st_size > 0
+    repeat = output / "repeat/Form/MainForm"
+    assert {"Form.json", "Form.id.json", "Form.elem.json", "Form.obj.bsl"} <= {
+        artifact.name for artifact in repeat.iterdir()
+    }
+    assert "ShowContract" in (repeat / "Form.obj.bsl").read_text(encoding="utf-8-sig")

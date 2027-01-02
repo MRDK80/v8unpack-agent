@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "title": "Resizable results",
+  "size": [760, 400],
+  "resizable": true,
+  "layoutDiagnostics": "warn",
+  "attributes": [
+    {"name": "Setting", "type": "string"},
+    {"name": "Results", "type": "valueTable"}
+  ],
+  "pages": [{
+    "name": "Main",
+    "title": "",
+    "controls": [
+      {"kind": "field", "name": "SettingField", "attribute": "Setting",
+       "rect": [10, 15, 610, 42], "stretch": "horizontal"},
+      {"kind": "button", "name": "Run", "title": "Run", "rect": [630, 15, 745, 42],
+       "anchors": {"left": {"edge": "right", "offset": -130},
+                   "right": {"edge": "right", "offset": -15}},
+       "events": {"onClick": "RunClick"}},
+      {"kind": "table", "name": "ResultsTable", "attribute": "Results",
+       "rect": [10, 75, 745, 365], "stretch": "both"}
+    ]
+  }],
+  "module": "stretch_policy.bsl"
+}

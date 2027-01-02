@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "formName": "Форма",
+  "title": "Проверка имени формы",
+  "size": [280, 100],
+  "attributes": [],
+  "events": {"onOpen": "ПриОткрытии"},
+  "pages": [
+    {
+      "name": "Основная",
+      "title": "",
+      "controls": [
+        {"kind": "label", "name": "Состояние", "title": "Форма получена", "rect": [12, 12, 260, 42]}
+      ]
+    }
+  ],
+  "module": "named_form.bsl"
+}
